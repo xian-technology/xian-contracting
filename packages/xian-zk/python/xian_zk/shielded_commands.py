@@ -242,6 +242,7 @@ class ShieldedCommandWallet(ShieldedWallet):
         change_memo: str | None = None,
         max_inputs: int = 4,
     ) -> "ShieldedCommandPlan":
+        self._check_operation_chain(chain_id)
         if fee < 0:
             raise ValueError("fee must be non-negative")
         if public_amount < 0:
@@ -271,9 +272,11 @@ class ShieldedCommandWallet(ShieldedWallet):
             )
             outputs.append(change_note.to_output())
             payloads.append(
-                change_note.to_output().encrypt_for(
+                self.key_bundle.seal(
+                    change_note.to_output(),
+                    self.recipient,
                     asset_id=self.asset_id,
-                    viewing_public_key=self.viewing_public_key,
+                    output_index=0,
                     memo=change_memo,
                 )
             )

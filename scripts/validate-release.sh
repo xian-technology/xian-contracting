@@ -61,7 +61,7 @@ npm --prefix packages/xian-vm-core/npm test
 
 (
   cd packages/xian-zk
-  UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pytest -q
+  UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --extra pq-delivery --python "${python_version}" pytest -q
 )
 
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pytest -q \
