@@ -17,6 +17,7 @@ from ._native import (
     TransactionAdmissionCache,
     VmIrValidationError,
     VmRuntimeExecutionError,
+    decode_account_candidate,
     decode_and_validate_transaction,
     decode_transaction_for_proposal,
     runtime_info_json,
@@ -26,6 +27,7 @@ from ._native import (
     validate_module_ir_json,
     validate_storage_key,
     validated_chi_rate,
+    verify_account_components,
 )
 from ._native import (
     execute_tx as _execute_tx,
@@ -205,6 +207,7 @@ __all__ = [
     "VmRuntimeExecutionError",
     "TxRun",
     "coerce_call_kwargs",
+    "decode_account_candidate",
     "decode_and_validate_transaction",
     "decode_transaction_for_proposal",
     "execute_tx",
@@ -218,4 +221,5 @@ __all__ = [
     "validate_module_ir_json",
     "validate_storage_key",
     "validated_chi_rate",
+    "verify_account_components",
 ]

@@ -13,6 +13,8 @@ macro_rules! resolves_to {
     };
 }
 
+#[cfg(any(feature = "engine", test))]
+mod account_policy;
 mod execution_stack;
 pub use execution_stack::MAX_EXECUTION_DEPTH;
 mod dict_index;
@@ -48,6 +50,7 @@ mod receipt_wire;
 #[cfg(any(feature = "wasm", test))]
 mod sandbox;
 mod set_member_codec;
+mod signature_components;
 #[cfg(any(feature = "engine", test))]
 mod settlement;
 pub mod state_root;
@@ -77,7 +80,7 @@ pub const XIAN_VM_V1_PROFILE: &str = "xian_vm_v1";
 pub const XIAN_VM_HOST_CATALOG_V1: &str = "xian_vm_v1_host_v1";
 pub const XIAN_VM_SUPPORTED_BYTECODE_VERSIONS: &[&str] = &["xvm-2"];
 pub const XIAN_VM_SUPPORTED_GAS_SCHEDULES: &[&str] = &["xvm-gas-7"];
-pub const XIAN_VM_EXECUTION_REVISION: &str = "xvm-execution-15";
+pub const XIAN_VM_EXECUTION_REVISION: &str = "xvm-execution-16";
 pub const XIAN_VM_SET_CODEC: &str = "xian-set-1";
 
 pub use interpreter::*;

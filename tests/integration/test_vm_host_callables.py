@@ -25,6 +25,7 @@ CALLABLE_BINDINGS = (
     "hashlib.sha256_text",
     "hashlib.sha256_hex",
     "crypto.verify",
+    "crypto.verify_ml_dsa_65",
     "crypto.key_is_valid",
     "importlib.import_module",
     "importlib.exists",
