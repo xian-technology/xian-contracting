@@ -154,3 +154,73 @@ witnesses and proof material. The package does not configure global logging;
 applications may attach their own handlers. A failed handler cannot prevent the
 generic response. Expected validation/authentication errors retain their existing
 HTTP statuses and are not logged as unexpected operator failures.
+
+## Post-quantum note delivery for Python wallets
+
+Install the optional `xian-tech-zk[pq-delivery]` extra on Python 3.14+. The
+wallet requires a cryptography backend supporting ML-KEM-768. Generate a wallet
+with a separate spending secret and viewing key, then deliver its entire
+recipient descriptor through an authenticated channel.
+
+```python
+from xian_zk import ShieldedWallet, asset_id_for_contract
+from xian_zk.pq_note_delivery import PQNoteRecipient
+
+asset = asset_id_for_contract("con_shielded_note_token")
+wallet = ShieldedWallet.generate_pq(asset_id=asset, chain_id="local-test")
+descriptor = wallet.recipient.encode()
+recipient = PQNoteRecipient.decode(descriptor)
+# A funded v3 wallet prepares a transfer with sender_wallet.build_transfer(recipient=recipient, amount=1).
+seed = wallet.export_seed_json()
+restored = ShieldedWallet.from_seed_json(seed)
+assert restored.recipient == recipient
+```
+
+The descriptor is `xian-note3:` plus lowercase hex of the 32-byte
+owner field and independent 1,184-byte FIPS 203 public key. Import pins the
+delivery scheme. Deposit, transfer, withdrawal, relayed transfer and command
+change use the configured scheme. A v3 wallet rejects a legacy recipient.
+Store the exported seed in encrypted storage. The seed contains both spending
+and viewing material. For view-only access, a recipient can share the separate
+64-byte ML-KEM seed. Compromise of a viewing key reveals previously recorded
+notes encrypted to it. The proof system still uses Groth16 on BN254. The
+optional delivery package alone makes no change to ledger activation. Supply a
+unique chain ID per genesis. A different proof system or field representation
+requires its own authenticated suite and native commitment check.
+
+Scan complete, ordered transactions with `sync_transactions`, or pass records
+to `sync_records` with each committed asset/commitment and its zero-based
+transaction-local output index. Full scans try each slot. V3 publishes no static
+recipient lookup hint. Legacy X25519 v2 wallets and payload decoding remain
+available for historical data. Browser and mobile applications need their own
+supported v3 wallet, backup and scanner integration.
+
+### Wire encoding
+
+The V3 binary field holds `header || nonce12 || slots || body`. The header
+is the four bytes `58 4e 44 03` followed by one byte for the number of slots.
+The context is `XIAN-NOTE-DELIVERY\0 || header || len(chain) || chain ||
+asset32 || commitment32 || output_index`. The length and index are single
+bytes, the chain is UTF-8 and the fields are canonical big-endian BN254
+scalar encodings. The current pool's asset ID derives from its contract name.
+
+Each 1,136-byte slot seals a fresh envelope's shared random 32-byte content key
+to one viewer using HPKE Base mode. The suite identifiers are ML-KEM-768
+`0x0041`, HKDF-SHA256 `0x0001`, and AES-256-GCM `0x0002`. Slot information
+is `context || 0x4b || slot_index`. HPKE associated data is empty. Body
+encryption uses AES-256-GCM with an independent random 12-byte nonce and
+associated data `context || nonce12 || slots`. Both the header and full slot
+order are authenticated. Every recipient can create new envelopes for any
+public descriptor. The wallet checks the decrypted amount, asset and native
+commitment against the selected ledger output. The pool binds its ordered
+payload hashes to the transfer proof. The placement of ML-KEM into HPKE uses
+the PQ extension to the RFC 9180 framework. [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)
+and [HPKE PQ profile](https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05).
+
+Total raw bytes are `33 + 1136 × viewers + UTF8_plaintext_bytes`.
+The 4,096-byte pool limit leaves 2,927, 1,791 and 655 plaintext bytes for
+one, two and three viewers respectively. A larger memo can reduce the number
+that fit. The transaction carries the result as lowercase `0x`-prefixed hex.
+The independent Go fixture is in `tests/fixtures/note_delivery`. Run
+`python examples/benchmark_note_delivery.py` to measure per-output wire size
+and key generation, encryption and opening CPU for both delivery versions.

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .pq_note_delivery import PQNoteRecipient
 
 from xian_zk._native import (
     build_insecure_dev_shielded_command_bundle_json,
@@ -165,7 +168,7 @@ class ShieldedRelayTransferWallet(ShieldedWallet):
     def build_relay_transfer(
         self,
         *,
-        recipient: ShieldedRecipient,
+        recipient: ShieldedRecipient | PQNoteRecipient,
         amount: int,
         relayer: str,
         chain_id: str,
@@ -179,6 +182,7 @@ class ShieldedRelayTransferWallet(ShieldedWallet):
         change_memo: str | None = None,
         max_inputs: int = 4,
     ) -> ShieldedWalletRelayTransferPlan:
+        self._check_operation_chain(chain_id)
         if fee < 0:
             raise ValueError("fee must be non-negative")
         required_amount = amount + fee
@@ -202,9 +206,11 @@ class ShieldedRelayTransferWallet(ShieldedWallet):
         )
         outputs = [recipient_output]
         payloads = [
-            recipient_output.encrypt_for(
+            self.key_bundle.seal(
+                recipient_output,
+                recipient,
                 asset_id=self.asset_id,
-                viewing_public_key=recipient.viewing_public_key,
+                output_index=0,
                 viewers=viewers,
                 memo=recipient_memo,
             )
@@ -220,9 +226,11 @@ class ShieldedRelayTransferWallet(ShieldedWallet):
             )
             outputs.append(change_note.to_output())
             payloads.append(
-                change_note.to_output().encrypt_for(
+                self.key_bundle.seal(
+                    change_note.to_output(),
+                    self.recipient,
                     asset_id=self.asset_id,
-                    viewing_public_key=self.viewing_public_key,
+                    output_index=len(payloads),
                     memo=change_memo,
                 )
             )

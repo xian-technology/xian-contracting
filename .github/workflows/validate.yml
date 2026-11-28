@@ -133,7 +133,7 @@ jobs:
       - name: Run zk verifier Python tests
         run: |
           cd packages/xian-zk
-          uv run pytest -q
+          uv run --extra pq-delivery pytest -q
 
       - name: Run native support tests
         run: uv run pytest -q tests/unit/test_native_host_independence.py tests/unit/test_zk_stdlib.py tests/integration/test_chi_deduction.py

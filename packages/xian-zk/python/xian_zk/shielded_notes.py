@@ -5,7 +5,10 @@ import json
 import secrets
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
+
+if TYPE_CHECKING:
+    from .pq_note_delivery import PQNoteKeys, PQNoteRecipient
 
 from nacl.bindings import (
     crypto_box_beforenm,
@@ -15,6 +18,7 @@ from nacl.bindings import (
     crypto_sign_ed25519_pk_to_curve25519,
     crypto_sign_ed25519_sk_to_curve25519,
 )
+from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, PublicKey
 from nacl.signing import SigningKey
 
@@ -299,6 +303,33 @@ class ShieldedKeyBundle:
     def viewer(self) -> ShieldedViewer:
         return ShieldedViewer(viewing_public_key=self.viewing_public_key)
 
+    def seed_fields(self):
+        return dict(owner_secret=self.owner_secret, viewing_private_key=self.viewing_private_key)
+
+    def seal(self, output, recipient, *, asset_id, output_index, viewers=(), memo=None):
+        if not isinstance(recipient, ShieldedRecipient):
+            raise ValueError("expected legacy shielded recipient")
+        return output.encrypt_for(
+            asset_id=asset_id,
+            viewing_public_key=recipient.viewing_public_key,
+            viewers=viewers,
+            memo=memo,
+        )
+
+    def open_record(self, record, asset_id):
+        payload = ShieldedNotePayload.from_hex(record.payload)
+        if payload is None:
+            return False, None
+        slot = payload.matching_ciphertext(viewing_private_key=self.viewing_private_key)
+        if slot is None:
+            return False, None
+        try:
+            return True, ShieldedNoteMessage.from_json(
+                slot.decrypt(viewing_private_key=self.viewing_private_key)
+            )
+        except (ValueError, TypeError, CryptoError, RecursionError):
+            return True, None
+
     @property
     def viewing_bundle(self) -> ShieldedViewingKeyBundle:
         return ShieldedViewingKeyBundle(
@@ -367,7 +398,7 @@ class ShieldedOutput:
     @classmethod
     def for_recipient(
         cls,
-        recipient: ShieldedRecipient,
+        recipient: ShieldedRecipient | PQNoteRecipient,
         amount: int,
         rho: str,
         blind: str,
@@ -720,6 +751,7 @@ class ShieldedNoteRecord:
     payload_hash: str | None = None
     payload_tags: tuple[str, ...] = ()
     created_at: Any = None
+    output_index: int | None = None
 
     @classmethod
     def from_value(cls, value: "ShieldedNoteRecord | dict[str, Any]") -> "ShieldedNoteRecord":
@@ -757,6 +789,7 @@ class ShieldedNoteRecord:
             payload_hash=payload_hash,
             payload_tags=tuple(normalized_tags),
             created_at=value.get("created_at"),
+            output_index=value.get("output_index"),
         )
 
 
@@ -910,7 +943,9 @@ def note_records_from_transactions(
             raise ValueError("transaction output_payloads length must match commitments")
 
         created_at = raw.get("created_at") or raw.get("created")
-        for commitment, payload_hex in zip(commitments, payloads, strict=True):
+        for output_index, (commitment, payload_hex) in enumerate(
+            zip(commitments, payloads, strict=True)
+        ):
             if not isinstance(commitment, str):
                 raise ValueError("transaction commitment must be a string")
             if payload_hex in (None, ""):
@@ -923,6 +958,7 @@ def note_records_from_transactions(
             records.append(
                 ShieldedNoteRecord(
                     index=next_index,
+                    output_index=output_index,
                     commitment=commitment,
                     payload=normalized_payload,
                     payload_hash=output_payload_hash(normalized_payload),
@@ -1028,7 +1064,7 @@ class ShieldedWallet:
         self,
         *,
         asset_id: str,
-        key_bundle: ShieldedKeyBundle,
+        key_bundle: ShieldedKeyBundle | PQNoteKeys,
         commitments: Sequence[str] = (),
         notes: Sequence[ShieldedWalletNote] = (),
         last_scanned_index: int = 0,
@@ -1046,6 +1082,22 @@ class ShieldedWallet:
     @classmethod
     def generate(cls, asset_id: str) -> "ShieldedWallet":
         return cls(asset_id=asset_id, key_bundle=ShieldedKeyBundle.generate())
+
+    @classmethod
+    def generate_pq(cls, *, asset_id: str, chain_id: str) -> "ShieldedWallet":
+        from .pq_note_delivery import PQNoteKeys
+
+        return cls(asset_id=asset_id, key_bundle=PQNoteKeys.generate(chain_id))
+
+    @staticmethod
+    def _restore_keys(seed):
+        if "delivery_version" in seed or "ml_kem_768_seed" in seed:
+            from .pq_note_delivery import PQNoteKeys
+
+            return PQNoteKeys.restore(seed)
+        return ShieldedKeyBundle.from_parts(
+            owner_secret=seed["owner_secret"], viewing_private_key=seed["viewing_private_key"]
+        )
 
     @classmethod
     def from_parts(
@@ -1079,10 +1131,7 @@ class ShieldedWallet:
 
         return cls(
             asset_id=decoded["asset_id"],
-            key_bundle=ShieldedKeyBundle.from_parts(
-                owner_secret=decoded["owner_secret"],
-                viewing_private_key=decoded["viewing_private_key"],
-            ),
+            key_bundle=cls._restore_keys(decoded),
             commitments=commitments,
             notes=[ShieldedWalletNote.from_dict(note) for note in notes_payload],
             last_scanned_index=decoded.get("last_scanned_index", len(commitments)),
@@ -1095,11 +1144,7 @@ class ShieldedWallet:
         decoded = json.loads(payload)
         if not isinstance(decoded, dict):
             raise ValueError("wallet seed must be a JSON object")
-        return cls.from_parts(
-            asset_id=decoded["asset_id"],
-            owner_secret=decoded["owner_secret"],
-            viewing_private_key=decoded["viewing_private_key"],
-        )
+        return cls(asset_id=decoded["asset_id"], key_bundle=cls._restore_keys(decoded))
 
     @property
     def owner_secret(self) -> str:
@@ -1114,7 +1159,7 @@ class ShieldedWallet:
         return self.key_bundle.viewing_private_key
 
     @property
-    def viewing_public_key(self) -> str:
+    def viewing_public_key(self) -> str | bytes:
         return self.key_bundle.viewing_public_key
 
     @property
@@ -1122,19 +1167,18 @@ class ShieldedWallet:
         return self.key_bundle.sync_hint
 
     @property
-    def recipient(self) -> ShieldedRecipient:
+    def recipient(self) -> ShieldedRecipient | PQNoteRecipient:
         return self.key_bundle.recipient
 
     @property
-    def viewer(self) -> ShieldedViewer:
+    def viewer(self) -> ShieldedViewer | bytes:
         return self.key_bundle.viewer
 
     def export_seed_json(self) -> str:
         return json.dumps(
             {
                 "asset_id": self.asset_id,
-                "owner_secret": self.owner_secret,
-                "viewing_private_key": self.viewing_private_key,
+                **self.key_bundle.seed_fields(),
             },
             sort_keys=True,
         )
@@ -1143,8 +1187,7 @@ class ShieldedWallet:
         return json.dumps(
             {
                 "asset_id": self.asset_id,
-                "owner_secret": self.owner_secret,
-                "viewing_private_key": self.viewing_private_key,
+                **self.key_bundle.seed_fields(),
                 "last_scanned_index": self.last_scanned_index,
                 "last_output_event_id": self.last_output_event_id,
                 "last_tag_id": self.last_tag_id,
@@ -1153,6 +1196,10 @@ class ShieldedWallet:
             },
             sort_keys=True,
         )
+
+    def _check_operation_chain(self, chain_id: str) -> None:
+        if getattr(self.key_bundle, "chain_id", chain_id) != chain_id:
+            raise ValueError("operation chain differs from the wallet delivery chain")
 
     def commitments(self) -> list[str]:
         return list(self._commitments)
@@ -1190,6 +1237,12 @@ class ShieldedWallet:
             if record.index < 0:
                 raise ValueError("note record index must be non-negative")
 
+            matched, message = (
+                self.key_bundle.open_record(record, self.asset_id)
+                if record.payload and record.commitment not in self._notes
+                else (False, None)
+            )
+
             if record.index < len(self._commitments):
                 if self._commitments[record.index] != record.commitment:
                     raise ValueError("wallet commitment history does not match record")
@@ -1201,24 +1254,11 @@ class ShieldedWallet:
             if record.index + 1 > self.last_scanned_index:
                 self.last_scanned_index = record.index + 1
 
-            if record.commitment in self._notes:
+            candidate_count += int(matched)
+            if message is None:
                 continue
-            if record.payload in (None, ""):
-                continue
-            if not payload_matches_viewing_key(
-                record.payload,
-                viewing_private_key=self.viewing_private_key,
-                viewing_public_key=self.viewing_public_key,
-            ):
-                continue
-            candidate_count += 1
 
             try:
-                message = decrypt_note_message(
-                    record.payload,
-                    viewing_private_key=self.viewing_private_key,
-                    viewing_public_key=self.viewing_public_key,
-                )
                 if message.asset_id != self.asset_id:
                     continue
                 if message.commitment != record.commitment:
@@ -1253,11 +1293,7 @@ class ShieldedWallet:
         return [
             record
             for record in normalized
-            if payload_matches_viewing_key(
-                record.payload,
-                viewing_private_key=self.viewing_private_key,
-                viewing_public_key=self.viewing_public_key,
-            )
+            if record.payload and self.key_bundle.open_record(record, self.asset_id)[0]
         ]
 
     def sync_transactions(
@@ -1475,6 +1511,7 @@ class ShieldedWallet:
             records_by_index[note_index] = replace(
                 record,
                 payload=output_payload,
+                output_index=output_index,
                 payload_hash=output_payload_hash(output_payload),
                 payload_tags=payload_tags,
             )
@@ -1634,9 +1671,11 @@ class ShieldedWallet:
             output = note.to_output()
             outputs.append(output)
             payloads.append(
-                output.encrypt_for(
+                self.key_bundle.seal(
+                    output,
+                    self.recipient,
                     asset_id=self.asset_id,
-                    viewing_public_key=self.viewing_public_key,
+                    output_index=index,
                     memo=memo_values[index],
                 )
             )
@@ -1660,12 +1699,12 @@ class ShieldedWallet:
     def build_transfer(
         self,
         *,
-        recipient: ShieldedRecipient,
+        recipient: ShieldedRecipient | PQNoteRecipient,
         amount: int,
         old_root: str | None = None,
         append_state: ShieldedTreeState | None = None,
         membership_commitments: Sequence[str] | None = None,
-        viewers: Sequence[ShieldedViewer | ShieldedRecipient | str] = (),
+        viewers: Sequence[ShieldedViewer | ShieldedRecipient | str | bytes] = (),
         recipient_memo: str | None = None,
         change_memo: str | None = None,
         max_inputs: int = _SHIELDED_NOTE_MAX_INPUTS,
@@ -1688,9 +1727,11 @@ class ShieldedWallet:
         )
         outputs = [recipient_output]
         payloads = [
-            recipient_output.encrypt_for(
+            self.key_bundle.seal(
+                recipient_output,
+                recipient,
                 asset_id=self.asset_id,
-                viewing_public_key=recipient.viewing_public_key,
+                output_index=0,
                 viewers=viewers,
                 memo=recipient_memo,
             )
@@ -1705,9 +1746,11 @@ class ShieldedWallet:
             )
             outputs.append(change_note.to_output())
             payloads.append(
-                change_note.to_output().encrypt_for(
+                self.key_bundle.seal(
+                    change_note.to_output(),
+                    self.recipient,
                     asset_id=self.asset_id,
-                    viewing_public_key=self.viewing_public_key,
+                    output_index=len(payloads),
                     memo=change_memo,
                 )
             )
@@ -1763,9 +1806,11 @@ class ShieldedWallet:
             )
             outputs.append(change_note.to_output())
             payloads.append(
-                change_note.to_output().encrypt_for(
+                self.key_bundle.seal(
+                    change_note.to_output(),
+                    self.recipient,
                     asset_id=self.asset_id,
-                    viewing_public_key=self.viewing_public_key,
+                    output_index=len(payloads),
                     memo=change_memo,
                 )
             )
