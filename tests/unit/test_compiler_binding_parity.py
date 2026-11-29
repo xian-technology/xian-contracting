@@ -153,8 +153,13 @@ def test_retired_proof_verifier_is_absent_from_compiled_artifacts(member):
     from contracting.compilation.ir import resolve_host_binding
 
     source = f"@export\ndef probe():\n    return zk.{member}\n"
-    artifact = xian_compiler_core.compile_contract_artifact(
-        "con_retired_verifier", source, vm_profile="xian_vm_v2"
-    )
-    assert json.loads(artifact["vm_ir_json"])["host_dependencies"] == []
+    diagnostics = xian_compiler_core.diagnose_contract("con_retired_verifier",source,vm_profile="xian_vm_v2")
+    assert "implicit zk host module has been retired" in diagnostics[0]["message"]
     assert resolve_host_binding(f"zk.{member}") is None
+
+@pytest.mark.parametrize("source", [
+    "@export\ndef probe(zk: dict):\n    return zk.get('value')\n",
+    "import con_demo as zk\n@export\ndef probe():\n    return zk.value()\n",
+])
+def test_explicit_user_binding_named_zk_remains_valid(source):
+    assert xian_compiler_core.diagnose_contract("con_named",source,vm_profile="xian_vm_v2")==[]

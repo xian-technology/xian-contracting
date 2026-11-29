@@ -293,7 +293,11 @@ static CATALOG: &[(&str, CodeMetadata)] = &[
     ),
     (
         "matrict.verify",
-        CodeMetadata { name: "verify", args: &["action", "record"], function: true },
+        CodeMetadata {
+            name: "verify",
+            args: &["action", "record"],
+            function: true,
+        },
     ),
     (
         "pow",
@@ -815,7 +819,7 @@ mod tests {
             "importlib.Var",
         ];
         let bindings = host_callables::catalog_bindings().collect::<Vec<_>>();
-        assert_eq!(bindings.len(), 54);
+        assert_eq!(bindings.len(), 37);
         for binding in bindings {
             assert_ne!(
                 named(binding).is_some(),

@@ -1673,6 +1673,9 @@ impl<'a> IrLowerer<'a> {
     ) -> Result<Value, IrLoweringError> {
         match expression {
             SyntaxExpression::Name { span, id, .. } => {
+                if id == "zk" && !self.is_host_shadowed(id) && !self.static_import_bindings.contains(id) {
+                    return Err(IrLoweringError::new("the implicit zk host module has been retired; historical pairing-based contracts require their pinned release", Some(*span)));
+                }
                 let host = self.record_host_dependency(expression);
                 Ok(ir_object!(
                     "node": "name",
