@@ -15,7 +15,6 @@ from xian_runtime_types.decimal import ContractingDecimal
 from xian_vm_core import TxRun, execute_tx
 
 from contracting.local import ContractingClient
-from contracting.runtime_features import set_driver_runtime_features
 
 PROBE = """values = Hash()
 
@@ -49,7 +48,6 @@ def driver(tmp_path: Path):
     client = ContractingClient(storage_home=tmp_path, vm_profile="xian_vm_v2")
     driver = client.raw_driver
     driver.set_contract_from_source("con_probe", PROBE)
-    driver.set_contract_from_source("con_zk", ZK_PROBE)
     driver.set_contract_from_source("con_owned", OWNED, owner="bob")
     # A contract whose keys sort after the sender's balance.
     driver.set_contract_from_source("zz_probe", PROBE)
@@ -174,21 +172,9 @@ def test_the_callers_overlay_receives_the_effects_as_a_block_stages_them(driver)
     assert driver.get("con_probe.values:a") == 2
 
 
-def test_a_contract_the_chain_does_not_let_run_is_unprepared(driver):
-    set_driver_runtime_features(driver, {"zk": False})
-
-    run = _run(
-        driver,
-        contract="con_zk",
-        function="get",
-        kwargs={},
-        zk_enabled_without_state=False,
-        estimate_chi_supplied=1_000,
-    )
-
-    assert (run.status_code, run.unprepared) == (1, True)
-    assert isinstance(run.result, ValueError)
-    assert "zk runtime feature is disabled" in str(run.result)
+def test_a_call_cannot_acquire_the_retired_pairing_host_by_deployment(driver):
+    with pytest.raises(ValueError, match="implicit zk host module has been retired"):
+        driver.set_contract_from_source("con_zk", ZK_PROBE)
 
 
 def test_a_submission_without_source_fails_but_is_prepared(driver):
