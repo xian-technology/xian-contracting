@@ -1,0 +1,55 @@
+#ifndef XMT_NAMESPACE_H
+#define XMT_NAMESPACE_H
+/* Avoid collisions with cryptography linked by the host application. */
+#define SHAKE256 xmt_ref_SHAKE256
+#define aut xmt_ref_aut
+#define aut_ntt_minus xmt_ref_aut_ntt_minus
+#define aut_ntt_plus xmt_ref_aut_ntt_plus
+#define fastrandombytes_ch xmt_ref_fastrandombytes_ch
+#define fastrandombytes_prv xmt_ref_fastrandombytes_prv
+#define fastrandombytes_pub xmt_ref_fastrandombytes_pub
+#define fastrandombytes_setiv_mat1 xmt_ref_fastrandombytes_setiv_mat1
+#define fastrandombytes_setiv_mat2 xmt_ref_fastrandombytes_setiv_mat2
+#define fastrandombytes_setiv_mat3 xmt_ref_fastrandombytes_setiv_mat3
+#define fastrandombytes_setseed_ch xmt_ref_fastrandombytes_setseed_ch
+#define fastrandombytes_setseed_prv xmt_ref_fastrandombytes_setseed_prv
+#define fastrandombytes_setseed_pub xmt_ref_fastrandombytes_setseed_pub
+#define fastrandombytes_setseed_tmp xmt_ref_fastrandombytes_setseed_tmp
+#define fastrandombytes_tmp xmt_ref_fastrandombytes_tmp
+#define hash_alpha xmt_ref_hash_alpha
+#define hash_x xmt_ref_hash_x
+#define iaut_r xmt_ref_iaut_r
+#define keygen xmt_ref_keygen
+#define mint xmt_ref_mint
+#define mult_fxf xmt_ref_mult_fxf
+#define mult_minus_rq xmt_ref_mult_minus_rq
+#define mult_minus_rqhat xmt_ref_mult_minus_rqhat
+#define mult_plus_rq xmt_ref_mult_plus_rq
+#define mult_plus_rqhat xmt_ref_mult_plus_rqhat
+#define mult_plus_rqhat_pm xmt_ref_mult_plus_rqhat_pm
+#define mult_r xmt_ref_mult_r
+#define mult_rq xmt_ref_mult_rq
+#define mult_rqhat xmt_ref_mult_rqhat
+#define ntt_q xmt_ref_ntt_q
+#define ntt_qhat xmt_ref_ntt_qhat
+#define open_coin xmt_ref_open_coin
+#define rej_f xmt_ref_rej_f
+#define rej_op xmt_ref_rej_op
+#define rej_z xmt_ref_rej_z
+#define sample_1 xmt_ref_sample_1
+#define sample_alpha xmt_ref_sample_alpha
+#define sample_alpha_prime xmt_ref_sample_alpha_prime
+#define sample_b_nhatkhat xmt_ref_sample_b_nhatkhat
+#define sample_b_nk1 xmt_ref_sample_b_nk1
+#define sample_b_nk3 xmt_ref_sample_b_nk3
+#define sample_ba_n1 xmt_ref_sample_ba_n1
+#define sample_brs_13_nbark xmt_ref_sample_brs_13_nbark
+#define sample_g xmt_ref_sample_g
+#define sample_mat1 xmt_ref_sample_mat1
+#define sample_mat1_keygen xmt_ref_sample_mat1_keygen
+#define sample_mat2 xmt_ref_sample_mat2
+#define sample_mat3 xmt_ref_sample_mat3
+#define setup xmt_ref_setup
+#define spend xmt_ref_spend
+#define verify xmt_ref_verify
+#endif
