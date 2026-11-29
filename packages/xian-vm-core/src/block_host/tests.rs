@@ -435,25 +435,12 @@ fn deployments_refuse_bad_names_existing_contracts_and_bad_source_like_python() 
 }
 
 #[test]
-fn a_zk_contract_deploys_only_with_the_zk_feature_on() {
+fn pre_retirement_zk_source_cannot_be_deployed() {
     let source = "@export\ndef get():\n    return zk.is_available()\n";
-    let fixture = fixture("deploy-zk", &[], &[]);
+    let fixture = fixture("retired-zk", &[], &[]);
     let modules = Modules::default();
     let mut host = host(&fixture, &modules);
-    assert_eq!(
-        deploy(&mut host, &deployment("con_zk", source, None)),
-        Ok(VmValue::None)
-    );
-    let mut off = self::host(&fixture, &modules);
-    off.tx.zk_enabled_without_state = false;
-    assert_eq!(
-        deploy(&mut off, &deployment("con_zk", source, None)),
-        Err(
-            "VmRuntimeExecutionError: contract 'con_zk' uses zk host syscalls, \
-             but the chain zk runtime feature is disabled"
-                .to_owned()
-        )
-    );
+    assert!(deploy(&mut host, &deployment("con_zk", source, None)).is_err());
 }
 
 #[test]
@@ -481,24 +468,6 @@ fn constructor_arguments_reach_the_constructor_as_they_are() {
         let error = deploy(&mut host, &kwargs).unwrap_err();
         assert!(error.contains(expected), "{error}");
         assert!(host.stop.is_none());
-    }
-}
-
-#[test]
-fn the_zk_feature_reads_as_python_coerces_it() {
-    use features::{feature_value as value, Unread};
-    for (input, expected) in [
-        (VmValue::Bool(true), Ok(true)),
-        (text(" On\x1c"), Ok(true)),
-        (text("no"), Ok(false)),
-        (int(0), Ok(false)),
-        (int(1), Ok(true)),
-        (int(2), Err(Unread)),
-        (text("maybe"), Err(Unread)),
-        // Revision 14: non-ASCII text is refused.
-        (text("\u{a0}true"), Err(Unread)),
-    ] {
-        assert_eq!(value(&input), expected, "{input:?}");
     }
 }
 

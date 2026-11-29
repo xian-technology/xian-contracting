@@ -11,8 +11,7 @@ mod single_tx_python;
 mod transaction_admission_python;
 #[path = "transaction_inputs_python.rs"]
 mod transaction_inputs_python;
-#[path = "zk_python.rs"]
-mod zk_python;
+
 use crate::XIAN_VM_V2_PROFILE;
 use crate::{
     parse_module_ir, VmDateTime, VmExecutionContext, VmExecutionError, VmTimeDelta, VmValue,
@@ -544,7 +543,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     single_tx_python::register(module)?;
     random_python::register(module)?;
     transaction_admission_python::register(module)?;
-    zk_python::register(py, module)?;
+
     module.add_function(wrap_pyfunction!(
         transaction_inputs_python::_transaction_inputs_debug,
         module

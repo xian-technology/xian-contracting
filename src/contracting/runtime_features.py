@@ -4,15 +4,18 @@ from collections.abc import Mapping
 from typing import Any
 
 RUNTIME_FEATURE_ZK = "zk"
-SUPPORTED_RUNTIME_FEATURES = frozenset({RUNTIME_FEATURE_ZK})
+RUNTIME_FEATURE_MATRICT = "matrict"
+SUPPORTED_RUNTIME_FEATURES = frozenset({RUNTIME_FEATURE_ZK, RUNTIME_FEATURE_MATRICT})
 RUNTIME_FEATURE_STATE_PREFIX = "__runtime_features."
 RUNTIME_FEATURE_DRIVER_ATTR = "_xian_runtime_features"
 
 DEFAULT_CHAIN_RUNTIME_FEATURES = {
     RUNTIME_FEATURE_ZK: False,
+    RUNTIME_FEATURE_MATRICT: False,
 }
 DEFAULT_LOCAL_RUNTIME_FEATURES = {
-    RUNTIME_FEATURE_ZK: True,
+    RUNTIME_FEATURE_ZK: False,
+    RUNTIME_FEATURE_MATRICT: False,
 }
 
 
@@ -73,7 +76,7 @@ def runtime_feature_enabled(
     driver,
     feature: str,
     *,
-    default_enabled: bool = True,
+    default_enabled: bool = False,
 ) -> bool:
     _assert_supported_feature(feature)
     return get_driver_runtime_features(
@@ -86,7 +89,7 @@ def runtime_feature_without_state(
     driver,
     feature: str,
     *,
-    default_enabled: bool = True,
+    default_enabled: bool = False,
 ) -> bool:
     """What ``runtime_feature_enabled`` returns while chain state does not
     set the feature: the features installed on the driver, else
@@ -132,6 +135,8 @@ def _assert_supported_feature(feature: str) -> None:
 def _coerce_runtime_feature_value(value: Any, *, feature: str) -> bool:
     if isinstance(value, bool):
         return value
+    if feature == RUNTIME_FEATURE_MATRICT:
+        raise ValueError("runtime feature matrict must be a boolean")
     if isinstance(value, str):
         normalized = value.strip().lower()
         if normalized in {"true", "1", "yes", "on"}:

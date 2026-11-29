@@ -71,16 +71,15 @@ mod transaction_inputs;
 mod tx_rewards;
 mod values;
 mod work_meter;
-#[cfg(any(feature = "engine", test))]
-mod zk_cache;
+
 
 pub const XIAN_IR_V1: &str = "xian_ir_v1";
 pub const XIAN_VM_V2_PROFILE: &str = "xian_vm_v2";
 pub const XIAN_VM_V1_PROFILE: &str = "xian_vm_v1";
 pub const XIAN_VM_HOST_CATALOG_V1: &str = "xian_vm_v1_host_v1";
 pub const XIAN_VM_SUPPORTED_BYTECODE_VERSIONS: &[&str] = &["xvm-2"];
-pub const XIAN_VM_SUPPORTED_GAS_SCHEDULES: &[&str] = &["xvm-gas-7"];
-pub const XIAN_VM_EXECUTION_REVISION: &str = "xvm-execution-16";
+pub const XIAN_VM_SUPPORTED_GAS_SCHEDULES: &[&str] = &["xvm-gas-8"];
+pub const XIAN_VM_EXECUTION_REVISION: &str = "xvm-execution-17";
 pub const XIAN_VM_SET_CODEC: &str = "xian-set-1";
 
 pub use interpreter::*;

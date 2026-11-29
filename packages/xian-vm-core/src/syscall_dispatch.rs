@@ -132,6 +132,13 @@ impl VmInstance {
                 // executing right now, not the transaction's entry contract,
                 // so a constructor or a contract called from submission can't
                 // use them.
+                if other == "matrict.verify"
+                    && self.context.this.as_deref() != Some("con_native_shielded_pool")
+                {
+                    return Err(VmExecutionError::new(
+                        "MatRiCT verification is restricted to the native XIAN pool",
+                    ));
+                }
                 if SUBMISSION_ONLY_SYSCALLS.contains(&other)
                     && self.context.this.as_deref() != Some(SUBMISSION_CONTRACT)
                 {
@@ -141,9 +148,6 @@ impl VmInstance {
                         message,
                         message,
                     ));
-                }
-                if let Some(cost) = explicit_syscall_metering_cost(other, &args, &kwargs)? {
-                    host.charge_execution_cost(cost)?;
                 }
                 let (args, kwargs) = host_callables::host_arguments(other, args, kwargs)?;
                 random_bounds::check(other, &args, &kwargs)?;

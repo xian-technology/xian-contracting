@@ -32,7 +32,7 @@ impl VmInstance {
             "module.crypto" => Ok(VmValue::Builtin("crypto".to_owned())),
             "module.datetime" => Ok(VmValue::Builtin("datetime".to_owned())),
             "module.random" => Ok(VmValue::Builtin("random".to_owned())),
-            "module.zk" => Ok(VmValue::Builtin("zk".to_owned())),
+            "module.matrict" => Ok(VmValue::Builtin("matrict".to_owned())),
             "time.datetime.new" => Ok(VmValue::TypeMarker("datetime.datetime".to_owned())),
             "time.datetime.strptime" => Ok(VmValue::BoundMethod(Box::new(VmBoundMethod {
                 receiver: VmValue::TypeMarker("datetime.datetime".into()),

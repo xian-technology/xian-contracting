@@ -19,7 +19,7 @@ mod metadata;
 pub(crate) mod modules;
 pub(crate) mod random;
 mod writes;
-pub(crate) mod zk;
+mod matrict;
 
 pub(crate) use charges::HostCharges;
 pub(crate) use modules::{Ir, ModuleLoads, Modules};
@@ -195,7 +195,7 @@ impl<'a> BlockHost<'a> {
 mod services {
     use super::charges::host_runtime_error;
     use super::random;
-    use super::{deploy, metadata, zk, BlockHost, Ir, OWNER_KEY};
+    use super::{deploy, matrict, metadata, BlockHost, Ir, OWNER_KEY};
     use crate::bundle_executor::{not_owner, validate_bundle_module, HostServices};
     use crate::interpreter::vm_variable_storage_key;
     use crate::{ValidatedModuleIr, VmExecutionError, VmValue};
@@ -312,7 +312,7 @@ mod services {
             if let Some(result) = metadata::read(self, syscall_id, &args, &kwargs)
                 .or_else(|| metadata::change(self, syscall_id, &args, &kwargs))
                 .or_else(|| deploy::deploy(self, syscall_id, &args, &kwargs))
-                .or_else(|| zk::call(self, syscall_id, &args, &kwargs))
+                .or_else(|| matrict::call(self, syscall_id, &args, &kwargs))
             {
                 return result;
             }

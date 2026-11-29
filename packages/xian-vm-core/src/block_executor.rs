@@ -19,7 +19,7 @@
 //! node halts.
 // The browser build runs single transactions: block-only parts are unused there.
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
-use crate::block_host::features::{zk_disabled, zk_enabled, Unread};
+use crate::block_host::features::zk_retired;
 use crate::block_host::modules::{exports, runnable, uses_zk};
 use crate::block_host::{
     fault, text, BlockHost, HostCharges, HostWrites, Ir, ModuleLoads, Modules, TxInputs, OWNER_KEY,
@@ -649,27 +649,13 @@ impl BlockExecutor {
         let module =
             runnable(name, &cached).ok_or_else(|| PrepareStop::Unprepared(invalid_ir(name)))?;
         if uses_zk(&module) {
-            self.require_zk(name)?;
+            return Err(PrepareStop::Unprepared(Unprepared {
+                name: "ValueError",
+                message: zk_retired(name),
+                preparation: true,
+            }));
         }
         Ok(module)
-    }
-
-    /// `_reject_disabled_zk_feature` for `name`, which uses zk host
-    /// syscalls: a disabled feature is a `ContractPreparationError`, a value
-    /// the feature check refuses a failure in the host runtime.
-    fn require_zk(&self, name: &str) -> Result<(), PrepareStop> {
-        let unprepared = |name, message| {
-            Err(PrepareStop::Unprepared(Unprepared {
-                name,
-                message,
-                preparation: true,
-            }))
-        };
-        match zk_enabled(&self.view, self.policy.zk_enabled_without_state).map_err(fault)? {
-            Ok(true) => Ok(()),
-            Ok(false) => unprepared("ValueError", zk_disabled(name)),
-            Err(Unread) => unprepared("RuntimeError", HOST_FAILURE.to_owned()),
-        }
     }
 
     fn run_vm(
