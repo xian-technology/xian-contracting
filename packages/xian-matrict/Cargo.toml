@@ -1,0 +1,19 @@
+[package]
+name = "xian-matrict"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+build = "native/build.rs"
+license = "MIT AND 0BSD"
+description = "Native XIAN experimental MatRiCT+ payment verifier"
+
+[dependencies]
+base64 = "0.22"
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa65"] }
+sha3 = "0.12"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+libm = "0.2"
+
+[build-dependencies]
+cc = "1.2"

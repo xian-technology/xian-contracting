@@ -22,6 +22,7 @@ logs
 .ccls
 *.pyc
 Cargo.lock
+!packages/xian-matrict/Cargo.lock
 target/
 graphify-out/
 
