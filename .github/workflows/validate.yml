@@ -104,7 +104,7 @@ jobs:
         run: python -m pip install uv
 
       - name: Sync dependencies with native extensions
-        run: uv sync --locked --group dev --extra zk
+        run: uv sync --locked --group dev
 
       - name: Check compiler core Python binding crate
         run: cargo check --manifest-path packages/xian-compiler-core/Cargo.toml --features python-extension
@@ -115,28 +115,20 @@ jobs:
       - name: Run compiler core Rust tests
         run: cargo test --manifest-path packages/xian-compiler-core/Cargo.toml
 
-      - name: Check zk verifier binding crate
-        run: cargo check --manifest-path packages/xian-zk/Cargo.toml --features python-extension
-
       - name: Check VM core binding crate
         run: cargo check --manifest-path packages/xian-vm-core/Cargo.toml --features python-extension
 
       - name: Run transaction admission Rust tests
         run: cargo test --manifest-path packages/xian-fastpath-core/Cargo.toml
 
+      - name: Verify native private XIAN and wallet WASM parity
+        run: ./scripts/validate-matrict.sh
+
       - name: Run VM core Rust tests
         run: cargo test --manifest-path packages/xian-vm-core/Cargo.toml
 
-      - name: Run zk verifier Rust tests
-        run: cargo test --manifest-path packages/xian-zk/Cargo.toml --no-default-features
-
-      - name: Run zk verifier Python tests
-        run: |
-          cd packages/xian-zk
-          uv run --extra pq-delivery pytest -q
-
       - name: Run native support tests
-        run: uv run pytest -q tests/unit/test_native_host_independence.py tests/unit/test_zk_stdlib.py tests/integration/test_chi_deduction.py
+        run: uv run pytest -q tests/unit/test_native_host_independence.py tests/integration/test_chi_deduction.py
 
       - name: Run all optional native extension tests
         run: uv run --no-sync python -m pytest -q -m optional_native

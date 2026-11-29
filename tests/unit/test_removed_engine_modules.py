@@ -15,6 +15,7 @@ import pytest
         "contracting.execution.tracer",
         "contracting.execution.sandbox",
         "contracting.stdlib.env",
+        "contracting.stdlib.bridge.zk",
     ],
 )
 def test_retired_execution_module_is_unavailable(module):

@@ -4,11 +4,11 @@ build-backend = "maturin"
 
 [project]
 name = "xian-tech-vm-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "Native VM capability surface for the future Xian execution engine"
 readme = "README.md"
-license = "MIT AND OLDAP-2.8"
-license-files = ["LICENSE", "vendor/lmdb/LICENSE", "vendor/lmdb/COPYRIGHT"]
+license = "MIT AND OLDAP-2.8 AND 0BSD"
+license-files = ["LICENSE", "vendor/lmdb/LICENSE", "vendor/lmdb/COPYRIGHT", "npm/THIRD_PARTY_NOTICES.txt"]
 authors = [{ name = "Xian Network", email = "info@xian.org" }]
 requires-python = ">=3.14,<3.15"
 classifiers = [
@@ -31,8 +31,11 @@ cache-keys = [
     { file = "../xian-compiler-core/src/**/*.rs" },
     { file = "../xian-fastpath-core/Cargo.toml" },
     { file = "../xian-fastpath-core/src/**/*.rs" },
-    { file = "../xian-zk/Cargo.toml" },
-    { file = "../xian-zk/src/**/*.rs" },
+    { file = "../xian-matrict/Cargo.toml" },
+    { file = "../xian-matrict/native/build.rs" },
+    { file = "../xian-matrict/src/**/*.rs" },
+    { file = "../xian-matrict/native/**/*.c" },
+    { file = "../xian-matrict/native/**/*.h" },
     { file = "build.rs" },
 ]
 

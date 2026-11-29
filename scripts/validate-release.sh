@@ -39,8 +39,7 @@ UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" sync \
   --python "${python_version}" \
   --group dev \
   --reinstall-package xian-tech-compiler-core \
-  --reinstall-package xian-tech-vm-core \
-  --extra zk
+  --reinstall-package xian-tech-vm-core
 
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" ruff check .
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" ruff format --check .
@@ -48,24 +47,17 @@ UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pyte
 
 cargo test --manifest-path packages/xian-compiler-core/Cargo.toml
 cargo test --manifest-path packages/xian-fastpath-core/Cargo.toml
+./scripts/validate-matrict.sh
 cargo check --manifest-path packages/xian-compiler-core/Cargo.toml --features python-extension
 cargo check --manifest-path packages/xian-compiler-core/Cargo.toml --features wasm
-cargo check --manifest-path packages/xian-zk/Cargo.toml --features python-extension
 cargo check --manifest-path packages/xian-vm-core/Cargo.toml --features python-extension
 cargo check --manifest-path packages/xian-vm-core/Cargo.toml --target wasm32-unknown-unknown \
   --no-default-features --features wasm
 cargo test --manifest-path packages/xian-vm-core/Cargo.toml
-cargo test --manifest-path packages/xian-zk/Cargo.toml --no-default-features
 npm --prefix packages/xian-compiler-core/npm test
 npm --prefix packages/xian-vm-core/npm test
 
-(
-  cd packages/xian-zk
-  UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --extra pq-delivery --python "${python_version}" pytest -q
-)
-
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pytest -q \
-  tests/unit/test_zk_stdlib.py \
   tests/integration/test_chi_deduction.py \
   tests/security/test_runtime_security.py
 

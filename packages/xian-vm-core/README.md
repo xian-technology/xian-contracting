@@ -24,12 +24,18 @@ Supported scope:
   one call) and expose the Python-facing surface `xian-abci` and
   `contracting` use via `xian_vm_core._native`
 
+The experimental native XIAN pool calls `matrict.verify(action, record)`. The
+VM reserves 4,000 chi for a deposit or 40,000 for pay and withdrawal before
+decoding the record. Storage and execution cost additional chi. Only the
+canonical pool contract can use this syscall on an enabled chain.
+[Record format and authorization](../xian-matrict/PROTOCOL.md)
+
 ## Numeric profiles
 
 The chain selects a profile for artifact admission and execution. Every module
 in a call uses that profile. `runtime_info(vm_profile="xian_vm_v2")` reports
-execution revision `xvm-execution-16`, bytecode version `xvm-2` and gas schedule
-`xvm-gas-7`. It also reports the admission revision of the compiler linked
+execution revision `xvm-execution-17`, bytecode version `xvm-2` and gas schedule
+`xvm-gas-8`. It also reports the admission revision of the compiler linked
 into the VM. Every execution entry point runs V2. `runtime_info` and
 `supports_execution_policy` know only `xian_vm_v2`. The interpreter has no
 V1 numeric rules: it refuses to instantiate a module whose `vm_profile` is not
@@ -51,7 +57,7 @@ V2 `Hash.all(*prefix)` and `Hash.clear(*prefix)` select the whole hash only
 when called without arguments; `""` is an ordinary first dimension. V2
 `crypto.key_is_valid` accepts exactly 64 lowercase hex characters.
 
-The current `xvm-gas-7` schedule charges element work: every value comparison (including identical
+The `xvm-gas-8` schedule retains the charges for element work: every value comparison (including identical
 members) and dictionary key probe, every member of a container that is copied
 or allocated, and every node of a value passed across a contract boundary costs
 one unit of 24 raw chi, in addition to the operation's own gas. Text and binary
@@ -195,7 +201,7 @@ under Node (`npm/tests/vm.test.mjs`).
 - native `datetime.datetime` / `datetime.timedelta` values, including
   `datetime.datetime.strptime(...)`, arithmetic, comparison, and common field
   access
-- bigint-oriented builtins needed by the shielded contracts, including
+- bigint-oriented builtins, including
   `int(..., base)`, `pow(base, exp, mod)`, and `format(value, "064x")`
 - `hashlib.sha3(...)` and `hashlib.sha256(...)`
 - `crypto.verify(...)` and `crypto.key_is_valid(...)`
@@ -204,18 +210,11 @@ under Node (`npm/tests/vm.test.mjs`).
 - native container method calls used by contracts today, including
   `dict.keys()`, `dict.values()`, `dict.items()`, `dict.get()`, and the common
   mutable list helpers `append`, `extend`, `insert`, `remove`, and `pop`
-- native string helpers used by the shielded contracts, including
+- native string helpers, including
   `lower()`, `isalnum()`, `startswith(...)`, and `join(...)`
 - Python-style subscript slicing for `list`, `tuple`, and `str`, including
-  the `value[2:]` helper pattern used in the shielded contracts
+  slices such as `value[2:]`
 - sequence repetition for `list`, `tuple`, and `str`
-- the `zk.*` syscalls: this crate links `xian-zk` (every node verifies zk
-  proofs). The block host serves them in Rust, reads verifying keys from
-  `zk_registry` in chain state, and verifies through the node's proof caches
-  (`zk_cache`: prepared keys and verified results, keyed by the key bytes).
-  Each verification is charged before it runs. Contract preparation,
-  `has_export` and deployments refuse a contract using zk while the chain's
-  zk runtime feature is off, as ordinary failures.
 
 Contract ownership is enforced on both direct transactions and cross-contract
 calls. A non-null stored owner must match the immediate caller: the sender for
@@ -282,8 +281,7 @@ Metering covers both host-side data costs and VM execution:
 - source deployment and offline artifact tooling use the canonical Rust
   compiler and validate source-to-IR identity; the block host does not compile
   or execute contract source as Python bytecode
-- the five-node localnet e2e native-authority soak passes end to end, including
-  shielded token flows and prefix-scan access patterns
+- the five-node localnet exercises native execution and prefix-scan access patterns
 
 That parity corpus covers:
 
@@ -292,13 +290,9 @@ That parity corpus covers:
 - foreign storage reads
 - fixed-precision decimal semantics
 - datetime/timedelta behavior
-- bigint parsing, modular arithmetic, hex formatting, and shielded-style helper
-  flows
+- bigint parsing, modular arithmetic, and hex formatting
 - hashing and ed25519 verification helpers
 - static-import and dynamic-import nested contract calls
-- real authored shielded contract sources for `shielded-note-token` and
-  `shielded-commands`, including constructor-seeded state snapshots and
-  hash-helper exports
 - real authored token, registry, game, and oracle flows across repos, including:
   `currency.transfer(...)`, `stable_token.burn(...)`,
   `reflection_token.transfer(...)`, `profile_registry.create_channel(...)`,

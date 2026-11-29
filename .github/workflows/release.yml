@@ -7,7 +7,6 @@ on:
       - "contracting-v*"
       - "runtime-types-v*"
       - "compiler-core-v*"
-      - "zk-v*"
       - "vm-core-v*"
   workflow_dispatch:
     inputs:
@@ -91,13 +90,6 @@ jobs:
               package_dir="packages/xian-vm-core"
               project_name="xian-tech-vm-core"
               pypi_environment="pypi-xian-vm-core"
-              needs_rust="true"
-              ;;
-            zk-v*)
-              version="${tag#zk-v}"
-              package_dir="packages/xian-zk"
-              project_name="xian-tech-zk"
-              pypi_environment="pypi-xian-zk"
               needs_rust="true"
               ;;
             *)
@@ -314,6 +306,21 @@ jobs:
             --features python-extension
           manylinux: auto
           rust-toolchain: 1.100.0
+
+      - name: Check Windows native proof against shipped wallet
+        if: runner.os == 'Windows' && needs.release-context.outputs.package_dir == 'packages/xian-vm-core'
+        shell: pwsh
+        working-directory: packages/xian-matrict
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sources = Get-ChildItem native, native/ref, native/portable -Filter '*.c' -File | Sort-Object FullName
+          $dll = Join-Path $env:RUNNER_TEMP 'xian_matrict.dll'
+          $native = Join-Path $env:RUNNER_TEMP 'matrict-native.bin'
+          $wallet = Join-Path $env:RUNNER_TEMP 'matrict-wallet.bin'
+          clang --target=x86_64-pc-windows-msvc -std=c11 -O3 -fwrapv -fno-strict-aliasing -ffp-contract=off -include native/namespace.h -Inative -Inative/ref -Inative/portable -shared $sources.FullName -Wl,/EXPORT:xmt_call -o $dll
+          python native/tests/abi.py $dll $native
+          node native/tests/wasm.mjs wasm/xian_matrict_n50.wasm $native $wallet
+          if ((Get-FileHash $native).Hash -ne (Get-FileHash $wallet).Hash) { throw 'Native/WASM proof mismatch' }
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7

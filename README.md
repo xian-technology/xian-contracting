@@ -6,7 +6,7 @@ defined by the chain's Xian VM profile. The fresh-genesis profile is `xian_vm_v2
 
 The published PyPI package is `xian-tech-contracting`. The import package
 remains `contracting`. Side packages under `packages/` (deterministic runtime
-types, accounts, fast-path validator, VM crates, zk tooling)
+types, accounts, fast-path validator, and VM crates)
 are released independently and consumed by `xian-abci`, `xian-py`, and the
 node runtime.
 
@@ -22,7 +22,6 @@ flowchart LR
   VM --> Stdlib["Host bridge"]
   VM --> Events["LogEvent output"]
   Packages["Side packages"] --> VM
-  Packages --> ZK["xian-zk"]
 ```
 
 ## Quick Start
@@ -34,9 +33,8 @@ VM with Python 3.14:
 uv sync
 ```
 
-The base installation includes the native VM, compiler and runtime types. The
-VM links the zk verifier, so every installation verifies zk proofs; add the
-`zk` extra for the `xian_zk` prover and shielded-note tooling.
+The base installation includes the native VM, compiler and runtime types.
+For historical private payment records, use the [archived wallet tooling](docs/HISTORICAL_PRIVATE_NOTES.md).
 
 Compile artifacts for the fresh-genesis profile:
 
@@ -121,9 +119,8 @@ historical observations and their capture procedure.
     contract).
   - `stdlib/` — contract-side standard-library bridge.
 - `packages/` — independently released sibling packages:
-  `xian-accounts`, `xian-compiler-core`, `xian-runtime-types`, `xian-vm-core`,
-  `xian-zk`; plus the Rust-only crates `xian-numeric` and
-  `xian-fastpath-core` (transaction admission rules) that `xian-vm-core` links.
+  `xian-accounts`, `xian-compiler-core`, `xian-runtime-types` and `xian-vm-core`; plus the Rust-only crates `xian-numeric` and
+  `xian-fastpath-core` (transaction admission rules) and `xian-matrict` (experimental native private XIAN) that `xian-vm-core` links.
 - `scripts/` — audit and fixture-generation tools used by VM/runtime work.
 - `tests/` — `unit/`, `integration/`, `security/`, `performance/` coverage.
 - `examples/` — notebook walk-throughs and a non-Jupyter validation script.
@@ -136,7 +133,6 @@ historical observations and their capture procedure.
 - storage drivers and encoding
 - contract-side runtime helpers (`stdlib` bridge)
 - native V2 local clients
-- native zero-knowledge verifier building blocks
 - Xian VM IR generation, validation, native execution and compatibility fixtures
 
 ## Validation
@@ -151,8 +147,7 @@ uv run pytest --cov=contracting --cov-report=term-missing --cov-report=xml
 ```
 
 The default `pytest` config deselects the larger corpus marked
-`optional_native`. The native/release path selects that corpus and installs
-additional packages needed by checks such as the optional zk integrations.
+`optional_native`. The native/release path runs that corpus.
 
 Native / release CI path:
 
@@ -160,7 +155,7 @@ Native / release CI path:
 ./scripts/validate-release.sh
 ```
 
-`validate-release.sh` runs the default suite plus compiler-core, zk, and VM
+`validate-release.sh` runs the default suite plus compiler-core and VM
 checks, the WASM compiler package build, optional-native parity and fuzz
 coverage, and the Rust-side package checks used by release CI. It is the gate
 for tagging a release.
@@ -197,8 +192,7 @@ and `tests/integration/` paths explicitly.
 - [docs/SAFETY_INVARIANTS.md](docs/SAFETY_INVARIANTS.md) — invariants the runtime must preserve
 - [docs/COMPILE_TIME_EXTENDS.md](docs/COMPILE_TIME_EXTENDS.md) — contract import / extends model
 - [docs/EXECUTION_BACKLOG.md](docs/EXECUTION_BACKLOG.md) — execution-engine follow-ups
-- [docs/SHIELDED_STATE_REDESIGN_V2.md](docs/SHIELDED_STATE_REDESIGN_V2.md) — shielded-state model
-- [docs/ZK_PRIVACY_OPTIMIZATION_PLAN.md](docs/ZK_PRIVACY_OPTIMIZATION_PLAN.md) — zk privacy roadmap
+- [docs/HISTORICAL_PRIVATE_NOTES.md](docs/HISTORICAL_PRIVATE_NOTES.md) — historical wallet recovery
 
 ## License
 
@@ -207,11 +201,7 @@ contracting and is licensed under the GNU General Public License, version 3
 only (`GPL-3.0-only`). The repository as a whole is GPL-3.0-only as well; see
 [LICENSE](LICENSE). Copyright the Lamden authors and Xian Technology.
 
-The packages under [`packages/`](packages/README.md) are Xian's own work and
-are licensed MIT, each with its own `LICENSE` file: `xian-runtime-types`,
-`xian-accounts`, `xian-numeric`, `xian-compiler-core`, `xian-fastpath-core`,
-`xian-zk` and `xian-vm-core`. `xian-vm-core` is `MIT AND OLDAP-2.8` because it
-vendors LMDB under the OpenLDAP Public License. None of these packages depends
-on `xian-tech-contracting` at runtime
-(`tests/unit/test_mit_packages_independent.py` checks this), so the MIT SDKs
-built on them, such as `xian-py` through `xian-tech-runtime-types`, stay MIT.
+Xian-authored code in the shared packages is MIT licensed. The native VM
+also links the 0BSD MatRiCT+ reference and vendors LMDB under OLDAP-2.8.
+The packages have no runtime dependency on `xian-tech-contracting`.
+See the [package notices](packages/README.md#license).

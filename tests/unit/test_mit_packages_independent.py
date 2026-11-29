@@ -1,7 +1,7 @@
 """The MIT packages under packages/ never need the GPL contracting package at runtime.
 
-`src/contracting` (``xian-tech-contracting``) is GPL-3.0-only; every package in
-``packages/`` is MIT (``xian-vm-core``: MIT AND OLDAP-2.8). A runtime
+`src/contracting` (``xian-tech-contracting``) is GPL-3.0-only; Xian-authored code in
+``packages/`` is MIT with additional notices for its native dependencies. A runtime
 dependency or import from an MIT package on contracting would pull GPL code
 into the MIT SDK stack, so none may exist. Test and development dependencies
 (dependency groups, ``tests/`` folders) are fine.

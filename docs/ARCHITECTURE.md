@@ -29,12 +29,10 @@ Main areas:
 - `src/contracting/execution/`: execution-error classification
 - `src/contracting/storage/`: LMDB-backed state, key encoding, contract
   artifacts, and ORM helpers
-- `src/contracting/stdlib/`: the stdlib manifest and host-side helpers
-  (hashing, crypto, and the zk verifier probe and proof-cache controls the
-  node uses)
+- `src/contracting/stdlib/`: the stdlib manifest and host-side helpers for hashing and cryptography
 - `packages/`: separately publishable packages:
   `xian-tech-runtime-types`, `xian-tech-accounts`,
-  `xian-tech-compiler-core`, `xian-tech-vm-core`, and `xian-tech-zk`; the
+  `xian-tech-compiler-core` and `xian-tech-vm-core`; the
   Rust-only crate `xian-fastpath-core` (transaction wire decoding and static
   admission) is linked into `xian-tech-vm-core`
 - `scripts/`: VM/runtime audit tools and pinned historical capture tooling

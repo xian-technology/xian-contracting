@@ -167,29 +167,6 @@
       },
       "set": {
         "kind": "value"
-      },
-      "zk": {
-        "kind": "module",
-        "exports": [
-          "clear_prepared_vk_cache",
-          "clear_verified_proof_cache",
-          "get_vk_info",
-          "has_verifying_key",
-          "is_available",
-          "shielded_command_binding",
-          "shielded_command_execution_tag",
-          "shielded_command_nullifier_digest",
-          "shielded_command_public_inputs",
-          "shielded_deposit_public_inputs",
-          "shielded_note_append_commitments",
-          "shielded_output_payload_hash",
-          "shielded_output_payload_hashes",
-          "shielded_transfer_public_inputs",
-          "shielded_withdraw_public_inputs",
-          "verify_groth16",
-          "verify_groth16_bn254",
-          "warm_verified_proofs"
-        ]
       }
     },
     "host_bindings": [
@@ -500,6 +477,18 @@
         "category": "hashing"
       },
       {
+        "binding": "matrict",
+        "id": "module.matrict",
+        "kind": "value",
+        "category": "matrict"
+      },
+      {
+        "binding": "matrict.verify",
+        "id": "matrict.verify",
+        "kind": "syscall",
+        "category": "matrict"
+      },
+      {
         "binding": "crypto",
         "id": "module.crypto",
         "kind": "value",
@@ -516,12 +505,6 @@
         "id": "module.random",
         "kind": "value",
         "category": "random"
-      },
-      {
-        "binding": "zk",
-        "id": "module.zk",
-        "kind": "value",
-        "category": "zk"
       },
       {
         "binding": "__contract_export__",
@@ -576,114 +559,6 @@
         "id": "random.choices",
         "kind": "syscall",
         "category": "random"
-      },
-      {
-        "binding": "zk.is_available",
-        "id": "zk.is_available",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.has_verifying_key",
-        "id": "zk.has_verifying_key",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.get_vk_info",
-        "id": "zk.get_vk_info",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.verify_groth16_bn254",
-        "id": "zk.verify_groth16_bn254",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.verify_groth16",
-        "id": "zk.verify_groth16",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.clear_prepared_vk_cache",
-        "id": "zk.clear_prepared_vk_cache",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.clear_verified_proof_cache",
-        "id": "zk.clear_verified_proof_cache",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.warm_verified_proofs",
-        "id": "zk.warm_verified_proofs",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_note_append_commitments",
-        "id": "zk.shielded_note_append_commitments",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_command_nullifier_digest",
-        "id": "zk.shielded_command_nullifier_digest",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_command_binding",
-        "id": "zk.shielded_command_binding",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_command_execution_tag",
-        "id": "zk.shielded_command_execution_tag",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_command_public_inputs",
-        "id": "zk.shielded_command_public_inputs",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_deposit_public_inputs",
-        "id": "zk.shielded_deposit_public_inputs",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_output_payload_hashes",
-        "id": "zk.shielded_output_payload_hashes",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_output_payload_hash",
-        "id": "zk.shielded_output_payload_hash",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_transfer_public_inputs",
-        "id": "zk.shielded_transfer_public_inputs",
-        "kind": "syscall",
-        "category": "zk"
-      },
-      {
-        "binding": "zk.shielded_withdraw_public_inputs",
-        "id": "zk.shielded_withdraw_public_inputs",
-        "kind": "syscall",
-        "category": "zk"
       },
       {
         "binding": "ctx.caller",
@@ -1619,6 +1494,24 @@
       "existing_test_files": []
     },
     {
+      "id": "api.matrict",
+      "kind": "value",
+      "implementation": "declared",
+      "reason": "The native XIAN pool uses the genesis-gated host verifier.",
+      "existing_test_files": [
+        "packages/xian-matrict/tests/wire.rs"
+      ]
+    },
+    {
+      "id": "api.matrict.verify",
+      "kind": "syscall",
+      "implementation": "declared",
+      "reason": "The native XIAN pool uses the genesis-gated host verifier.",
+      "existing_test_files": [
+        "packages/xian-matrict/tests/wire.rs"
+      ]
+    },
+    {
       "id": "api.now",
       "kind": "env_value",
       "implementation": "declared",
@@ -1700,171 +1593,6 @@
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
         "tests/integration/test_seneca_client_randoms.py"
-      ]
-    },
-    {
-      "id": "api.zk",
-      "kind": "value",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": []
-    },
-    {
-      "id": "api.zk.clear_prepared_vk_cache",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.clear_verified_proof_cache",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.get_vk_info",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.has_verifying_key",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.is_available",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_command_binding",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_command_execution_tag",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_command_nullifier_digest",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_command_public_inputs",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_deposit_public_inputs",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_note_append_commitments",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_output_payload_hash",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_output_payload_hashes",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.shielded_transfer_public_inputs",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": []
-    },
-    {
-      "id": "api.zk.shielded_withdraw_public_inputs",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": []
-    },
-    {
-      "id": "api.zk.verify_groth16",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.verify_groth16_bn254",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
-      ]
-    },
-    {
-      "id": "api.zk.warm_verified_proofs",
-      "kind": "syscall",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py"
       ]
     },
     {
@@ -2221,7 +1949,6 @@
         "tests/unit/test_orm.py",
         "tests/unit/test_ir_lowering.py",
         "tests/unit/test_authored_conformance.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_vm_compatibility.py",
         "tests/unit/test_conformance_manifest.py",
         "tests/security/test_runtime_security.py",
@@ -2244,7 +1971,6 @@
         "tests/unit/test_stdlib_crypto.py",
         "tests/unit/test_driver_tombstones.py",
         "tests/unit/test_contract_runtime_guards.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_compiler_fixtures.py",
         "tests/unit/test_encode.py",
         "tests/unit/test_client.py",
@@ -2268,7 +1994,6 @@
         "tests/unit/test_driver_tombstones.py",
         "tests/unit/test_contract_runtime_guards.py",
         "tests/unit/test_authored_conformance.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_compiler_fixtures.py",
         "tests/unit/test_artifacts.py",
         "tests/unit/test_lmdb_store.py",
@@ -2292,7 +2017,6 @@
         "tests/unit/test_ir_lowering.py",
         "tests/unit/test_contract_runtime_guards.py",
         "tests/unit/test_authored_conformance.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_compiler_fixtures.py",
         "tests/unit/test_linter.py",
         "tests/unit/test_artifacts.py",
@@ -2514,7 +2238,6 @@
         "tests/unit/test_decimal.py",
         "tests/unit/test_contract_runtime_guards.py",
         "tests/unit/test_authored_conformance.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_vm_compatibility.py",
         "tests/unit/test_compiler.py",
         "tests/unit/test_compiler_fixtures.py"
@@ -2570,7 +2293,6 @@
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
         "tests/unit/test_ir_lowering.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_vm_compatibility.py",
         "tests/unit/test_linter.py",
         "tests/unit/test_lmdb_store.py",
@@ -2605,8 +2327,7 @@
         "tests/integration/test_export_typecheck.py",
         "tests/integration/test_vm_stateful_fuzz.py",
         "tests/integration/test_vm_builtin_edges.py",
-        "tests/integration/test_vm_language_conformance.py",
-        "tests/integration/test_zk_bridge.py"
+        "tests/integration/test_vm_language_conformance.py"
       ]
     },
     {
@@ -2760,7 +2481,6 @@
       "implementation": "declared",
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py",
         "tests/integration/test_vm_transaction_budget.py",
         "tests/integration/test_dynamic_imports.py"
       ]
@@ -2772,7 +2492,6 @@
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
         "tests/unit/test_parser.py",
-        "tests/unit/test_zk_stdlib.py",
         "tests/unit/test_linter.py",
         "tests/integration/test_vm_stateful_fuzz.py",
         "tests/integration/test_vm_language_conformance.py"
@@ -2810,8 +2529,7 @@
         "tests/unit/test_contract_storage.py",
         "tests/integration/test_vm_metadata_syscalls.py",
         "tests/integration/test_misc_contracts.py",
-        "tests/integration/test_constructor_args.py",
-        "tests/integration/test_zk_bridge.py"
+        "tests/integration/test_constructor_args.py"
       ]
     },
     {
@@ -3167,16 +2885,6 @@
         "tests/unit/test_conformance_manifest.py",
         "tests/security/test_erc20_token_hacks.py",
         "tests/integration/test_vm_legacy_compatibility.py"
-      ]
-    },
-    {
-      "id": "env.zk",
-      "kind": "module",
-      "implementation": "declared",
-      "reason": "Declared public surface; direct behavioral cases are listed separately.",
-      "existing_test_files": [
-        "tests/unit/test_zk_stdlib.py",
-        "tests/integration/test_zk_bridge.py"
       ]
     },
     {

@@ -1,11 +1,11 @@
 [package]
 name = "xian-vm-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 # Rust 1.98 ships the LLVM fix for rust-lang/rust#157750: older toolchains strip
 # macOS libraries with a misaligned string table that macOS 27 refuses to load.
 rust-version = "1.98"
-license = "MIT AND OLDAP-2.8"
+license = "MIT AND OLDAP-2.8 AND 0BSD"
 description = "Core IR and validation types for the future Xian VM"
 repository = "https://github.com/xian-technology/xian-contracting"
 homepage = "https://github.com/xian-technology/xian-contracting"
@@ -16,7 +16,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # The node build: the vendored LMDB store. The browser build is
-# `--no-default-features --features wasm` (no C code, no Python).
+# `--no-default-features --features wasm` (no LMDB or Python).
 default = ["lmdb"]
 # The node's committed store (compiles vendor/lmdb with the C compiler).
 lmdb = ["dep:cc"]
@@ -39,9 +39,8 @@ xian-numeric = { path = "../xian-numeric" }
 xian-compiler-core = { path = "../xian-compiler-core" }
 # Transaction wire decoding and the static admission rules.
 xian-fastpath-core = { path = "../xian-fastpath-core" }
-# Every node verifies zk proofs: the block host serves the zk syscalls.
-# Its library is named `_native` (the Python module); this crate calls it `xian_zk`.
-xian_zk = { package = "xian-zk", path = "../xian-zk" }
+base64 = "0.22"
+xian-matrict = { path = "../xian-matrict" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 hex = "0.4"
@@ -58,9 +57,6 @@ serde_json = "1"
 sha2 = "0.11"
 sha3 = "0.12"
 
-# The browser binding. xian-zk's prover links `rand`, whose OS entropy source
-# on wasm32 is the JS crypto API; the engine never draws from it (randomness
-# in contracts is seeded from the transaction).
 wasm-bindgen = { version = "0.2", optional = true }
 getrandom = { version = "0.2", optional = true, features = ["js"] }
 

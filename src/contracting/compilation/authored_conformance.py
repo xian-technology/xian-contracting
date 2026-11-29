@@ -179,8 +179,6 @@ class _AuthoredConformanceVisitor(ast.NodeVisitor):
                 self.used_features.add("modules.crypto")
             elif root == "random":
                 self.used_features.add("modules.random")
-            elif root == "zk":
-                self.used_features.add("modules.zk")
 
             if isinstance(node.func, ast.Attribute):
                 if exact := _EXACT_STRING_METHOD_FEATURES.get(node.func.attr):

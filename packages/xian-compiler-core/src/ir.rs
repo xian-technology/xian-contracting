@@ -105,7 +105,7 @@ const EVENT_CONSTRUCTOR: &str = "LogEvent";
 const CONTRACT_EXPORT_SYSCALL: &str = "contract.export_call";
 
 const HOST_MODULE_BINDINGS: &[&str] =
-    &["importlib", "hashlib", "crypto", "datetime", "random", "zk"];
+    &["importlib", "hashlib", "crypto", "datetime", "random", "matrict"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -302,10 +302,11 @@ pub const HOST_BINDINGS: &[HostBinding] = &[
         "import",
     ),
     host_binding("hashlib", "module.hashlib", "value", "hashing"),
+    host_binding("matrict", "module.matrict", "value", "matrict"),
+    host_binding("matrict.verify", "matrict.verify", "syscall", "matrict"),
     host_binding("crypto", "module.crypto", "value", "crypto"),
     host_binding("datetime", "module.datetime", "value", "time"),
     host_binding("random", "module.random", "value", "random"),
-    host_binding("zk", "module.zk", "value", "zk"),
     host_binding(
         "__contract_export__",
         "contract.export_call",
@@ -325,99 +326,6 @@ pub const HOST_BINDINGS: &[HostBinding] = &[
     host_binding("random.randint", "random.randint", "syscall", "random"),
     host_binding("random.choice", "random.choice", "syscall", "random"),
     host_binding("random.choices", "random.choices", "syscall", "random"),
-    host_binding("zk.is_available", "zk.is_available", "syscall", "zk"),
-    host_binding(
-        "zk.has_verifying_key",
-        "zk.has_verifying_key",
-        "syscall",
-        "zk",
-    ),
-    host_binding("zk.get_vk_info", "zk.get_vk_info", "syscall", "zk"),
-    host_binding(
-        "zk.verify_groth16_bn254",
-        "zk.verify_groth16_bn254",
-        "syscall",
-        "zk",
-    ),
-    host_binding("zk.verify_groth16", "zk.verify_groth16", "syscall", "zk"),
-    host_binding(
-        "zk.clear_prepared_vk_cache",
-        "zk.clear_prepared_vk_cache",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.clear_verified_proof_cache",
-        "zk.clear_verified_proof_cache",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.warm_verified_proofs",
-        "zk.warm_verified_proofs",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_note_append_commitments",
-        "zk.shielded_note_append_commitments",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_command_nullifier_digest",
-        "zk.shielded_command_nullifier_digest",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_command_binding",
-        "zk.shielded_command_binding",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_command_execution_tag",
-        "zk.shielded_command_execution_tag",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_command_public_inputs",
-        "zk.shielded_command_public_inputs",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_deposit_public_inputs",
-        "zk.shielded_deposit_public_inputs",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_output_payload_hashes",
-        "zk.shielded_output_payload_hashes",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_output_payload_hash",
-        "zk.shielded_output_payload_hash",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_transfer_public_inputs",
-        "zk.shielded_transfer_public_inputs",
-        "syscall",
-        "zk",
-    ),
-    host_binding(
-        "zk.shielded_withdraw_public_inputs",
-        "zk.shielded_withdraw_public_inputs",
-        "syscall",
-        "zk",
-    ),
     host_binding("ctx.caller", "context.caller", "context_field", "context"),
     host_binding("ctx.signer", "context.signer", "context_field", "context"),
     host_binding("ctx.this", "context.this", "context_field", "context"),

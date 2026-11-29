@@ -72,5 +72,4 @@ the wire format cannot carry appears as `{"__repr__": "..."}`.
 
 ## License
 
-MIT. The browser build contains no LMDB code (the node build's vendored LMDB
-is OLDAP-2.8 and is not part of this package).
+The sandbox uses MIT-licensed Xian code and includes the 0BSD MatRiCT+ reference. The bundled third-party notices identify the native verifier components. [Third-party notices](THIRD_PARTY_NOTICES.txt)

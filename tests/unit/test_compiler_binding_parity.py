@@ -146,3 +146,15 @@ def test_python_binding_has_no_lint_option(call):
     call("con_ping", source)
     with pytest.raises(TypeError, match="lint"):
         call("con_ping", source, lint=True)
+
+
+@pytest.mark.parametrize("member", ["verify_groth16", "verify_groth16_bn254", "has_verifying_key"])
+def test_retired_proof_verifier_is_absent_from_compiled_artifacts(member):
+    from contracting.compilation.ir import resolve_host_binding
+
+    source = f"@export\ndef probe():\n    return zk.{member}\n"
+    artifact = xian_compiler_core.compile_contract_artifact(
+        "con_retired_verifier", source, vm_profile="xian_vm_v2"
+    )
+    assert json.loads(artifact["vm_ir_json"])["host_dependencies"] == []
+    assert resolve_host_binding(f"zk.{member}") is None

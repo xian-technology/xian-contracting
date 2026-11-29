@@ -842,7 +842,6 @@ def probe(value: Any, amount: int) -> Any:
             "hashlib",
             "importlib",
             "random",
-            "zk",
         ),
         "covers_features": (
             "modules.contract",
@@ -852,7 +851,6 @@ def probe(value: Any, amount: int) -> Any:
             "modules.hashlib",
             "modules.importlib",
             "modules.random",
-            "modules.zk",
             "storage.foreign",
         ),
         "dependencies": (
@@ -918,8 +916,6 @@ def probe():
         "shuffle": shuffled,
         "choice": random.choice(["a", "b", "c"]),
         "choices": random.choices(["x", "y"], 3),
-        "zk_available": zk.is_available(),
-        "zk_payload_hash": zk.shielded_output_payload_hash("0x1234"),
     }
 """,
         "function_name": "probe",
