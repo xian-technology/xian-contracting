@@ -114,6 +114,8 @@ test("helpers: canonical decimals and runtime info", () => {
   assert.throws(() => canonicalDecimal("abc"));
   assert.equal(JSON.parse(runtimeInfo()).execution_revision, "xvm-execution-17");
   assert.equal(JSON.parse(runtimeInfo()).compiler_admission_revision, "xian-admission-6");
+  assert.equal(JSON.parse(runtimeInfo()).zk, false);
+  assert.equal(JSON.parse(runtimeInfo()).matrict, true);
 });
 
 function deployProbe(chain, contract, expression) {

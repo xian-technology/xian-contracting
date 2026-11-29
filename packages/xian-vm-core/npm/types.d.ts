@@ -116,5 +116,8 @@ export interface RuntimeInfo {
   vm_profile: string;
   execution_revision: string;
   gas_schedule: string;
-  zk: boolean;
+  compiler_admission_revision: string;
+  /** Host implementation availability; chain state separately controls pool activation. */
+  zk: false;
+  matrict: true;
 }

@@ -269,7 +269,8 @@ pub(crate) fn runtime_info() -> String {
             "compiler_admission_revision",
             xian_compiler_core::XIAN_VM_V2_ADMISSION_REVISION,
         )
-        .raw("zk", "true")
+        .raw("zk", "false")
+        .raw("matrict", "true")
         .finish()
 }
 

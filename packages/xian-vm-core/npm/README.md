@@ -6,6 +6,10 @@ calls contracts fully client-side: every call runs exactly the code a node runs
 for one transaction (`execute_tx`), and contracts are compiled inside the VM by
 the linked compiler, as `submission.submit_contract` does on chain.
 
+Building requires Clang and `llvm-ar` for the C verifier. On macOS the build
+discovers Homebrew LLVM (`brew install llvm`). Other installations can set
+`CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to their tool paths.
+
 ```bash
 npm run build   # wasm-pack build --target bundler (needs the wasm32-unknown-unknown target)
 npm test        # build, then node --test (Node >= 24)
