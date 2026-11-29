@@ -29,6 +29,7 @@ cache-keys = [
 ]
 
 [tool.maturin]
+locked = true
 module-name = "xian_compiler_core._native"
 python-source = "python"
 features = ["python-extension"]

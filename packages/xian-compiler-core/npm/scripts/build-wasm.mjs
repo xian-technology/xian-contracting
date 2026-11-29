@@ -23,6 +23,7 @@ const result = spawnSync(
     "--features",
     "wasm",
     "--no-default-features",
+    "--locked",
   ],
   {
     env,

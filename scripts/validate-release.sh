@@ -45,15 +45,15 @@ UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" ruff
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" ruff format --check .
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pytest
 
-cargo test --manifest-path packages/xian-compiler-core/Cargo.toml
+cargo test --locked --manifest-path packages/xian-compiler-core/Cargo.toml
 cargo test --manifest-path packages/xian-fastpath-core/Cargo.toml
 ./scripts/validate-matrict.sh
-cargo check --manifest-path packages/xian-compiler-core/Cargo.toml --features python-extension
-cargo check --manifest-path packages/xian-compiler-core/Cargo.toml --features wasm
-cargo check --manifest-path packages/xian-vm-core/Cargo.toml --features python-extension
-cargo check --manifest-path packages/xian-vm-core/Cargo.toml --target wasm32-unknown-unknown \
+cargo check --locked --manifest-path packages/xian-compiler-core/Cargo.toml --features python-extension
+cargo check --locked --manifest-path packages/xian-compiler-core/Cargo.toml --features wasm
+cargo check --locked --manifest-path packages/xian-vm-core/Cargo.toml --features python-extension
+cargo check --locked --manifest-path packages/xian-vm-core/Cargo.toml --target wasm32-unknown-unknown \
   --no-default-features --features wasm
-cargo test --manifest-path packages/xian-vm-core/Cargo.toml
+cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml
 npm --prefix packages/xian-compiler-core/npm test
 npm --prefix packages/xian-vm-core/npm test
 
