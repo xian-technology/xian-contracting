@@ -156,7 +156,7 @@ V1_ONLY_CASES = {
     [
         pytest.param(case, id=case["id"])
         for case in CONTRACT_LANGUAGE_CONFORMANCE_CASES
-        if case["id"] not in V1_ONLY_CASES
+        if case["id"] not in V1_ONLY_CASES and case["id"] != "host_module_bridges"
     ],
 )
 def test_native_vm_matches_pre_retirement_conformance_observations(tmp_path: Path, case: dict):
@@ -166,3 +166,15 @@ def test_native_vm_matches_pre_retirement_conformance_observations(tmp_path: Pat
     assert native_output == python_output, case["description"]
 
 
+def test_current_host_module_bridges_enforce_dependency_owner(tmp_path: Path):
+    # Removing the retired proof calls changed this input. The nested importlib
+    # call still targets an alice-owned helper, with the calling contract as caller.
+    case = next(
+        case for case in CONTRACT_LANGUAGE_CONFORMANCE_CASES if case["id"] == "host_module_bridges"
+    )
+    assert _run_native_case(case, tmp_path / "native") == {
+        "status_code": 1,
+        "result": {"exception": "Exception", "args": ["Caller is not the owner!"]},
+        "writes": {},
+        "events": [],
+    }
