@@ -1,0 +1,30 @@
+name: Legacy ZK dependency validation
+
+on:
+  push:
+    branches: [legacy-zk-dependency-advisory-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/xian-zk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.10"
+          python-version: "3.14"
+      - name: Audit Python dependencies
+        run: uv audit --locked
+      - name: Audit Rust dependencies
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --deny unsound --deny yanked
+      - name: Verify the archived wallet compatibility package
+        run: uv run --locked --extra pq-delivery pytest -q tests/test_pq_note_delivery.py

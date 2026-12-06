@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pq-delivery = ["cryptography>=48.0.1,<49"]
+pq-delivery = ["cryptography>=50,<51"]
 
 [project.urls]
 Repository = "https://github.com/xian-technology/xian-contracting"
