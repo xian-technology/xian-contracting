@@ -37,6 +37,8 @@ struct TransactionAdmissionCache {
     chain_id: String,
     max_entries: usize,
     max_bytes: usize,
+    #[pyo3(get)]
+    check_transfer_amount: bool,
     transactions: LruCache<Box<[u8]>, CachedTransaction>,
     retained_bytes: usize,
     hits: u64,
@@ -47,12 +49,18 @@ struct TransactionAdmissionCache {
 #[pymethods]
 impl TransactionAdmissionCache {
     #[new]
-    #[pyo3(signature = (chain_id, *, max_entries, max_bytes))]
-    fn new(chain_id: String, max_entries: usize, max_bytes: usize) -> Self {
+    #[pyo3(signature = (chain_id, *, max_entries, max_bytes, check_transfer_amount = true))]
+    fn new(
+        chain_id: String,
+        max_entries: usize,
+        max_bytes: usize,
+        check_transfer_amount: bool,
+    ) -> Self {
         Self {
             chain_id,
             max_entries,
             max_bytes,
+            check_transfer_amount,
             transactions: LruCache::unbounded(),
             retained_bytes: 0,
             hits: 0,
@@ -81,6 +89,7 @@ impl TransactionAdmissionCache {
         // CheckTx normally sees only committed state. An explicit overlay
         // needs the driver's existing state view and error handling.
         let committed_only = lock(&overlay.shared()).len() == 0;
+        let check_transfer_amount = self.check_transfer_amount;
         self.with_admitted(raw, None, |document| {
             if committed_only {
                 if let Some(decision) = crate::live_admission::check(
@@ -89,6 +98,7 @@ impl TransactionAdmissionCache {
                     environment.env(),
                     max_chi,
                     require_balance,
+                    check_transfer_amount,
                 ) {
                     return Ok(decision.map(|()| None));
                 }
@@ -177,6 +187,7 @@ impl TransactionAdmissionCache {
             environment.env(),
             max_chi,
             require_balance,
+            self.check_transfer_amount,
         );
         match result {
             None => {

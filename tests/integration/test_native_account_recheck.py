@@ -93,6 +93,15 @@ def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path,
     env.write([(BALANCE, b"11")])
     with pytest.raises(ValueError, match="amount plus"):
         check()
+    fee_only = TransactionAdmissionCache(
+        "local", max_entries=8, max_bytes=128_000, check_transfer_amount=False
+    )
+    fee_only.remember_account(wire, record, POLICY)
+    assert fee_only.check_account_live(wire, env, overlay, max_chi=100, require_balance=True)
+    env.write([(BALANCE, b"9")])
+    with pytest.raises(ValueError, match="balance cannot cover"):
+        fee_only.check_account_live(wire, env, overlay, max_chi=100, require_balance=True)
+
     assert check(balance=False) is True
     env.write([(BALANCE, b"12"), (b"chi_cost.S:value", b"1")])
     with pytest.raises(ValueError, match="balance cannot cover"):
