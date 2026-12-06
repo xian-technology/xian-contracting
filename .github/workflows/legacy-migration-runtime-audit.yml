@@ -1,0 +1,24 @@
+name: Legacy migration runtime dependency validation
+
+on:
+  push:
+    branches: [legacy-migration-runtime-dependency-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Audit the pinned migration crates
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit update-db
+          for crate in xian-compiler-core xian-vm-core xian-fastpath-core xian-zk; do
+            cargo audit --no-fetch --deny unsound --deny yanked --file "packages/$crate/Cargo.lock"
+          done
+      - name: Verify the historical Rust runtime
+        run: cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml

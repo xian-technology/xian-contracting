@@ -17,7 +17,7 @@ python-extension = ["dep:pyo3", "pyo3/extension-module"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc"] }
 hex = "0.4"
 num-bigint = "0.4"
 num-traits = "0.2"
