@@ -42,7 +42,7 @@ xian-fastpath-core = { path = "../xian-fastpath-core" }
 base64 = "0.22"
 xian-matrict = { path = "../xian-matrict" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc"] }
 hex = "0.4"
 libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa65"] }
 # Consensus arithmetic must not select host libm or architecture-specific kernels.

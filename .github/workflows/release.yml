@@ -23,6 +23,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  rust-audit:
+    uses: ./.github/workflows/rust-audit.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
+
   npm-audit:
     uses: ./.github/workflows/npm-audit.yml
     with:
@@ -119,7 +124,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
   validate:
-    needs: [release-context, npm-audit]
+    needs: [release-context, npm-audit, rust-audit]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -156,6 +161,16 @@ jobs:
             cargo install wasm-pack --version 0.14.0 --locked
           fi
           wasm-pack --version
+
+      - name: Audit locked Python dependencies
+        run: |
+          uvx --from uv==0.13.10 uv audit --frozen
+          for package in xian-accounts xian-runtime-types xian-vm-core; do
+            (
+              cd "packages/$package"
+              uvx --from uv==0.13.10 uv audit --frozen
+            )
+          done
 
       - name: Run release validation
         run: ./scripts/validate-release.sh

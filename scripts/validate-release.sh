@@ -46,7 +46,7 @@ UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" ruff
 UV_CACHE_DIR="${uv_cache_dir}" "${uv_bin}" run --python "${python_version}" pytest
 
 cargo test --locked --manifest-path packages/xian-compiler-core/Cargo.toml
-cargo test --manifest-path packages/xian-fastpath-core/Cargo.toml
+cargo test --locked --manifest-path packages/xian-fastpath-core/Cargo.toml
 ./scripts/validate-matrict.sh
 cargo check --locked --manifest-path packages/xian-compiler-core/Cargo.toml --features python-extension
 cargo check --locked --manifest-path packages/xian-compiler-core/Cargo.toml --features wasm

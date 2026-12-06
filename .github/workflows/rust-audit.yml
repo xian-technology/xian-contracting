@@ -1,0 +1,33 @@
+name: Audit Rust dependencies
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        description: Immutable release tag to audit instead of the triggering commit
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+
+      - name: Audit Rust lockfiles
+        run: |
+          cargo audit update-db
+          for crate in xian-compiler-core xian-vm-core xian-fastpath-core xian-matrict; do
+            cargo audit --no-fetch --deny unsound --deny yanked --file "packages/$crate/Cargo.lock"
+          done

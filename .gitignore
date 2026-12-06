@@ -25,6 +25,7 @@ Cargo.lock
 !packages/xian-matrict/Cargo.lock
 !packages/xian-compiler-core/Cargo.lock
 !packages/xian-vm-core/Cargo.lock
+!packages/xian-fastpath-core/Cargo.lock
 target/
 graphify-out/
 
