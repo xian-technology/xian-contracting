@@ -36,7 +36,13 @@ Run the release gate from this repository:
 ```
 
 The gate checks Python tests, Rust tests, native-extension builds, and the
-browser/Node WASM compiler package build.
+browser/Node WASM compiler package build. CI and tagged releases also fail on
+any npm advisory in the compiler or VM package, including dev dependencies.
+Run the same audit from either package's `npm/` directory after `npm ci`:
+
+```bash
+npm audit --include=dev --audit-level=info
+```
 
 Run downstream consumers before publishing a breaking compiler change:
 

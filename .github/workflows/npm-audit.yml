@@ -1,0 +1,49 @@
+name: Audit npm packages
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        description: Immutable release tag to audit instead of the triggering commit
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Audit compiler and VM npm dependencies
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          for package_dir in packages/xian-{compiler,vm}-core/npm; do
+            (
+              if [[ -n "$RELEASE_TAG" && ! -f "$package_dir/package.json" ]]; then
+                # Older tags may predate the npm package.
+                exit 0
+              fi
+              cd "$package_dir"
+              if [[ -n "$RELEASE_TAG" && ! -f package-lock.json ]]; then
+                # Older tags shipped without locks. Audit their manifests and
+                # require a lock if they declare dependencies.
+                npm install --package-lock-only --include=dev --ignore-scripts --no-audit
+                npm audit --include=dev --audit-level=info
+                node -e 'if (Object.keys(require("./package-lock.json").packages).length !== 1) throw new Error("Release dependencies require a committed package-lock.json")'
+              else
+                npm ci --include=dev --ignore-scripts --no-audit
+                npm audit --include=dev --audit-level=info
+              fi
+            )
+          done

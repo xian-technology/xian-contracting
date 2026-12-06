@@ -23,6 +23,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  npm-audit:
+    uses: ./.github/workflows/npm-audit.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
+
   release-context:
     runs-on: ubuntu-latest
     permissions:
@@ -114,7 +119,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
   validate:
-    needs: release-context
+    needs: [release-context, npm-audit]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -9,6 +9,9 @@ on:
       - "*"
 
 jobs:
+  npm-audit:
+    uses: ./.github/workflows/npm-audit.yml
+
   validate:
     runs-on: ubuntu-latest
     # A normal run takes about 10 minutes; a hang fails here instead of
