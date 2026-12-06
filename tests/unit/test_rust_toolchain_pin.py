@@ -27,7 +27,7 @@ def version(text: str) -> tuple[int, int, int]:
 
 def test_every_rust_build_uses_the_same_exact_toolchain():
     pins = workflow_pins()
-    assert set(pins) == {"determinism.yml", "release.yml", "validate.yml"}
+    assert set(pins) == {"determinism.yml", "legacy-zk-audit.yml", "release.yml", "validate.yml"}
     used = {pin for found in pins.values() for pin in found}
     assert len(used) == 1, f"Rust toolchain pins differ: {pins}"
     version(used.pop())
