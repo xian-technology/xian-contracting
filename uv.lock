@@ -395,7 +395,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", marker = "extra == 'pq-delivery'", specifier = ">=48.0.1,<49" },
+    { name = "cryptography", marker = "extra == 'pq-delivery'", specifier = ">=50,<51" },
     { name = "pynacl", specifier = ">=1.5.0,<2" },
 ]
 provides-extras = ["pq-delivery"]
