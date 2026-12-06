@@ -6,6 +6,8 @@ Each network enabling it commits a unique 32-byte pool ID at genesis. All
 amounts are unsigned integers in units of 0.00000001 XIAN. The only pool is
 `con_native_shielded_pool` and its only backing asset is `currency`. Public
 networks require an independent review of anonymity for the optimized sampler.
+The [independent review handoff](INDEPENDENT_REVIEW.md) identifies the exact
+source, shipped artifacts, security assumptions and tests for that decision.
 
 Every contract call has a single `record` argument in canonical padded standard
 base64. All concatenations below are bytes without delimiters. Integers use
