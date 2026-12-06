@@ -17,6 +17,7 @@ pub(crate) fn check(
     environment: &LmdbEnv,
     max_chi: Option<u64>,
     require_balance: bool,
+    check_transfer_amount: bool,
 ) -> Option<Decision> {
     let sender = payload["sender"].as_str()?;
     let nonce = payload["nonce"].as_u64()?;
@@ -44,7 +45,13 @@ pub(crate) fn check(
             }
             let balance = read_value(state, &format!("currency.balances:{sender}"))?;
             let rate = read_value(state, CHI_RATE_KEY)?;
-            Ok(check_affordability(payload, balance, rate, supplied))
+            Ok(check_affordability(
+                payload,
+                balance,
+                rate,
+                supplied,
+                check_transfer_amount,
+            ))
         })
         .ok()
         .flatten()
@@ -101,10 +108,15 @@ fn check_affordability(
     balance: Option<VmValue>,
     rate: Option<VmValue>,
     supplied: u64,
+    check_transfer_amount: bool,
 ) -> Option<Decision> {
     let balance = Balance::of(Some(&balance?)).ok()?;
     let rate = valid_chi_rate(rate?)?;
-    let transfer = amount_to_check(payload)?;
+    let transfer = if check_transfer_amount {
+        amount_to_check(payload)?
+    } else {
+        None
+    };
     check_payment(balance, &rate, &BigInt::from(supplied), transfer)
 }
 
