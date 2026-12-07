@@ -76,12 +76,12 @@ live only in this crate. The bindings expose the same operations:
 Both return the same artifact JSON (the Python binding parses the same
 `serde_json` string the WASM binding returns), and compiler errors use one
 message format (`<code>: <message>` followed by the diagnostics JSON).
-xian-linter and `xian contract build-artifacts` call the Python binding
-directly; `contracting.artifacts` is a thin delegation that also checks the
-native host catalog against the contract runtime's host bindings; xian-ide-web,
-xian-playground-web and xian-js use the WASM package. Structural IR validation
-stays in vm-core (`xian_vm_core.validate_module_ir_json`), the VM's own
-admission rules; the linter calls it on the compiled IR.
+The standalone `xian-linter` links the Rust compiler crate directly and
+validates the emitted IR with `xian_vm_core::parse_module_ir`.
+`xian contract build-artifacts` uses the Python binding directly, and
+`contracting.artifacts` delegates to it after checking the native host catalog
+against the runtime host bindings. xian-ide-web, xian-playground-web and
+xian-js use the WASM package.
 
 Every entrypoint always runs the lint rules; they are part of admission. The
 only compile option is `vm_profile`, and unknown options (such as `lint`) are
