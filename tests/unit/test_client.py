@@ -412,6 +412,53 @@ def test_local_proxy_calls_export_named_environment(tmp_path):
         assert client.get_contract_proxy("con_environment").environment() == 2020
 
 
+def test_local_proxy_storage_works_when_exports_share_its_attribute_names(tmp_path):
+    source = """\
+count = Variable()
+balances = Hash(default_value=0)
+
+@construct
+def seed():
+    count.set(1)
+    balances['alice'] = 7
+
+@export
+def name():
+    return 'counter'
+
+@export
+def executor():
+    return 'worker'
+
+@export
+def keys():
+    return ['alice']
+
+@export
+def _contract_name():
+    return 'local counter'
+
+@export
+def _executor():
+    return 'local worker'
+"""
+    with ContractingClient(storage_home=tmp_path) as client:
+        client.submit(source, name="con_counter")
+        contract = client.get_contract_proxy("con_counter")
+
+        assert contract.name() == "counter"
+        assert contract.executor() == "worker"
+        assert contract.keys() == ["alice"]
+        assert contract._contract_name() == "local counter"
+        assert contract._executor() == "local worker"
+        assert "_executor" in dir(contract)
+        assert contract.count.get() == 1
+        assert contract.balances["alice"] == 7
+        assert contract.quick_read("balances", "alice") == 7
+        contract.quick_write("balances", "alice", 9)
+        assert contract.balances["alice"] == 9
+
+
 def test_local_proxy_can_override_context_without_shadowing_exports(tmp_path):
     from xian_runtime_types.time import Datetime
 

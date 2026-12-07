@@ -29,6 +29,19 @@ BUILTIN_SUBMISSION_SOURCE_PATH = (
 )
 
 
+def _proxy_storage(proxy):
+    name = object.__getattribute__(proxy, "name")
+    driver = object.__getattribute__(proxy, "executor").driver
+    return name, driver
+
+
+def _quick_key(driver, contract_name, variable, key, args):
+    arguments = [] if key is None else [key]
+    if isinstance(args, list):
+        arguments.extend(args)
+    return driver.make_key(contract_name, variable, arguments)
+
+
 class AbstractContract:
     def __init__(
         self,
@@ -44,11 +57,10 @@ class AbstractContract:
         self.environment = environment
         self.executor = executor
         self.functions = funcs
-        self._configured_environment = environment
-        self._export_names = set()
+        call = self._abstract_function_call
+        exports = self._exports = {}
 
         for func, parameters in funcs:
-            self._export_names.add(func)
             call_defaults = {
                 "signer": signer,
                 "contract_name": name,
@@ -60,74 +72,41 @@ class AbstractContract:
                 "metering": None,
                 "now": None,
             }
-            setattr(
-                self,
-                func,
-                partial(self._abstract_function_call, frozenset(parameters), call_defaults),
-            )
+            exports[func] = partial(call, frozenset(parameters), call_defaults)
+
+    def __getattribute__(self, item):
+        # Exports take precedence without replacing the attributes used by the proxy itself.
+        exports = object.__getattribute__(self, "__dict__").get("_exports")
+        if exports is not None and item in exports:
+            return exports[item]
+        return object.__getattribute__(self, item)
+
+    def __dir__(self):
+        exports = object.__getattribute__(self, "_exports")
+        return sorted(set(super().__dir__()).union(exports))
 
     def keys(self):
-        # Scope strictly to this contract's namespace
-        return self.executor.driver.keys(f"{self.name}.")
-
-    # a variable contains a DOT, but no __, and no :
-    # a hash contains a DOT, no __, and a :
-    # a constant contains __, a DOT, and :
+        name, driver = _proxy_storage(self)
+        return driver.keys(f"{name}.")
 
     def quick_read(self, variable, key=None, args=None):
-        a = []
-
-        if key is not None:
-            a.append(key)
-
-        if args is not None and isinstance(args, list):
-            for arg in args:
-                a.append(arg)
-
-        k = self.executor.driver.make_key(contract=self.name, variable=variable, args=a)
-        return self.executor.driver.get(k)
+        name, driver = _proxy_storage(self)
+        return driver.get(_quick_key(driver, name, variable, key, args))
 
     def quick_write(self, variable, key=None, value=None, args=None):
-        if key is not None:
-            a = [key]
-        else:
-            a = []
-
-        if args is not None and isinstance(args, list):
-            for arg in args:
-                a.append(arg)
-
-        k = self.executor.driver.make_key(contract=self.name, variable=variable, args=a)
-
-        self.executor.driver.set(k, value)
-        self.executor.driver.commit()
+        name, driver = _proxy_storage(self)
+        driver.set(_quick_key(driver, name, variable, key, args), value)
+        driver.commit()
 
     def __getattr__(self, item):
-        try:
-            # return the attribute if it exists on the instance
-            return self.__getattribute__(item)
-        except AttributeError as e:
-            # otherwise, attempt to resolve it. full name is contract.item
-            fullname = "{}.{}".format(self.name, item)
-
-            # if the raw name exists, it is a __protected__ or a variable, so prepare for those
-            if fullname in self.keys():
-                variable = Variable(contract=self.name, name=item, driver=self.executor.driver)
-
-                # return just the value if it is __protected__ to prevent sets
-                if item.startswith("__"):
-                    return variable.get()
-
-                # otherwise, return the variable object with allows sets
-                return variable
-
-            # otherwise, see if contract.items: has more than one entry
-            if len(self.executor.driver.values(prefix=self.name + "." + item + ":")) > 0:
-                # if so, it is a hash. return the hash object
-                return Hash(contract=self.name, name=item, driver=self.executor.driver)
-
-            # otherwise, the attribut does not exist, so throw the error.
-            raise e
+        name, driver = _proxy_storage(self)
+        full_name = f"{name}.{item}"
+        if full_name in driver.keys(f"{name}."):
+            variable = Variable(contract=name, name=item, driver=driver)
+            return variable.get() if item.startswith("__") else variable
+        if driver.values(prefix=f"{full_name}:"):
+            return Hash(contract=name, name=item, driver=driver)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {item!r}")
 
     def now(self):
         d = datetime.today()
@@ -140,16 +119,11 @@ class AbstractContract:
             name: default if name in parameters else kwargs.pop(name, default)
             for name, default in call_defaults.items()
         }
-        default_environment = (
-            self._configured_environment
-            if "environment" in self._export_names
-            else self.environment
-        )
-        environment = dict(options["environment"] or default_environment)
+        environment = dict(options["environment"] or object.__getattribute__(self, "environment"))
         now = options["now"]
 
         if now is None:
-            now = type(self).now(self) if "now" in self._export_names else self.now()
+            now = object.__getattribute__(self, "now")()
 
         if environment.get("now") is None:
             environment.update({"now": now})
