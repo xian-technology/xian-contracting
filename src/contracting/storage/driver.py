@@ -9,14 +9,9 @@ from datetime import datetime
 from pathlib import Path
 
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
-from xian_runtime_types.encoding import (
-    decode_wire_numbers,
-    encode,
-    normalize_wire_numbers,
-    validate_persistent_value,
-)
+from xian_runtime_types.encoding import encode
 from xian_runtime_types.time import Datetime
-from xian_vm_core import BlockState
+from xian_vm_core import BlockState, stored_value_bytes
 
 from contracting import constants
 from contracting.compilation.compiler import ContractingCompiler
@@ -75,7 +70,7 @@ class _PendingStateUndo:
 
 
 def _outside_discarding_scope(method):
-    """Bulk changes cannot be undone entry by entry, so a scope forbids them."""
+    """Forbid changes the pending-state journal cannot undo."""
 
     @functools.wraps(method)
     def guarded(self, *args, **kwargs):
@@ -84,6 +79,12 @@ def _outside_discarding_scope(method):
         return method(self, *args, **kwargs)
 
     return guarded
+
+
+def _legacy_storage_value(value):
+    if isinstance(value, (decimal.Decimal, float)):
+        return ContractingDecimal(str(value))
+    return value
 
 
 def _require_contract_artifact_inputs(source, vm_ir_json):
@@ -148,6 +149,7 @@ class Driver:
                 "or choose a fresh storage directory."
             )
 
+    @_outside_discarding_scope
     def close(self) -> None:
         self._store.close()
 
@@ -187,29 +189,29 @@ class Driver:
         deletion.
 
         V2 bytes are written in Rust (``BlockState.write_values``: the VM
-        boundary conversion and the stored-value writer, the bytes
-        ``encode`` writes); decoding them gives the typed value
-        ``_typed_value`` would. V1 (archival) keeps the Python encoder.
+        boundary conversion and the stored-value writer). V1 (archival) keeps
+        the Python encoder.
         """
         if self.vm_profile == XIAN_VM_V2_PROFILE:
             self._pending.write_values(items)
             return
-        encoded = [(key, self._stored_v1(value)) for key, value in items]
+        encoded = [(key, self._stored_v1(_legacy_storage_value(value))) for key, value in items]
         for key, raw in encoded:
             self._pending.write(key, raw)
 
     def _stored_v1(self, value) -> bytes | None:
         if value is None:
             return None
-        return encode(self._typed_value(value), vm_profile=self.vm_profile).encode("utf-8")
+        return encode(value, vm_profile=self.vm_profile).encode("utf-8")
 
     @contextmanager
     def discarding_changes(self):
         """Undo every pending-state change made inside the ``with`` block.
 
         Leaves the pending state exactly as ``snapshot_state`` followed by
-        ``restore_state`` would, without copying it. Disk is not part of the
-        pending state; bulk operations are rejected inside the block.
+        ``restore_state`` would, without copying it. Operations that modify
+        committed storage, close the store, or bypass the undo journal are
+        rejected inside the block.
         """
         if self._undo is not None:
             raise RuntimeError("a discarding scope is already open on this driver")
@@ -229,19 +231,22 @@ class Driver:
         is_txn_write: bool = False,
     ):
         validate_storage_key(key)
-        self._stage([(key, value)])
-        if is_txn_write:
-            if self._undo is not None:
-                self._undo.remember(key)
-            self.transaction_writes[key] = self._typed_value(value)
+        if not is_txn_write:
+            self._stage([(key, value)])
+            return
 
-    def _typed_value(self, value):
+        # Prepare both representations before changing either. Journal V2
+        # writes from the same stored bytes the pending state will expose.
         if self.vm_profile == XIAN_VM_V2_PROFILE:
-            validate_persistent_value(value, vm_profile=self.vm_profile)
-            return decode_wire_numbers(normalize_wire_numbers(value))
-        if isinstance(value, (decimal.Decimal, float)):
-            return ContractingDecimal(str(value))
-        return value
+            stored = stored_value_bytes(value)
+            journal_value = self._decode(key, stored)
+        else:
+            journal_value = _legacy_storage_value(value)
+            stored = self._stored_v1(journal_value)
+        if self._undo is not None:
+            self._undo.remember(key)
+        self._pending.write(key, stored)
+        self.transaction_writes[key] = journal_value
 
     def apply_writes(self, writes: dict[str, object]) -> None:
         # Stage all or nothing: every key and value is checked first.
@@ -492,6 +497,7 @@ class Driver:
                 contracts.add(contract)
         return sorted(contracts)
 
+    @_outside_discarding_scope
     def delete_key_from_disk(self, key):
         self._store.delete(key)
 
@@ -502,9 +508,11 @@ class Driver:
         self.transaction_writes.clear()
         self.log_events.clear()
 
+    @_outside_discarding_scope
     def flush_disk(self):
         self._store.flush()
 
+    @_outside_discarding_scope
     def flush_file(self, filename):
         self._store.delete_prefix(f"{filename}{INDEX_SEPARATOR}")
 

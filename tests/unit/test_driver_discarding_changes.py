@@ -113,9 +113,13 @@ def test_scopes_do_not_nest(driver):
     "operation",
     [
         lambda d: d.commit(),
+        lambda d: d.close(),
         lambda d: d.rollback(),
         lambda d: d.flush_cache(),
         lambda d: d.flush_full(),
+        lambda d: d.flush_disk(),
+        lambda d: d.flush_file("con_thing"),
+        lambda d: d.delete_key_from_disk("con_thing.balances:carol"),
         lambda d: d.clear_transaction_writes(),
         lambda d: d.clear_events(),
         lambda d: d.restore_state(d.snapshot_state()),
@@ -126,12 +130,14 @@ def test_scopes_do_not_nest(driver):
 )
 def test_bulk_operations_cannot_run_inside_a_scope(driver, operation):
     before = pending_state(driver)
+    committed = driver.value_from_disk("con_thing.balances:carol")
 
     with driver.discarding_changes():
         with pytest.raises(RuntimeError, match="discarding scope"):
             operation(driver)
 
     assert pending_state(driver) == before
+    assert driver.value_from_disk("con_thing.balances:carol") == committed
 
 
 def test_replacing_a_container_inside_a_scope_is_rejected(driver):

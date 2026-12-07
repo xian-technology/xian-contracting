@@ -6,6 +6,7 @@ VM reads them in Rust like committed state.
 """
 
 import pickle
+from datetime import datetime, timedelta
 
 import pytest
 from xian_runtime_types.collections import ContractingSet
@@ -39,6 +40,33 @@ def test_pending_values_read_back_equal_and_in_their_dict_order(driver):
     for key, value in VALUES.items():
         assert driver.get(key) == value
     assert list(driver.get("con_a.nested")) == ["z", "a"]
+
+
+def test_transaction_writes_use_the_same_native_values_as_pending_state(driver):
+    value = datetime(2026, 1, 2, 3, 4, 5, 6)
+    key = "con_a.when"
+
+    driver.set(key, value, is_txn_write=True)
+
+    assert driver.transaction_writes[key] == driver.get(key) == Datetime(2026, 1, 2, 3, 4, 5, 6)
+
+
+@pytest.mark.parametrize(
+    ("duration", "seconds"),
+    [
+        (timedelta(days=2, seconds=7), 172_807),
+        (timedelta(seconds=-7), -7),
+        (timedelta(microseconds=-1), -1),
+        (Timedelta(days=-2, seconds=7), -172_793),
+    ],
+)
+def test_stored_timedeltas_preserve_signed_total_seconds(driver, duration, seconds):
+    key = "con_a.delta"
+
+    driver.set(key, duration)
+    driver.commit()
+
+    assert driver.get(key) == Timedelta(seconds=seconds)
 
 
 def test_committed_values_equal_the_pending_ones(driver):

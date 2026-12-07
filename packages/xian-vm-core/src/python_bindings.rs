@@ -144,10 +144,18 @@ pub(crate) fn py_to_vm(value: Bound<'_, PyAny>) -> Result<VmValue, VmExecutionEr
                     extract_i64_attr(&value, "microsecond")?,
                 )?));
             }
-            ("xian_runtime_types.time", "Timedelta") | ("datetime", "timedelta") => {
-                if let Ok(seconds) = extract_i64_attr(&value, "seconds") {
-                    return Ok(VmValue::TimeDelta(VmTimeDelta::from_raw_seconds(seconds)?));
-                }
+            ("xian_runtime_types.time", "Timedelta") => {
+                let seconds = extract_i64_attr(&value, "seconds")?;
+                return Ok(VmValue::TimeDelta(VmTimeDelta::from_raw_seconds(seconds)?));
+            }
+            ("datetime", "timedelta") => {
+                // Python normalizes negative durations into signed days and
+                // nonnegative seconds within each day. The VM floors to seconds.
+                let days = extract_i64_attr(&value, "days")?;
+                let seconds = extract_i64_attr(&value, "seconds")?;
+                return Ok(VmValue::TimeDelta(VmTimeDelta::new(
+                    0, days, 0, 0, seconds,
+                )?));
             }
             _ => {}
         }

@@ -126,6 +126,20 @@ class TestClient(TestCase):
 
         self.assertIsNotNone(self.client.submission_contract)
 
+    def test_flush_clears_the_submission_proxy_when_there_is_no_source_file(self):
+        self.driver.set_contract_from_source(
+            name="submission", source="@export\ndef submit_contract():\n    pass",
+        )
+        self.driver.commit()
+        self.client = ContractingClient(submission_filename=None, driver=self.driver)
+
+        self.client.flush()
+
+        self.assertIsNone(self.client.get_contract_ir("submission"))
+        self.assertIsNone(self.client.submission_contract)
+        with self.assertRaisesRegex(AssertionError, "No submission contract set"):
+            self.client.submit("@export\ndef answer():\n    return 42", name="con_answer")
+
     def test_set_submission_contract__sets_from_submission_filename_property(self):
         self.client = ContractingClient(driver=self.driver)
 

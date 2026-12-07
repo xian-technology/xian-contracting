@@ -239,12 +239,9 @@ class ContractingClient:
         return compiled["source"], compiled["vm_ir_json"]
 
     def flush(self):
-        # flushes storage and resubmits genesis contracts
+        """Clear local state and load the configured submission contract, if any."""
         self.raw_driver.flush_full()
-        self.raw_driver.flush_cache()
-
-        if self.submission_filename is not None:
-            self.set_submission_contract()
+        self._initialize_submission()
 
     # Returns abstract contract which has partial methods mapped to each exported function.
     def get_contract_proxy(self, name):
