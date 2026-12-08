@@ -1,7 +1,8 @@
-use super::rules::{contract_name_is_formatted, is_canonical_hex, is_identifier};
+use super::rules::{contract_name_is_formatted, is_canonical_hex};
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::json;
+use xian_contract_abi::is_wire_identifier;
 
 const CHAIN: &str = "xian-local";
 
@@ -184,11 +185,11 @@ fn names_and_identifiers_follow_the_python_rules() {
     )));
     assert!(!contract_name_is_formatted("con_Token"));
     assert!(!contract_name_is_formatted("token"));
-    assert!(is_identifier("a_1"));
-    assert!(!is_identifier("_a"));
-    assert!(!is_identifier("1a"));
-    assert!(!is_identifier(""));
-    assert!(!is_identifier("é"));
+    assert!(is_wire_identifier("a_1"));
+    assert!(!is_wire_identifier("_a"));
+    assert!(!is_wire_identifier("1a"));
+    assert!(!is_wire_identifier(""));
+    assert!(!is_wire_identifier("é"));
 }
 
 fn with_payload(update: impl FnOnce(&mut Value)) -> Value {

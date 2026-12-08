@@ -110,6 +110,42 @@ mod tests {
     }
 
     #[test]
+    fn public_v2_exports_and_named_arguments_follow_the_wire_identifier_rules() {
+        for (source, name) in [
+            ("@export\ndef _total():\n    return 1\n", "_total"),
+            (
+                "@export\ndef total(_amount: int):\n    return 1\n",
+                "_amount",
+            ),
+            (
+                "@export\ndef total(*, _amount: int = 0):\n    return 1\n",
+                "_amount",
+            ),
+        ] {
+            let diagnostics = diagnose_contract("con_receipt", source, &CompileOptions::default());
+            let [diagnostic] = diagnostics.as_slice() else {
+                panic!("expected one ABI diagnostic for {source}: {diagnostics:?}");
+            };
+            assert_eq!(diagnostic.code, "xian.lint.E025");
+            assert!(diagnostic.message.contains(name), "{diagnostic:?}");
+            assert!(diagnostic.range.is_some());
+        }
+    }
+
+    #[test]
+    fn wire_identifier_checks_do_not_change_archival_or_non_abi_names() {
+        let historical = "@export\ndef _total(_amount: int):\n    return 1\n";
+        let archival = CompileOptions {
+            vm_profile: "xian_vm_v1".to_owned(),
+        };
+        assert!(diagnose_contract("con_receipt", historical, &archival).is_empty());
+
+        let current = "def _helper():\n    return 1\n\n@construct\ndef _seed():\n    pass\n\n@export\ndef Total_2_(value_1_: int, *_args: int, **_kwargs: int):\n    return 1\n";
+        let diagnostics = diagnose_contract("con_receipt", current, &CompileOptions::default());
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
     fn compile_options_reject_unknown_fields_such_as_lint() {
         let error = serde_json::from_str::<CompileOptions>(r#"{"lint":true}"#)
             .expect_err("lint is not a compile option");
@@ -137,7 +173,7 @@ mod tests {
         );
         assert_eq!(
             version.admission_revisions["xian_vm_v2"],
-            "xian-admission-6"
+            "xian-admission-7"
         );
         assert_eq!(version.limits.max_source_bytes, 131_072);
         assert_eq!(version.limits.max_syntax_nodes, 50_000);

@@ -447,14 +447,6 @@ def executor():
 @export
 def keys():
     return ['alice']
-
-@export
-def _contract_name():
-    return 'local counter'
-
-@export
-def _executor():
-    return 'local worker'
 """
     with ContractingClient(storage_home=tmp_path) as client:
         client.submit(source, name="con_counter")
@@ -463,9 +455,7 @@ def _executor():
         assert contract.name() == "counter"
         assert contract.executor() == "worker"
         assert contract.keys() == ["alice"]
-        assert contract._contract_name() == "local counter"
-        assert contract._executor() == "local worker"
-        assert "_executor" in dir(contract)
+        assert "keys" in dir(contract)
         assert contract.count.get() == 1
         assert contract.balances["alice"] == 7
         assert contract.quick_read("balances", "alice") == 7

@@ -675,8 +675,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "wasm-bindgen",
+ "xian-contract-abi",
  "xian-numeric",
 ]
+
+[[package]]
+name = "xian-contract-abi"
+version = "0.1.0"
 
 [[package]]
 name = "xian-numeric"

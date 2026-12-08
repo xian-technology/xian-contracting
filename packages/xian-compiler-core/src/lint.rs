@@ -1,10 +1,11 @@
 use std::collections::HashSet;
+use xian_contract_abi::is_wire_identifier;
 
 use crate::constants::{MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES};
 use crate::diagnostic::{CompilerDiagnostic, SourceRange};
 use crate::syntax::{
     SyntaxBinaryOperator, SyntaxConstant, SyntaxDictEntry, SyntaxExpression, SyntaxImportAlias,
-    SyntaxKeyword, SyntaxModule, SyntaxParameter, SyntaxStatement,
+    SyntaxKeyword, SyntaxModule, SyntaxParameter, SyntaxParameterKind, SyntaxStatement,
 };
 use crate::XIAN_VM_V2_PROFILE;
 
@@ -219,11 +220,11 @@ impl SyntaxLinter {
         match statement {
             SyntaxStatement::FunctionDef {
                 span,
+                name,
                 decorators,
                 parameters,
                 returns,
                 body,
-                ..
             } => {
                 if self.first_function_span.is_none() {
                     self.first_function_span = Some(span.clone());
@@ -232,7 +233,7 @@ impl SyntaxLinter {
                     self.push("E019", "Nested function definitions are not allowed", span);
                     return;
                 }
-                self.check_function_decorators(*span, decorators, parameters, returns);
+                self.check_function_decorators(*span, name, decorators, parameters, returns);
                 self.check_single_line_body(*span, body);
                 for decorator in decorators {
                     self.visit_expression(decorator);
@@ -353,6 +354,7 @@ impl SyntaxLinter {
     fn check_function_decorators(
         &mut self,
         function_span: SourceRange,
+        function_name: &str,
         decorators: &[SyntaxExpression],
         parameters: &[SyntaxParameter],
         returns: &Option<SyntaxExpression>,
@@ -399,6 +401,31 @@ impl SyntaxLinter {
         if selected_decorator_name == Some(EXPORT_DECORATOR) {
             self.has_export = true;
             self.record_export_annotations(parameters, returns, &function_span);
+            if self.exact_numbers {
+                self.check_export_abi(function_name, parameters, &function_span);
+            }
+        }
+    }
+
+    fn check_export_abi(&mut self, name: &str, parameters: &[SyntaxParameter], span: &SourceRange) {
+        self.check_wire_identifier("Export name", name, span);
+        for parameter in parameters {
+            if matches!(
+                parameter.kind,
+                SyntaxParameterKind::PositionalOrKeyword | SyntaxParameterKind::KeywordOnly
+            ) {
+                self.check_wire_identifier("Export argument", &parameter.name, &parameter.span);
+            }
+        }
+    }
+
+    fn check_wire_identifier(&mut self, field: &str, name: &str, span: &SourceRange) {
+        if !is_wire_identifier(name) {
+            self.push(
+                "E025",
+                format!("{field} '{name}' must start with an ASCII letter and contain only ASCII letters, digits, or underscores"),
+                span,
+            );
         }
     }
 

@@ -42,6 +42,7 @@ class ErrorCode(str, Enum):
     E021 = "E021"
     E022 = "E022"
     E023 = "E023"
+    E025 = "E025"
 
 
 _MESSAGES = {
@@ -68,6 +69,7 @@ _MESSAGES = {
     ErrorCode.E021: "Invalid decorator arguments for '{name}': {detail}",
     ErrorCode.E022: "Syntax '{construct}' is not supported by validation profile '{profile}'",
     ErrorCode.E023: "Built-in '{name}' is not supported by validation profile '{profile}'",
+    ErrorCode.E025: "{field} '{name}' must start with an ASCII letter and contain only ASCII letters, digits, or underscores",
 }
 
 

@@ -81,6 +81,18 @@ def ping():
             )
             self.assertIsNone(self.d.get_contract_source(bad_name))
 
+    def test_submission_rejects_exports_with_names_the_wire_cannot_carry(self):
+        code = "@export\ndef balance(*, _account: str):\n    return 0\n"
+        output = self.client.executor.execute(
+            **SUBMIT_CONTRACT,
+            kwargs={"name": "con_balances", "code": code},
+        )
+
+        self.assertEqual(output["status_code"], 1)
+        self.assertIn("xian.lint.E025", str(output["result"]))
+        self.assertIsNone(self.d.get_contract_source("con_balances"))
+        self.assertIsNone(self.d.get_contract_ir("con_balances"))
+
     def test_submission_rejects_invalid_owner_type(self):
         e = NativeExecutor(driver=self.d, metering=False)
 

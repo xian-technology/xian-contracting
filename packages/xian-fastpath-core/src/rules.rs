@@ -4,6 +4,7 @@ use crate::{canonical_json, AdmissionError, Result};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
+use xian_contract_abi::is_wire_identifier;
 
 const DOCUMENT_KEYS: [&str; 2] = ["metadata", "payload"];
 const METADATA_KEYS: [&str; 1] = ["signature"];
@@ -118,9 +119,9 @@ fn fields(payload: &Object) -> Result<Fields<'_>> {
 
 fn require_formats(fields: &Fields<'_>, payload: &Object, registry_call: bool) -> Result<()> {
     let formatted = is_canonical_hex(fields.sender, 64)
-        && (is_identifier(fields.contract) || registry_call && fields.contract == "_accounts")
-        && is_identifier(fields.function)
-        && fields.kwargs.keys().all(|key| is_identifier(key))
+        && (is_wire_identifier(fields.contract) || registry_call && fields.contract == "_accounts")
+        && is_wire_identifier(fields.function)
+        && fields.kwargs.keys().all(|key| is_wire_identifier(key))
         && is_non_negative_integer(payload.get("nonce"))
         && is_non_negative_integer(payload.get("chi_supplied"));
     if formatted {
@@ -217,14 +218,6 @@ pub(crate) fn contract_name_is_formatted(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-}
-
-pub(crate) fn is_identifier(value: &str) -> bool {
-    let mut chars = value.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic())
-        && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
 /// Canonical hex is exactly `expected_len` characters from [0-9a-f]. Accounts

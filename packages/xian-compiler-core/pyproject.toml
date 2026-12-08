@@ -24,6 +24,8 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "src/**/*.rs" },
     { file = "python/**/*.py" },
+    { file = "../xian-contract-abi/Cargo.toml" },
+    { file = "../xian-contract-abi/src/**/*.rs" },
     { file = "../xian-numeric/Cargo.toml" },
     { file = "../xian-numeric/src/**/*.rs" },
 ]

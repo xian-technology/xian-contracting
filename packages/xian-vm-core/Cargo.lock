@@ -1335,8 +1335,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "xian-contract-abi",
  "xian-numeric",
 ]
+
+[[package]]
+name = "xian-contract-abi"
+version = "0.1.0"
 
 [[package]]
 name = "xian-fastpath-core"
@@ -1345,6 +1350,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "serde_json",
+ "xian-contract-abi",
 ]
 
 [[package]]

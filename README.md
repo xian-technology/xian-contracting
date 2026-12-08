@@ -87,6 +87,9 @@ historical observations and their capture procedure.
   validators.
 - **The Xian VM is the execution target.** Validators accept cleartext source
   and derive canonical Xian VM IR themselves before persisting deployed state.
+- **Public calls use wire identifiers.** V2 export names and their named
+  arguments start with an ASCII letter and contain only ASCII letters, digits,
+  or underscores.
 - **Compiler and harness stay distinct.** SDKs and CLI deployment flows submit
   source. Offline artifacts are useful for diagnostics and CI, but are not the
   public deployment payload.
@@ -119,8 +122,10 @@ historical observations and their capture procedure.
     contract).
   - `stdlib/` — contract-side standard-library bridge.
 - `packages/` — independently released sibling packages:
-  `xian-accounts`, `xian-compiler-core`, `xian-runtime-types` and `xian-vm-core`; plus the Rust-only crates `xian-numeric` and
-  `xian-fastpath-core` (transaction admission rules) and `xian-matrict` (experimental native private XIAN) that `xian-vm-core` links.
+  `xian-accounts`, `xian-compiler-core`, `xian-runtime-types` and `xian-vm-core`.
+  Rust-only crates used by the compiler or VM include `xian-numeric`,
+  `xian-contract-abi` (wire identifiers), `xian-fastpath-core` (transaction
+  admission), and `xian-matrict` (experimental native private XIAN).
 - `scripts/` — audit and fixture-generation tools used by VM/runtime work.
 - `tests/` — `unit/`, `integration/`, `security/`, `performance/` coverage.
 - `examples/` — notebook walk-throughs and a non-Jupyter validation script.
