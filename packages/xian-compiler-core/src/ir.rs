@@ -17,9 +17,9 @@ use crate::limits::{
     compile_work_message, ir_json_bytes_message, validate_ir_json_limits, WorkBudget, WorkExceeded,
     COMPILE_WORK_CODE, IR_JSON_BYTES_CODE, MAX_CONTRACT_HANDLE_INFERENCE_PASSES, MAX_IR_JSON_BYTES,
 };
-use crate::lint::lint_syntax;
 use crate::normalize::{
-    format_expression as format_syntax_expression, format_float, normalize_source, normalize_syntax,
+    authored_diagnostics, format_expression as format_syntax_expression, format_float,
+    lint_source_to_syntax, normalize_syntax,
 };
 use crate::source::SourceUnit;
 use crate::syntax::{
@@ -355,7 +355,7 @@ pub fn lower_source_to_ir(
     source: &str,
     options: &CompileOptions,
 ) -> Result<Value, Vec<CompilerDiagnostic>> {
-    let (ir, _) = lower_source_to_checked_ir(module_name, source, options)?;
+    let (_, ir, _) = compile_checked_ir(module_name, source, options)?;
     Ok(ir)
 }
 
@@ -364,21 +364,26 @@ pub fn lower_source_to_ir_json(
     source: &str,
     options: &CompileOptions,
 ) -> Result<String, Vec<CompilerDiagnostic>> {
-    lower_source_to_checked_ir(module_name, source, options).map(|(_, payload)| payload)
+    compile_checked_ir(module_name, source, options).map(|(_, _, payload)| payload)
 }
 
-/// The IR of `source` and its canonical JSON, within the IR size limit.
-fn lower_source_to_checked_ir(
+/// Normalized source, its IR and the canonical JSON within the IR size limit.
+fn compile_checked_ir(
     module_name: &str,
     source: &str,
     options: &CompileOptions,
-) -> Result<(Value, String), Vec<CompilerDiagnostic>> {
-    let (_, syntax) = normalize_and_build_syntax(module_name, source, options)?;
-    let ir = lower_syntax_to_ir(&syntax, &options.vm_profile)
-        .map_err(|error| vec![error.into_diagnostic()])?;
+) -> Result<(String, Value, String), Vec<CompilerDiagnostic>> {
+    let authored = lint_source_to_syntax(module_name, source, options)?;
+    let normalized = normalize_syntax(&authored);
+    let ir = parse_normalized_syntax(module_name, &normalized, options)
+        .and_then(|syntax| {
+            lower_syntax_to_ir(&syntax, &options.vm_profile)
+                .map_err(|error| vec![error.into_diagnostic()])
+        })
+        .map_err(|diagnostics| authored_diagnostics(&authored, diagnostics))?;
     let payload = to_python_canonical_json(&ir);
     validate_ir_json_limits(&payload).map_err(|error| vec![error])?;
-    Ok((ir, payload))
+    Ok((normalized, ir, payload))
 }
 
 pub fn compile_contract_artifact(
@@ -386,11 +391,7 @@ pub fn compile_contract_artifact(
     source: &str,
     options: &CompileOptions,
 ) -> Result<ContractArtifact, Vec<CompilerDiagnostic>> {
-    let (normalized_source, syntax) = normalize_and_build_syntax(module_name, source, options)?;
-    let ir = lower_syntax_to_ir(&syntax, &options.vm_profile)
-        .map_err(|error| vec![error.into_diagnostic()])?;
-    let vm_ir_json = to_python_canonical_json(&ir);
-    validate_ir_json_limits(&vm_ir_json).map_err(|error| vec![error])?;
+    let (normalized_source, _, vm_ir_json) = compile_checked_ir(module_name, source, options)?;
     build_contract_artifact(module_name, source, &normalized_source, &vm_ir_json).map_err(|error| {
         vec![CompilerDiagnostic::error(
             "xian.artifact.invalid",
@@ -414,8 +415,12 @@ pub fn compile_contract_source(
     source: &str,
     options: &CompileOptions,
 ) -> Result<CompiledSource, Vec<CompilerDiagnostic>> {
-    let normalized_source = normalize_source(module_name, source, options)?;
-    let vm_ir_json = lower_source_to_ir_json(module_name, &normalized_source, options)?;
+    let authored = lint_source_to_syntax(module_name, source, options)?;
+    let normalized_source = normalize_syntax(&authored);
+    // Deployment also applies the compiler limits and lint to the normalized
+    // source. Keep that admission pass and map any failure through both inputs.
+    let vm_ir_json = lower_source_to_ir_json(module_name, &normalized_source, options)
+        .map_err(|diagnostics| authored_diagnostics(&authored, diagnostics))?;
     Ok(CompiledSource {
         source: normalized_source,
         vm_ir_json,
@@ -496,39 +501,19 @@ pub fn lower_syntax_to_ir(
     IrLowerer::new(module, vm_profile).lower()
 }
 
-fn normalize_and_build_syntax(
+fn parse_normalized_syntax(
     module_name: &str,
     source: &str,
     options: &CompileOptions,
-) -> Result<(String, SyntaxModule), Vec<CompilerDiagnostic>> {
-    let unit = match SourceUnit::with_profile(module_name, source, &options.vm_profile) {
-        Ok(unit) => unit,
-        Err(error) => {
-            return Err(vec![CompilerDiagnostic::error(
-                "xian.source.invalid",
-                error.to_string(),
-            )])
-        }
-    };
+) -> Result<SyntaxModule, Vec<CompilerDiagnostic>> {
+    let unit = SourceUnit::with_profile(module_name, source, &options.vm_profile).map_err(|error| {
+        vec![CompilerDiagnostic::error(
+            "xian.source.invalid",
+            error.to_string(),
+        )]
+    })?;
     let parsed = parse_source(&unit)?;
-    let initial_syntax = build_syntax_tree(&parsed)?;
-    let diagnostics = lint_syntax(&initial_syntax);
-    if !diagnostics.is_empty() {
-        return Err(diagnostics);
-    }
-    let normalized_source = normalize_syntax(&initial_syntax);
-    let normalized_unit =
-        SourceUnit::with_profile(module_name, &normalized_source, &options.vm_profile).map_err(
-            |error| {
-                vec![CompilerDiagnostic::error(
-                    "xian.source.invalid",
-                    error.to_string(),
-                )]
-            },
-        )?;
-    let normalized_parsed = parse_source(&normalized_unit)?;
-    let normalized_syntax = build_syntax_tree(&normalized_parsed)?;
-    Ok((normalized_source, normalized_syntax))
+    build_syntax_tree(&parsed)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2861,14 +2846,20 @@ mod tests {
     use crate::compiler::CompileOptions;
     use crate::ir::{
         compile_contract_artifact, describe_vm_host_surface, lower_source_to_ir,
-        lower_source_to_ir_json, normalize_and_build_syntax, IrLowerer,
+        lower_source_to_ir_json, parse_normalized_syntax, IrLowerer,
     };
     use crate::limits::{MAX_COMPILE_WORK, MAX_SOURCE_BYTES};
+    use crate::normalize::normalize_source;
+
+    fn canonical_work_syntax(source: &str, options: &CompileOptions) -> Option<crate::SyntaxModule> {
+        let normalized = normalize_source("con_work", source, options).ok()?;
+        parse_normalized_syntax("con_work", &normalized, options).ok()
+    }
 
     /// The work units lowering `source` spends, when it compiles.
     fn compile_work(source: &str) -> Option<usize> {
         let options = CompileOptions::default();
-        let (_, syntax) = normalize_and_build_syntax("con_work", source, &options).ok()?;
+        let syntax = canonical_work_syntax(source, &options)?;
         let mut lowerer = IrLowerer::new(&syntax, &options.vm_profile);
         lowerer.lower().ok()?;
         Some(MAX_COMPILE_WORK - lowerer.work.remaining())
@@ -2938,8 +2929,7 @@ mod tests {
     #[test]
     fn lowering_past_the_work_budget_is_refused_as_a_compile_limit() {
         let options = CompileOptions::default();
-        let (_, syntax) =
-            normalize_and_build_syntax("con_work", &alias_chain(3), &options).expect("parses");
+        let syntax = canonical_work_syntax(&alias_chain(3), &options).expect("parses");
         let mut lowerer = IrLowerer::new(&syntax, &options.vm_profile);
         lowerer.work = crate::limits::WorkBudget::with_limit(3);
         let diagnostic = lowerer.lower().expect_err("over budget").into_diagnostic();

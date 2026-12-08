@@ -87,6 +87,8 @@ historical observations and their capture procedure.
   validators.
 - **The Xian VM is the execution target.** Validators accept cleartext source
   and derive canonical Xian VM IR themselves before persisting deployed state.
+- **Diagnostics refer to submitted source.** Compiler ranges use one-based
+  lines and zero-based Unicode character columns in the original input.
 - **Public calls use wire identifiers.** V2 export names and their named
   arguments start with an ASCII letter and contain only ASCII letters, digits,
   or underscores.

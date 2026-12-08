@@ -1,3 +1,4 @@
+import json
 import os
 from unittest import TestCase
 
@@ -92,6 +93,37 @@ def ping():
         self.assertIn("xian.lint.E025", str(output["result"]))
         self.assertIsNone(self.d.get_contract_source("con_balances"))
         self.assertIsNone(self.d.get_contract_ir("con_balances"))
+
+    def test_compiler_and_deployment_report_the_same_authored_diagnostics(self):
+        import xian_compiler_core
+
+        code = "# Header\n\n@export\ndef f():\n  return 1\n\n# Duplicate\n@export\ndef f():\n  return 2\n"
+        name = "con_locations"
+        diagnostics = xian_compiler_core.diagnose_contract(name, code)
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0]["code"], "xian.ir.lowering_error")
+        self.assertEqual(
+            diagnostics[0]["range"],
+            {"start_line": 9, "start_column": 0, "end_line": 10, "end_column": 10},
+        )
+
+        for compile_source in (
+            xian_compiler_core.compile_contract_artifact,
+            xian_compiler_core.compile_contract_source,
+            xian_compiler_core.lower_source_to_ir,
+            xian_compiler_core.lower_source_to_ir_json,
+        ):
+            with self.assertRaises(xian_compiler_core.CompilerError) as raised:
+                compile_source(name, code)
+            self.assertEqual(json.loads(str(raised.exception).splitlines()[-1]), diagnostics)
+
+        output = self.client.executor.execute(
+            **SUBMIT_CONTRACT,
+            kwargs={"name": name, "code": code},
+        )
+        self.assertEqual(output["status_code"], 1)
+        self.assertEqual(json.loads(str(output["result"]).splitlines()[-1]), diagnostics)
+        self.assertIsNone(self.d.get_contract_ir(name))
 
     def test_submission_rejects_invalid_owner_type(self):
         e = NativeExecutor(driver=self.d, metering=False)

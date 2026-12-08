@@ -1035,7 +1035,7 @@ fn allowed_annotations_message(numeric_type: &str) -> String {
     allowed.join(", ")
 }
 
-fn span_of_statement(statement: &SyntaxStatement) -> &SourceRange {
+pub(crate) fn span_of_statement(statement: &SyntaxStatement) -> &SourceRange {
     match statement {
         SyntaxStatement::FunctionDef { span, .. }
         | SyntaxStatement::Return { span, .. }
@@ -1054,7 +1054,7 @@ fn span_of_statement(statement: &SyntaxStatement) -> &SourceRange {
     }
 }
 
-fn span_of_expression(expression: &SyntaxExpression) -> &SourceRange {
+pub(crate) fn span_of_expression(expression: &SyntaxExpression) -> &SourceRange {
     match expression {
         SyntaxExpression::Name { span, .. }
         | SyntaxExpression::Constant { span, .. }

@@ -1,8 +1,11 @@
+use std::fmt::{Arguments, Write};
+
 use crate::compiler::CompileOptions;
-use crate::diagnostic::CompilerDiagnostic;
+use crate::diagnostic::{CompilerDiagnostic, SourceRange};
 use crate::frontend::parse_source;
-use crate::lint::lint_syntax;
+use crate::lint::{lint_syntax, span_of_expression, span_of_statement};
 use crate::source::SourceUnit;
+use crate::source_map::{remap_diagnostics, SourceOrigin};
 use crate::syntax::{
     build_syntax_tree, SyntaxBinaryOperator, SyntaxBoolOperator, SyntaxCompareOperator,
     SyntaxComprehension, SyntaxConstant, SyntaxDictEntry, SyntaxExpression, SyntaxKeyword,
@@ -16,6 +19,18 @@ pub fn normalize_source(
     source: &str,
     options: &CompileOptions,
 ) -> Result<String, Vec<CompilerDiagnostic>> {
+    Ok(normalize_syntax(&lint_source_to_syntax(
+        module_name,
+        source,
+        options,
+    )?))
+}
+
+pub(crate) fn lint_source_to_syntax(
+    module_name: &str,
+    source: &str,
+    options: &CompileOptions,
+) -> Result<SyntaxModule, Vec<CompilerDiagnostic>> {
     let unit = match SourceUnit::with_profile(module_name, source, &options.vm_profile) {
         Ok(unit) => unit,
         Err(error) => {
@@ -31,404 +46,464 @@ pub fn normalize_source(
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
-    Ok(normalize_syntax(&syntax))
+    Ok(syntax)
 }
 
 pub fn normalize_syntax(module: &SyntaxModule) -> String {
-    format_statements(&module.body, 0, true)
+    let mut formatter = Formatter::default();
+    formatter.statements(&module.body, 0, true);
+    formatter.text
 }
 
-fn format_statements(statements: &[SyntaxStatement], indent: usize, top_level: bool) -> String {
-    let mut output = String::new();
-    for (index, statement) in statements.iter().enumerate() {
-        if index > 0 {
-            if top_level && needs_top_level_blank_line(&statements[index - 1], statement) {
-                output.push_str("\n\n");
-            } else {
-                output.push('\n');
-            }
-        }
-        output.push_str(&format_statement(statement, indent));
-    }
-    output
-}
-
-fn needs_top_level_blank_line(previous: &SyntaxStatement, current: &SyntaxStatement) -> bool {
-    let _ = previous;
-    matches!(current, SyntaxStatement::FunctionDef { .. })
-}
-
-fn format_statement(statement: &SyntaxStatement, indent: usize) -> String {
-    let prefix = INDENT.repeat(indent);
-    match statement {
-        SyntaxStatement::FunctionDef {
-            name,
-            decorators,
-            parameters,
-            returns,
-            body,
-            ..
-        } => {
-            let mut lines = Vec::new();
-            for decorator in decorators {
-                lines.push(format!("{prefix}@{}", format_expression(decorator)));
-            }
-            let mut header = format!("{prefix}def {name}({})", format_parameters(parameters));
-            if let Some(returns) = returns {
-                header.push_str(" -> ");
-                header.push_str(&format_expression(returns));
-            }
-            header.push(':');
-            lines.push(header);
-            lines.push(format_block(body, indent + 1));
-            lines.join("\n")
-        }
-        SyntaxStatement::Return { value, .. } => match value {
-            Some(value) => format!("{prefix}return {}", format_expression(value)),
-            None => format!("{prefix}return"),
-        },
-        SyntaxStatement::Assign { targets, value, .. } => {
-            let targets = targets
-                .iter()
-                .map(format_assignment_target)
-                .collect::<Vec<_>>()
-                .join(" = ");
-            format!("{prefix}{targets} = {}", format_expression(value))
-        }
-        SyntaxStatement::AugAssign {
-            target,
-            operator,
-            value,
-            ..
-        } => format!(
-            "{prefix}{} {}= {}",
-            format_expression(target),
-            binary_operator_symbol(*operator),
-            format_expression(value)
-        ),
-        SyntaxStatement::For {
-            target,
-            iter,
-            body,
-            orelse,
-            ..
-        } => {
-            let mut output = format!(
-                "{prefix}for {} in {}:\n{}",
-                format_assignment_target(target),
-                format_expression(iter),
-                format_block(body, indent + 1)
-            );
-            if !orelse.is_empty() {
-                output.push('\n');
-                output.push_str(&format!(
-                    "{prefix}else:\n{}",
-                    format_block(orelse, indent + 1)
-                ));
-            }
-            output
-        }
-        SyntaxStatement::While {
-            test, body, orelse, ..
-        } => {
-            let mut output = format!(
-                "{prefix}while {}:\n{}",
-                format_expression(test),
-                format_block(body, indent + 1)
-            );
-            if !orelse.is_empty() {
-                output.push('\n');
-                output.push_str(&format!(
-                    "{prefix}else:\n{}",
-                    format_block(orelse, indent + 1)
-                ));
-            }
-            output
-        }
-        SyntaxStatement::If {
-            test, body, orelse, ..
-        } => format_conditional_chain("if", test, body, orelse, indent),
-        SyntaxStatement::Assert { test, message, .. } => match message {
-            Some(message) => format!(
-                "{prefix}assert {}, {}",
-                format_expression(test),
-                format_expression(message)
-            ),
-            None => format!("{prefix}assert {}", format_expression(test)),
-        },
-        SyntaxStatement::Raise {
-            exception, cause, ..
-        } => match (exception, cause) {
-            (Some(exception), Some(cause)) => format!(
-                "{prefix}raise {} from {}",
-                format_expression(exception),
-                format_expression(cause)
-            ),
-            (Some(exception), None) => format!("{prefix}raise {}", format_expression(exception)),
-            (None, _) => format!("{prefix}raise"),
-        },
-        SyntaxStatement::Import { names, .. } => {
-            let names = names
-                .iter()
-                .map(|alias| match &alias.alias {
-                    Some(alias_name) => format!("{} as {alias_name}", alias.name),
-                    None => alias.name.clone(),
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("{prefix}import {names}")
-        }
-        SyntaxStatement::Expr { value, .. } => match value {
-            SyntaxExpression::Constant {
-                value: SyntaxConstant::Str(value),
-                ..
-            } if value.contains('\n') => format!("{prefix}{}", quote_triple_string(value)),
-            _ => format!("{prefix}{}", format_expression(value)),
-        },
-        SyntaxStatement::Pass { .. } => format!("{prefix}pass"),
-        SyntaxStatement::Break { .. } => format!("{prefix}break"),
-        SyntaxStatement::Continue { .. } => format!("{prefix}continue"),
-    }
-}
-
-fn format_block(statements: &[SyntaxStatement], indent: usize) -> String {
-    if statements.is_empty() {
-        format!("{}pass", INDENT.repeat(indent))
-    } else {
-        format_statements(statements, indent, false)
-    }
-}
-
-fn format_conditional_chain(
-    keyword: &str,
-    test: &SyntaxExpression,
-    body: &[SyntaxStatement],
-    orelse: &[SyntaxStatement],
-    indent: usize,
-) -> String {
-    let prefix = INDENT.repeat(indent);
-    let mut output = format!(
-        "{prefix}{keyword} {}:\n{}",
-        format_expression(test),
-        format_block(body, indent + 1)
-    );
-    if let [SyntaxStatement::If {
-        test, body, orelse, ..
-    }] = orelse
-    {
-        output.push('\n');
-        output.push_str(&format_conditional_chain(
-            "elif", test, body, orelse, indent,
-        ));
-    } else if !orelse.is_empty() {
-        output.push('\n');
-        output.push_str(&format!(
-            "{prefix}else:\n{}",
-            format_block(orelse, indent + 1)
-        ));
-    }
-    output
-}
-
-fn format_parameters(parameters: &[SyntaxParameter]) -> String {
-    let mut parts = Vec::new();
-    let mut saw_vararg = false;
-    let has_positional_only = parameters
+/// Rerender with provenance only when a canonical phase reports a location.
+/// Normalized source and IR still use the same formatter and parser.
+pub(crate) fn authored_diagnostics(
+    module: &SyntaxModule,
+    mut diagnostics: Vec<CompilerDiagnostic>,
+) -> Vec<CompilerDiagnostic> {
+    if diagnostics
         .iter()
-        .any(|parameter| parameter.kind == SyntaxParameterKind::PositionalOnly);
-    let mut inserted_positional_only_separator = false;
-    let mut inserted_keyword_only_separator = false;
-
-    for (index, parameter) in parameters.iter().enumerate() {
-        if has_positional_only
-            && !inserted_positional_only_separator
-            && parameter.kind != SyntaxParameterKind::PositionalOnly
-        {
-            parts.push("/".to_string());
-            inserted_positional_only_separator = true;
-        }
-        if parameter.kind == SyntaxParameterKind::KeywordOnly
-            && !saw_vararg
-            && !inserted_keyword_only_separator
-        {
-            parts.push("*".to_string());
-            inserted_keyword_only_separator = true;
-        }
-
-        parts.push(format_parameter(parameter));
-        if parameter.kind == SyntaxParameterKind::Vararg {
-            saw_vararg = true;
-        }
-
-        if has_positional_only
-            && index + 1 == parameters.len()
-            && !inserted_positional_only_separator
-        {
-            parts.push("/".to_string());
+        .any(|diagnostic| diagnostic.range.is_some())
+    {
+        let mut formatter = Formatter {
+            text: String::new(),
+            origins: Some(Vec::new()),
+        };
+        formatter.statements(&module.body, 0, true);
+        if let Some(origins) = formatter.origins {
+            remap_diagnostics(&formatter.text, &origins, &mut diagnostics);
         }
     }
-
-    parts.join(", ")
-}
-
-fn format_parameter(parameter: &SyntaxParameter) -> String {
-    let mut output = match parameter.kind {
-        SyntaxParameterKind::Vararg => format!("*{}", parameter.name),
-        SyntaxParameterKind::Kwarg => format!("**{}", parameter.name),
-        SyntaxParameterKind::PositionalOnly
-        | SyntaxParameterKind::PositionalOrKeyword
-        | SyntaxParameterKind::KeywordOnly => parameter.name.clone(),
-    };
-    if let Some(annotation) = &parameter.annotation {
-        output.push_str(": ");
-        output.push_str(&format_expression(annotation));
-    }
-    if let Some(default) = &parameter.default {
-        output.push('=');
-        output.push_str(&format_expression(default));
-    }
-    output
-}
-
-fn format_assignment_target(expression: &SyntaxExpression) -> String {
-    match expression {
-        SyntaxExpression::Tuple { elements, .. } => format_bare_tuple(elements),
-        other => format_expression(other),
-    }
+    diagnostics
 }
 
 pub(crate) fn format_expression(expression: &SyntaxExpression) -> String {
-    format_expression_with_precedence(expression, 0)
+    let mut formatter = Formatter::default();
+    formatter.expression(expression);
+    formatter.text
 }
 
-fn format_expression_with_precedence(
-    expression: &SyntaxExpression,
-    parent_precedence: u8,
-) -> String {
-    let precedence = expression_precedence(expression);
-    let raw = match expression {
-        SyntaxExpression::Starred { value, .. } => format!(
-            "*{}",
-            format_expression_with_precedence(value, PRECEDENCE_UNARY)
-        ),
-        SyntaxExpression::Name { id, .. } => id.clone(),
-        SyntaxExpression::Constant { value, .. } => format_constant(value),
-        SyntaxExpression::List { elements, .. } => {
-            format!("[{}]", format_expression_list(elements))
-        }
-        SyntaxExpression::ListComp {
-            element,
-            generators,
-            ..
-        } => format!(
-            "[{} {}]",
-            format_expression(element),
-            format_comprehensions(generators)
-        ),
-        SyntaxExpression::DictComp {
-            key,
-            value,
-            generators,
-            ..
-        } => format!(
-            "{{{}: {} {}}}",
-            format_expression(key),
-            format_expression(value),
-            format_comprehensions(generators)
-        ),
-        SyntaxExpression::Tuple { elements, .. } => format_tuple(elements),
-        SyntaxExpression::Dict { entries, .. } => format_dict(entries),
-        SyntaxExpression::Attribute { value, attr, .. } => {
-            format!("{}.{attr}", format_attribute_receiver(value))
-        }
-        SyntaxExpression::Subscript { value, slice, .. } => format!(
-            "{}[{}]",
-            format_expression_with_precedence(value, PRECEDENCE_POSTFIX),
-            format_subscript_slice(slice)
-        ),
-        SyntaxExpression::Slice {
-            lower, upper, step, ..
-        } => format_slice(lower.as_deref(), upper.as_deref(), step.as_deref()),
-        SyntaxExpression::Call {
-            func,
-            args,
-            keywords,
-            ..
-        } => format!(
-            "{}({})",
-            format_expression_with_precedence(func, PRECEDENCE_POSTFIX),
-            format_call_args(args, keywords)
-        ),
-        SyntaxExpression::Compare {
-            left,
-            operators,
-            comparators,
-            ..
-        } => format_compare(left, operators, comparators),
-        SyntaxExpression::BoolOp {
-            operator, values, ..
-        } => format_bool_op(*operator, values),
-        SyntaxExpression::BinOp {
-            operator,
-            left,
-            right,
-            ..
-        } => {
-            let left_precedence = if *operator == SyntaxBinaryOperator::Pow {
-                precedence + 1
-            } else {
-                precedence
-            };
-            let right_precedence = if *operator == SyntaxBinaryOperator::Pow {
-                precedence
-            } else {
-                precedence + 1
-            };
-            format!(
-                "{} {} {}",
-                format_expression_with_precedence(left, left_precedence),
-                binary_operator_symbol(*operator),
-                format_expression_with_precedence(right, right_precedence)
-            )
-        }
-        SyntaxExpression::UnaryOp {
-            operator, operand, ..
-        } => match operator {
-            SyntaxUnaryOperator::Not => format!(
-                "not {}",
-                format_expression_with_precedence(operand, precedence)
-            ),
-            SyntaxUnaryOperator::Neg => format!(
-                "-{}",
-                format_expression_with_precedence(operand, precedence)
-            ),
-            SyntaxUnaryOperator::Pos => format!(
-                "+{}",
-                format_expression_with_precedence(operand, precedence)
-            ),
-            SyntaxUnaryOperator::Invert => format!(
-                "~{}",
-                format_expression_with_precedence(operand, precedence)
-            ),
-        },
-        SyntaxExpression::IfExpr {
-            test, body, orelse, ..
-        } => format!(
-            "{} if {} else {}",
-            format_expression_with_precedence(body, precedence + 1),
-            format_expression_with_precedence(test, precedence + 1),
-            format_expression_with_precedence(orelse, precedence + 1)
-        ),
-        SyntaxExpression::FString { values, .. } => format_fstring(values),
-        SyntaxExpression::FormattedValue { .. } => {
-            format!("{{{}}}", format_fstring_part(expression))
-        }
-    };
+#[derive(Default)]
+struct Formatter {
+    text: String,
+    origins: Option<Vec<SourceOrigin>>,
+}
 
-    if precedence < parent_precedence {
-        format!("({raw})")
-    } else {
-        raw
+impl Formatter {
+    fn write(&mut self, args: Arguments<'_>) {
+        self.text
+            .write_fmt(args)
+            .expect("writing to a String cannot fail");
+    }
+
+    fn mark(&mut self, start: usize, authored: SourceRange) {
+        if let Some(origins) = &mut self.origins {
+            origins.push(SourceOrigin {
+                emitted: start..self.text.len(),
+                authored,
+            });
+        }
+    }
+
+    fn indent(&mut self, indent: usize) {
+        for _ in 0..indent {
+            self.text.push_str(INDENT);
+        }
+    }
+
+    fn statements(&mut self, statements: &[SyntaxStatement], indent: usize, top_level: bool) {
+        for (index, statement) in statements.iter().enumerate() {
+            if index > 0 {
+                self.text.push('\n');
+                if top_level && matches!(statement, SyntaxStatement::FunctionDef { .. }) {
+                    self.text.push('\n');
+                }
+            }
+            self.statement(statement, indent);
+        }
+    }
+
+    fn statement(&mut self, statement: &SyntaxStatement, indent: usize) {
+        self.indent(indent);
+        let mut start = self.text.len();
+        match statement {
+            SyntaxStatement::FunctionDef {
+                name,
+                decorators,
+                parameters,
+                returns,
+                body,
+                ..
+            } => {
+                for decorator in decorators {
+                    self.text.push('@');
+                    self.expression(decorator);
+                    self.text.push('\n');
+                    self.indent(indent);
+                }
+                start = self.text.len();
+                self.write(format_args!("def {name}("));
+                self.parameters(parameters);
+                self.text.push(')');
+                if let Some(returns) = returns {
+                    self.text.push_str(" -> ");
+                    self.expression(returns);
+                }
+                self.text.push_str(":\n");
+                self.block(body, indent + 1);
+            }
+            SyntaxStatement::Return { value, .. } => {
+                self.text.push_str("return");
+                if let Some(value) = value {
+                    self.text.push(' ');
+                    self.expression(value);
+                }
+            }
+            SyntaxStatement::Assign { targets, value, .. } => {
+                for (index, target) in targets.iter().enumerate() {
+                    self.separator(index, " = ");
+                    self.assignment_target(target);
+                }
+                self.text.push_str(" = ");
+                self.expression(value);
+            }
+            SyntaxStatement::AugAssign {
+                target,
+                operator,
+                value,
+                ..
+            } => {
+                self.expression(target);
+                self.write(format_args!(" {}= ", binary_operator_symbol(*operator)));
+                self.expression(value);
+            }
+            SyntaxStatement::For {
+                target,
+                iter,
+                body,
+                orelse,
+                ..
+            } => {
+                self.text.push_str("for ");
+                self.assignment_target(target);
+                self.text.push_str(" in ");
+                self.expression(iter);
+                self.suite(body, indent);
+                self.else_block(orelse, indent);
+            }
+            SyntaxStatement::While {
+                test, body, orelse, ..
+            } => {
+                self.text.push_str("while ");
+                self.expression(test);
+                self.suite(body, indent);
+                self.else_block(orelse, indent);
+            }
+            SyntaxStatement::If {
+                test, body, orelse, ..
+            } => {
+                self.conditional("if", test, body, orelse, indent);
+            }
+            SyntaxStatement::Assert { test, message, .. } => {
+                self.text.push_str("assert ");
+                self.expression(test);
+                if let Some(message) = message {
+                    self.text.push_str(", ");
+                    self.expression(message);
+                }
+            }
+            SyntaxStatement::Raise {
+                exception, cause, ..
+            } => match (exception, cause) {
+                (Some(exception), cause) => {
+                    self.text.push_str("raise ");
+                    self.expression(exception);
+                    if let Some(cause) = cause {
+                        self.text.push_str(" from ");
+                        self.expression(cause);
+                    }
+                }
+                (None, _) => self.text.push_str("raise"),
+            },
+            SyntaxStatement::Import { names, .. } => {
+                self.text.push_str("import ");
+                for (index, alias) in names.iter().enumerate() {
+                    self.separator(index, ", ");
+                    let start = self.text.len();
+                    self.text.push_str(&alias.name);
+                    if let Some(name) = &alias.alias {
+                        self.write(format_args!(" as {name}"));
+                    }
+                    self.mark(start, alias.span);
+                }
+            }
+            SyntaxStatement::Expr { value, .. } => match value {
+                SyntaxExpression::Constant {
+                    value: SyntaxConstant::Str(value),
+                    span,
+                } if value.contains('\n') => {
+                    self.text.push_str(&quote_triple_string(value));
+                    self.mark(start, *span);
+                }
+                _ => self.expression(value),
+            },
+            SyntaxStatement::Pass { .. } => self.text.push_str("pass"),
+            SyntaxStatement::Break { .. } => self.text.push_str("break"),
+            SyntaxStatement::Continue { .. } => self.text.push_str("continue"),
+        }
+        self.mark(start, *span_of_statement(statement));
+    }
+
+    fn block(&mut self, statements: &[SyntaxStatement], indent: usize) {
+        if statements.is_empty() {
+            self.indent(indent);
+            self.text.push_str("pass");
+        } else {
+            self.statements(statements, indent, false);
+        }
+    }
+
+    fn suite(&mut self, body: &[SyntaxStatement], indent: usize) {
+        self.text.push_str(":\n");
+        self.block(body, indent + 1);
+    }
+
+    fn else_block(&mut self, statements: &[SyntaxStatement], indent: usize) {
+        if !statements.is_empty() {
+            self.text.push('\n');
+            self.indent(indent);
+            self.text.push_str("else");
+            self.suite(statements, indent);
+        }
+    }
+
+    fn conditional(
+        &mut self,
+        keyword: &str,
+        test: &SyntaxExpression,
+        body: &[SyntaxStatement],
+        orelse: &[SyntaxStatement],
+        indent: usize,
+    ) {
+        self.write(format_args!("{keyword} "));
+        self.expression(test);
+        self.suite(body, indent);
+        if let [SyntaxStatement::If {
+            span,
+            test,
+            body,
+            orelse,
+        }] = orelse
+        {
+            self.text.push('\n');
+            self.indent(indent);
+            let start = self.text.len();
+            self.conditional("elif", test, body, orelse, indent);
+            self.mark(start, *span);
+        } else {
+            self.else_block(orelse, indent);
+        }
+    }
+
+    fn parameters(&mut self, parameters: &[SyntaxParameter]) {
+        let mut saw_vararg = false;
+        let mut inserted_keyword_only_separator = false;
+
+        for (index, parameter) in parameters.iter().enumerate() {
+            self.separator(index, ", ");
+            if parameter.kind == SyntaxParameterKind::KeywordOnly
+                && !saw_vararg
+                && !inserted_keyword_only_separator
+            {
+                self.text.push_str("*, ");
+                inserted_keyword_only_separator = true;
+            }
+            self.parameter(parameter);
+            if parameter.kind == SyntaxParameterKind::Vararg {
+                saw_vararg = true;
+            }
+            if parameter.kind == SyntaxParameterKind::PositionalOnly
+                && parameters
+                    .get(index + 1)
+                    .is_none_or(|next| next.kind != SyntaxParameterKind::PositionalOnly)
+            {
+                self.text.push_str(", /");
+            }
+        }
+    }
+
+    fn parameter(&mut self, parameter: &SyntaxParameter) {
+        match parameter.kind {
+            SyntaxParameterKind::Vararg => self.text.push('*'),
+            SyntaxParameterKind::Kwarg => self.text.push_str("**"),
+            _ => {}
+        }
+        let start = self.text.len();
+        self.text.push_str(&parameter.name);
+        if let Some(annotation) = &parameter.annotation {
+            self.text.push_str(": ");
+            self.expression(annotation);
+        }
+        self.mark(start, parameter.span);
+        if let Some(default) = &parameter.default {
+            self.text.push('=');
+            self.expression(default);
+        }
+    }
+
+    fn assignment_target(&mut self, expression: &SyntaxExpression) {
+        if let SyntaxExpression::Tuple { elements, span, .. } = expression {
+            let start = self.text.len();
+            self.bare_tuple(elements);
+            self.mark(start, *span);
+        } else {
+            self.expression(expression);
+        }
+    }
+
+    fn separator(&mut self, index: usize, separator: &str) {
+        if index != 0 {
+            self.text.push_str(separator);
+        }
+    }
+
+    fn expression(&mut self, expression: &SyntaxExpression) {
+        self.expression_in(expression, 0);
+    }
+
+    fn expression_in(&mut self, expression: &SyntaxExpression, parent_precedence: u8) {
+        let precedence = expression_precedence(expression);
+        let parenthesized = precedence < parent_precedence;
+        if parenthesized {
+            self.text.push('(');
+        }
+        let start = self.text.len();
+        self.expression_body(expression, precedence);
+        self.mark(start, *span_of_expression(expression));
+        if parenthesized {
+            self.text.push(')');
+        }
+    }
+
+    fn expression_body(&mut self, expression: &SyntaxExpression, precedence: u8) {
+        match expression {
+            SyntaxExpression::Starred { value, .. } => {
+                self.text.push('*');
+                self.expression_in(value, PRECEDENCE_UNARY);
+            }
+            SyntaxExpression::Name { id, .. } => self.text.push_str(id),
+            SyntaxExpression::Constant { value, .. } => {
+                self.text.push_str(&format_constant(value));
+            }
+            SyntaxExpression::List { elements, .. } => {
+                self.text.push('[');
+                self.expression_list(elements);
+                self.text.push(']');
+            }
+            SyntaxExpression::ListComp {
+                element,
+                generators,
+                ..
+            } => {
+                self.text.push('[');
+                self.expression(element);
+                self.text.push(' ');
+                self.comprehensions(generators);
+                self.text.push(']');
+            }
+            SyntaxExpression::DictComp {
+                key,
+                value,
+                generators,
+                ..
+            } => {
+                self.text.push('{');
+                self.expression(key);
+                self.text.push_str(": ");
+                self.expression(value);
+                self.text.push(' ');
+                self.comprehensions(generators);
+                self.text.push('}');
+            }
+            SyntaxExpression::Tuple { elements, .. } => self.tuple(elements),
+            SyntaxExpression::Dict { entries, .. } => self.dict(entries),
+            SyntaxExpression::Attribute { value, attr, .. } => {
+                self.attribute_receiver(value);
+                self.write(format_args!(".{attr}"));
+            }
+            SyntaxExpression::Subscript { value, slice, .. } => {
+                self.expression_in(value, PRECEDENCE_POSTFIX);
+                self.text.push('[');
+                self.assignment_target(slice);
+                self.text.push(']');
+            }
+            SyntaxExpression::Slice {
+                lower, upper, step, ..
+            } => {
+                self.slice(lower.as_deref(), upper.as_deref(), step.as_deref());
+            }
+            SyntaxExpression::Call {
+                func,
+                args,
+                keywords,
+                ..
+            } => {
+                self.expression_in(func, PRECEDENCE_POSTFIX);
+                self.text.push('(');
+                self.call_arguments(args, keywords);
+                self.text.push(')');
+            }
+            SyntaxExpression::Compare {
+                left,
+                operators,
+                comparators,
+                ..
+            } => {
+                self.compare(left, operators, comparators);
+            }
+            SyntaxExpression::BoolOp {
+                operator, values, ..
+            } => self.bool_op(*operator, values),
+            SyntaxExpression::BinOp {
+                operator,
+                left,
+                right,
+                ..
+            } => {
+                let left_precedence = precedence + u8::from(*operator == SyntaxBinaryOperator::Pow);
+                let right_precedence =
+                    precedence + u8::from(*operator != SyntaxBinaryOperator::Pow);
+                self.expression_in(left, left_precedence);
+                self.write(format_args!(" {} ", binary_operator_symbol(*operator)));
+                self.expression_in(right, right_precedence);
+            }
+            SyntaxExpression::UnaryOp {
+                operator, operand, ..
+            } => {
+                self.text.push_str(match operator {
+                    SyntaxUnaryOperator::Not => "not ",
+                    SyntaxUnaryOperator::Neg => "-",
+                    SyntaxUnaryOperator::Pos => "+",
+                    SyntaxUnaryOperator::Invert => "~",
+                });
+                self.expression_in(operand, precedence);
+            }
+            SyntaxExpression::IfExpr {
+                test, body, orelse, ..
+            } => {
+                self.expression_in(body, precedence + 1);
+                self.text.push_str(" if ");
+                self.expression_in(test, precedence + 1);
+                self.text.push_str(" else ");
+                self.expression_in(orelse, precedence + 1);
+            }
+            SyntaxExpression::FString { values, .. } => self.fstring(values),
+            SyntaxExpression::FormattedValue { .. } => {
+                self.text.push('{');
+                self.render_fstring_part(self.fstring_part(expression), "'");
+                self.text.push('}');
+            }
+        }
     }
 }
 
@@ -447,22 +522,6 @@ const PRECEDENCE_UNARY: u8 = 80;
 const PRECEDENCE_POWER: u8 = 90;
 const PRECEDENCE_POSTFIX: u8 = 100;
 const PRECEDENCE_ATOM: u8 = 110;
-
-// Precedence alone cannot distinguish an integer's attribute dot from a
-// decimal point: `0.bit_length()` tokenizes differently from `(0).bit_length()`.
-fn format_attribute_receiver(value: &SyntaxExpression) -> String {
-    if matches!(
-        value,
-        SyntaxExpression::Constant {
-            value: SyntaxConstant::Int(_),
-            ..
-        }
-    ) {
-        format!("({})", format_expression(value))
-    } else {
-        format_expression_with_precedence(value, PRECEDENCE_POSTFIX)
-    }
-}
 
 fn expression_precedence(expression: &SyntaxExpression) -> u8 {
     match expression {
@@ -513,51 +572,6 @@ fn binary_operator_precedence(operator: SyntaxBinaryOperator) -> u8 {
     }
 }
 
-fn format_expression_list(expressions: &[SyntaxExpression]) -> String {
-    expressions
-        .iter()
-        .map(format_expression)
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn format_tuple(elements: &[SyntaxExpression]) -> String {
-    match elements {
-        [] => "()".to_string(),
-        [single] => format!("({},)", format_expression(single)),
-        _ => format!("({})", format_expression_list(elements)),
-    }
-}
-
-fn format_bare_tuple(elements: &[SyntaxExpression]) -> String {
-    match elements {
-        [] => "()".to_string(),
-        [single] => format!("{},", format_expression(single)),
-        _ => format_expression_list(elements),
-    }
-}
-
-fn format_bool_op(operator: SyntaxBoolOperator, values: &[SyntaxExpression]) -> String {
-    let separator = format!(" {} ", bool_operator_symbol(operator));
-    let mut child_context_precedence = match operator {
-        SyntaxBoolOperator::Or => CPYTHON_PRECEDENCE_OR,
-        SyntaxBoolOperator::And => CPYTHON_PRECEDENCE_AND,
-    };
-    values
-        .iter()
-        .map(|value| {
-            child_context_precedence = (child_context_precedence + 1).min(CPYTHON_PRECEDENCE_ATOM);
-            let rendered = format_expression(value);
-            if child_context_precedence > cpython_expression_precedence(value) {
-                format!("({rendered})")
-            } else {
-                rendered
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(&separator)
-}
-
 const CPYTHON_PRECEDENCE_TEST: u8 = 4;
 const CPYTHON_PRECEDENCE_OR: u8 = 5;
 const CPYTHON_PRECEDENCE_AND: u8 = 6;
@@ -606,192 +620,290 @@ fn cpython_expression_precedence(expression: &SyntaxExpression) -> u8 {
     }
 }
 
-fn format_dict(entries: &[SyntaxDictEntry]) -> String {
-    let entries = entries
-        .iter()
-        .map(|entry| match &entry.key {
-            Some(key) => format!(
-                "{}: {}",
-                format_expression(key),
-                format_expression(&entry.value)
-            ),
-            // Dictionary unpacking accepts only a bitwise-or operand.
-            None => format!(
-                "**{}",
-                format_expression_with_precedence(&entry.value, PRECEDENCE_BIT_OR)
-            ),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("{{{entries}}}")
-}
-
-fn format_slice(
-    lower: Option<&SyntaxExpression>,
-    upper: Option<&SyntaxExpression>,
-    step: Option<&SyntaxExpression>,
-) -> String {
-    let lower = lower.map(format_expression).unwrap_or_default();
-    let upper = upper.map(format_expression).unwrap_or_default();
-    match step {
-        Some(step) => format!("{lower}:{upper}:{}", format_expression(step)),
-        None => format!("{lower}:{upper}"),
-    }
-}
-
-fn format_subscript_slice(slice: &SyntaxExpression) -> String {
-    match slice {
-        SyntaxExpression::Slice {
-            lower, upper, step, ..
-        } => format_slice(lower.as_deref(), upper.as_deref(), step.as_deref()),
-        SyntaxExpression::Tuple { elements, .. } => format_bare_tuple(elements),
-        _ => format_expression(slice),
-    }
-}
-
-fn format_call_args(args: &[SyntaxExpression], keywords: &[SyntaxKeyword]) -> String {
-    let mut parts = args.iter().map(format_expression).collect::<Vec<_>>();
-    parts.extend(keywords.iter().map(|keyword| match &keyword.arg {
-        Some(arg) => format!("{arg}={}", format_expression(&keyword.value)),
-        None => format!("**{}", format_expression(&keyword.value)),
-    }));
-    parts.join(", ")
-}
-
-fn format_compare(
-    left: &SyntaxExpression,
-    operators: &[SyntaxCompareOperator],
-    comparators: &[SyntaxExpression],
-) -> String {
-    let mut output = format_expression_with_precedence(left, PRECEDENCE_COMPARE + 1);
-    for (operator, comparator) in operators.iter().zip(comparators.iter()) {
-        output.push(' ');
-        output.push_str(compare_operator_symbol(*operator));
-        output.push(' ');
-        output.push_str(&format_expression_with_precedence(
-            comparator,
-            PRECEDENCE_COMPARE + 1,
-        ));
-    }
-    output
-}
-
-fn format_comprehensions(comprehensions: &[SyntaxComprehension]) -> String {
-    comprehensions
-        .iter()
-        .map(|comprehension| {
-            let mut output = String::new();
-            if comprehension.is_async {
-                output.push_str("async ");
-            }
-            output.push_str("for ");
-            output.push_str(&format_assignment_target(&comprehension.target));
-            output.push_str(" in ");
-            // Comprehension clauses accept only disjunctions; a conditional
-            // expression must keep its parentheses to re-parse.
-            output.push_str(&format_expression_with_precedence(
-                &comprehension.iter,
-                PRECEDENCE_OR,
-            ));
-            for condition in &comprehension.ifs {
-                output.push_str(" if ");
-                output.push_str(&format_expression_with_precedence(condition, PRECEDENCE_OR));
-            }
-            output
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 enum FStringPart<'a> {
-    Literal(&'a str),
-    Code(String),
+    Literal(&'a str, SourceRange),
+    Code(Formatter),
+    Field {
+        code: Formatter,
+        spec: Vec<FStringPart<'a>>,
+        origin: SourceRange,
+    },
 }
 
-fn format_fstring(values: &[SyntaxExpression]) -> String {
-    let mut parts = Vec::new();
-    for value in values {
-        append_fstring_parts(value, &mut parts);
+impl FStringPart<'_> {
+    fn uses_delimiter(&self, delimiter: &str) -> bool {
+        match self {
+            Self::Literal(..) => false,
+            Self::Code(code) => code.text.contains(delimiter),
+            Self::Field { code, spec, .. } => {
+                code.text.contains(delimiter)
+                    || spec.iter().any(|part| part.uses_delimiter(delimiter))
+            }
+        }
     }
-    // Literal text can be escaped, but replacement expressions must remain code.
-    // Keep the established single-quote representation whenever it is safe.
-    let delimiter = ["'", "\"", "\"\"\"", "'''"]
-        .into_iter()
-        .find(|delimiter| {
-            parts.iter().all(|part| match part {
-                FStringPart::Literal(_) => true,
-                FStringPart::Code(code) => !code.contains(delimiter),
-            })
-        })
-        .unwrap_or("\"\"\"");
-    format!(
-        "f{delimiter}{}{delimiter}",
-        render_fstring_parts(&parts, delimiter)
-    )
 }
 
-fn append_fstring_parts<'a>(expression: &'a SyntaxExpression, parts: &mut Vec<FStringPart<'a>>) {
-    match expression {
-        SyntaxExpression::Constant {
-            value: SyntaxConstant::Str(value),
-            ..
-        } => parts.push(FStringPart::Literal(value)),
-        SyntaxExpression::FormattedValue {
+impl Formatter {
+    fn expression_list(&mut self, expressions: &[SyntaxExpression]) {
+        for (index, expression) in expressions.iter().enumerate() {
+            self.separator(index, ", ");
+            self.expression(expression);
+        }
+    }
+
+    fn tuple_elements(&mut self, elements: &[SyntaxExpression]) {
+        self.expression_list(elements);
+        if elements.len() == 1 {
+            self.text.push(',');
+        }
+    }
+
+    fn tuple(&mut self, elements: &[SyntaxExpression]) {
+        self.text.push('(');
+        self.tuple_elements(elements);
+        self.text.push(')');
+    }
+
+    fn bare_tuple(&mut self, elements: &[SyntaxExpression]) {
+        if elements.is_empty() {
+            self.text.push_str("()");
+        } else {
+            self.tuple_elements(elements);
+        }
+    }
+
+    fn bool_op(&mut self, operator: SyntaxBoolOperator, values: &[SyntaxExpression]) {
+        let mut child_context_precedence = match operator {
+            SyntaxBoolOperator::Or => CPYTHON_PRECEDENCE_OR,
+            SyntaxBoolOperator::And => CPYTHON_PRECEDENCE_AND,
+        };
+        for (index, value) in values.iter().enumerate() {
+            if index > 0 {
+                self.write(format_args!(" {} ", bool_operator_symbol(operator)));
+            }
+            child_context_precedence = (child_context_precedence + 1).min(CPYTHON_PRECEDENCE_ATOM);
+            let parenthesized = child_context_precedence > cpython_expression_precedence(value);
+            if parenthesized {
+                self.text.push('(');
+            }
+            self.expression(value);
+            if parenthesized {
+                self.text.push(')');
+            }
+        }
+    }
+
+    // An integer's attribute dot would otherwise tokenize as a decimal point.
+    fn attribute_receiver(&mut self, value: &SyntaxExpression) {
+        if matches!(
             value,
-            conversion,
-            format_spec,
-            ..
-        } => {
-            let mut code = format_expression(value);
-            // An adjacent opening brace would be parsed as literal `{{`.
-            if code.starts_with('{') {
-                code = format!("({code})");
+            SyntaxExpression::Constant {
+                value: SyntaxConstant::Int(_),
+                ..
             }
-            if let Some(conversion) = conversion {
-                code.push('!');
-                code.push(*conversion);
-            }
-            if format_spec.is_some() {
-                code.push(':');
-            }
-            parts.push(FStringPart::Code(format!("{{{code}")));
-            if let Some(format_spec) = format_spec {
-                append_format_spec_parts(format_spec, parts);
-            }
-            parts.push(FStringPart::Code("}".to_string()));
+        ) {
+            self.text.push('(');
+            self.expression(value);
+            self.text.push(')');
+        } else {
+            self.expression_in(value, PRECEDENCE_POSTFIX);
         }
-        other => parts.push(FStringPart::Code(format_expression(other))),
     }
-}
 
-fn append_format_spec_parts<'a>(
-    expression: &'a SyntaxExpression,
-    parts: &mut Vec<FStringPart<'a>>,
-) {
-    match expression {
-        SyntaxExpression::FString { values, .. } => {
-            for value in values {
-                append_fstring_parts(value, parts);
+    fn dict(&mut self, entries: &[SyntaxDictEntry]) {
+        self.text.push('{');
+        for (index, entry) in entries.iter().enumerate() {
+            self.separator(index, ", ");
+            match &entry.key {
+                Some(key) => {
+                    self.expression(key);
+                    self.text.push_str(": ");
+                    self.expression(&entry.value);
+                }
+                // Dictionary unpacking accepts only a bitwise-or operand.
+                None => {
+                    self.text.push_str("**");
+                    self.expression_in(&entry.value, PRECEDENCE_BIT_OR);
+                }
             }
         }
-        other => parts.push(FStringPart::Code(format_expression(other))),
+        self.text.push('}');
     }
-}
 
-fn render_fstring_parts(parts: &[FStringPart<'_>], delimiter: &str) -> String {
-    parts
-        .iter()
-        .map(|part| match part {
-            FStringPart::Literal(value) => escape_fstring_literal(value, delimiter),
-            FStringPart::Code(code) => code.clone(),
-        })
-        .collect()
-}
+    fn slice(
+        &mut self,
+        lower: Option<&SyntaxExpression>,
+        upper: Option<&SyntaxExpression>,
+        step: Option<&SyntaxExpression>,
+    ) {
+        if let Some(lower) = lower {
+            self.expression(lower);
+        }
+        self.text.push(':');
+        if let Some(upper) = upper {
+            self.expression(upper);
+        }
+        if let Some(step) = step {
+            self.text.push(':');
+            self.expression(step);
+        }
+    }
 
-fn format_fstring_part(expression: &SyntaxExpression) -> String {
-    let mut parts = Vec::new();
-    append_fstring_parts(expression, &mut parts);
-    render_fstring_parts(&parts, "'")
+    fn call_arguments(&mut self, args: &[SyntaxExpression], keywords: &[SyntaxKeyword]) {
+        self.expression_list(args);
+        for (index, keyword) in keywords.iter().enumerate() {
+            self.separator(args.len() + index, ", ");
+            let start = self.text.len();
+            if let Some(name) = &keyword.arg {
+                self.write(format_args!("{name}="));
+            } else {
+                self.text.push_str("**");
+            }
+            self.expression(&keyword.value);
+            self.mark(start, keyword.span);
+        }
+    }
+
+    fn compare(
+        &mut self,
+        left: &SyntaxExpression,
+        operators: &[SyntaxCompareOperator],
+        comparators: &[SyntaxExpression],
+    ) {
+        self.expression_in(left, PRECEDENCE_COMPARE + 1);
+        for (operator, comparator) in operators.iter().zip(comparators) {
+            self.write(format_args!(" {} ", compare_operator_symbol(*operator)));
+            self.expression_in(comparator, PRECEDENCE_COMPARE + 1);
+        }
+    }
+
+    fn comprehensions(&mut self, comprehensions: &[SyntaxComprehension]) {
+        for (index, comprehension) in comprehensions.iter().enumerate() {
+            self.separator(index, " ");
+            if comprehension.is_async {
+                self.text.push_str("async ");
+            }
+            self.text.push_str("for ");
+            self.assignment_target(&comprehension.target);
+            self.text.push_str(" in ");
+            // Comprehension clauses accept only disjunctions.
+            self.expression_in(&comprehension.iter, PRECEDENCE_OR);
+            for condition in &comprehension.ifs {
+                self.text.push_str(" if ");
+                self.expression_in(condition, PRECEDENCE_OR);
+            }
+        }
+    }
+
+    fn fstring(&mut self, values: &[SyntaxExpression]) {
+        let parts: Vec<_> = values
+            .iter()
+            .map(|value| self.fstring_part(value))
+            .collect();
+        // Keep the established single-quote representation when it is safe.
+        let delimiter = ["'", "\"", "\"\"\"", "'''"]
+            .into_iter()
+            .find(|delimiter| parts.iter().all(|part| !part.uses_delimiter(delimiter)))
+            .unwrap_or("\"\"\"");
+        self.write(format_args!("f{delimiter}"));
+        for part in parts {
+            self.render_fstring_part(part, delimiter);
+        }
+        self.text.push_str(delimiter);
+    }
+
+    fn fstring_part<'a>(&self, expression: &'a SyntaxExpression) -> FStringPart<'a> {
+        match expression {
+            SyntaxExpression::Constant {
+                value: SyntaxConstant::Str(value),
+                span,
+            } => FStringPart::Literal(value, *span),
+            SyntaxExpression::FormattedValue {
+                value,
+                conversion,
+                format_spec,
+                span,
+            } => {
+                let mut code = self.fragment(value);
+                // An adjacent opening brace would be parsed as literal text.
+                if code.text.starts_with('{') {
+                    let mut wrapped = self.empty_fragment();
+                    wrapped.text.push('(');
+                    wrapped.append_fragment(code);
+                    wrapped.text.push(')');
+                    code = wrapped;
+                }
+                if let Some(conversion) = conversion {
+                    code.text.push('!');
+                    code.text.push(*conversion);
+                }
+                let spec = match format_spec.as_deref() {
+                    Some(format_spec) => {
+                        code.text.push(':');
+                        match format_spec {
+                            SyntaxExpression::FString { values, .. } => values
+                                .iter()
+                                .map(|value| self.fstring_part(value))
+                                .collect(),
+                            other => vec![FStringPart::Code(self.fragment(other))],
+                        }
+                    }
+                    None => Vec::new(),
+                };
+                FStringPart::Field {
+                    code,
+                    spec,
+                    origin: *span,
+                }
+            }
+            other => FStringPart::Code(self.fragment(other)),
+        }
+    }
+
+    fn render_fstring_part(&mut self, part: FStringPart<'_>, delimiter: &str) {
+        let start = self.text.len();
+        match part {
+            FStringPart::Literal(value, origin) => {
+                self.text
+                    .push_str(&escape_fstring_literal(value, delimiter));
+                self.mark(start, origin);
+            }
+            FStringPart::Code(code) => self.append_fragment(code),
+            FStringPart::Field { code, spec, origin } => {
+                self.text.push('{');
+                self.append_fragment(code);
+                for part in spec {
+                    self.render_fstring_part(part, delimiter);
+                }
+                self.text.push('}');
+                self.mark(start, origin);
+            }
+        }
+    }
+
+    fn empty_fragment(&self) -> Self {
+        Self {
+            text: String::new(),
+            origins: self.origins.as_ref().map(|_| Vec::new()),
+        }
+    }
+
+    fn fragment(&self, expression: &SyntaxExpression) -> Self {
+        let mut formatter = self.empty_fragment();
+        formatter.expression(expression);
+        formatter
+    }
+
+    fn append_fragment(&mut self, fragment: Self) {
+        let start = self.text.len();
+        self.text.push_str(&fragment.text);
+        if let (Some(source), Some(target)) = (fragment.origins, &mut self.origins) {
+            target.extend(source.into_iter().map(|origin| SourceOrigin {
+                emitted: (start + origin.emitted.start)..(start + origin.emitted.end),
+                authored: origin.authored,
+            }));
+        }
+    }
 }
 
 fn escape_fstring_literal(value: &str, delimiter: &str) -> String {

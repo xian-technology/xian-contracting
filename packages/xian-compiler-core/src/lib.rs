@@ -14,6 +14,7 @@ pub mod normalize;
 #[cfg(feature = "python-extension")]
 mod python_bindings;
 pub mod source;
+mod source_map;
 pub mod syntax;
 #[cfg(feature = "wasm")]
 pub mod wasm_bindings;
