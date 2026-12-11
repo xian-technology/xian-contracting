@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from contracting.artifacts import compile_contract_source
 from contracting.compilation.compiler import ContractingCompiler
 from contracting.storage.contract import Contract
 from contracting.storage.driver import Driver
@@ -66,6 +67,17 @@ def test_v2_source_storage_derives_ir_before_staging():
         module = json.loads(driver.get_contract_ir("con_native"))
         assert module["vm_profile"] == "xian_vm_v2"
         assert module["functions"][0]["body"][0]["value"]["value"] == 11
+
+
+def test_storage_rejects_json_bytes_as_contract_ir():
+    name = "con_native"
+    source = "@export\ndef read():\n    return 11"
+    artifacts = compile_contract_source(module_name=name, source=source)
+    with Driver() as driver:
+        with pytest.raises(TypeError, match="Contract IR must be a string"):
+            driver.set_contract(name, source=source, vm_ir_json=artifacts["vm_ir_json"].encode())
+        assert not driver.has_contract(name)
+        assert driver.pending_items() == []
 
 
 @pytest.mark.parametrize("is_txn_write", [False, True])

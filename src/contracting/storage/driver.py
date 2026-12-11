@@ -92,6 +92,8 @@ def _require_contract_artifact_inputs(source, vm_ir_json):
         raise TypeError("set_contract requires at least one contract artifact.")
     if source is not None and not isinstance(source, str):
         raise TypeError("Contract source must be a string.")
+    if vm_ir_json is not None and not isinstance(vm_ir_json, str):
+        raise TypeError("Contract IR must be a string.")
 
 
 def _require_contract_ir_profile(vm_ir_json, profile):
