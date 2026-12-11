@@ -1,0 +1,27 @@
+{
+  "diagnostics": [
+    {
+      "code": "xian.syntax.parse_error",
+      "message": "unexpected EOF while parsing",
+      "range": {
+        "end_column": 5,
+        "end_line": 1,
+        "start_column": 5,
+        "start_line": 1
+      },
+      "severity": "error"
+    }
+  ],
+  "expected": {
+    "accepted": false
+  },
+  "generator": {
+    "artifact_format": "xian_contract_artifact_v1",
+    "name": "xian-compiler-core"
+  },
+  "input_source": "雪 = (",
+  "module_name": "con_rejected_eof_v2",
+  "name": "rejected_eof_v2",
+  "schema": "xian.compiler_fixture.v1",
+  "vm_profile": "xian_vm_v2"
+}

@@ -60,6 +60,22 @@ fn parse_diagnostics_keep_authored_lines() {
 }
 
 #[test]
+fn parse_diagnostics_at_eof_are_points_in_authored_source() {
+    for (source, line, column) in [("x = (", 1, 5), ("雪 = (", 1, 5), ("x = (\r\n", 2, 0)] {
+        expect_position(
+            source,
+            "xian.syntax.parse_error",
+            SourceRange {
+                start_line: line,
+                start_column: column,
+                end_line: line,
+                end_column: column,
+            },
+        );
+    }
+}
+
+#[test]
 fn lowering_diagnostics_report_the_authored_parameter() {
     expect_position(
         "# Header\r\n\r\n@export\r\ndef report(\r\n  amount  : int, /,\r\n):\r\n  return amount\r\n",

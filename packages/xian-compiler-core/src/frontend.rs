@@ -56,12 +56,13 @@ fn parse_error_to_diagnostic(source: &str, error: ParseError) -> CompilerDiagnos
     let location = locator.locate(error.offset);
     let line = location.row.get();
     let column = location.column.to_zero_indexed();
+    let end_column = column + u32::from(error.offset.to_usize() < source.len());
     CompilerDiagnostic::error("xian.syntax.parse_error", error.error.to_string()).with_range(
         SourceRange {
             start_line: line,
             start_column: column,
             end_line: line,
-            end_column: column.saturating_add(1),
+            end_column,
         },
     )
 }
