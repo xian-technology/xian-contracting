@@ -184,7 +184,7 @@ class Driver:
     def _decode(self, key: str, raw: bytes | None):
         return None if raw is None else self._store.decode(key, raw)
 
-    def _stage(self, items: list[tuple[str, object]]) -> None:
+    def _stage(self, items: list[tuple[str, object]], *, is_txn_write: bool = False) -> None:
         """Stage the stored bytes of each value, all or nothing; None stages a
         deletion.
 
@@ -192,6 +192,11 @@ class Driver:
         boundary conversion and the stored-value writer). V1 (archival) keeps
         the Python encoder.
         """
+        for key, _ in items:
+            validate_storage_key(key)
+        if is_txn_write:
+            self._stage_transaction_writes(items)
+            return
         if self.vm_profile == XIAN_VM_V2_PROFILE:
             self._pending.write_values(items)
             return
@@ -230,28 +235,26 @@ class Driver:
         value,
         is_txn_write: bool = False,
     ):
-        validate_storage_key(key)
-        if not is_txn_write:
-            self._stage([(key, value)])
-            return
+        self._stage([(key, value)], is_txn_write=is_txn_write)
 
-        # Prepare both representations before changing either. Journal V2
-        # writes from the same stored bytes the pending state will expose.
+    def _encode_transaction_write(self, key: str, value: object):
+        # Journal V2 writes from the same stored bytes the pending state exposes.
         if self.vm_profile == XIAN_VM_V2_PROFILE:
             stored = stored_value_bytes(value)
-            journal_value = self._decode(key, stored)
-        else:
-            journal_value = _legacy_storage_value(value)
-            stored = self._stored_v1(journal_value)
-        if self._undo is not None:
-            self._undo.remember(key)
-        self._pending.write(key, stored)
-        self.transaction_writes[key] = journal_value
+            return stored, self._decode(key, stored)
+        journal_value = _legacy_storage_value(value)
+        return self._stored_v1(journal_value), journal_value
+
+    def _stage_transaction_writes(self, items: list[tuple[str, object]]) -> None:
+        # Prepare every value and its journal entry before changing either view.
+        encoded = [(key, self._encode_transaction_write(key, value)) for key, value in items]
+        for key, (stored, journal_value) in encoded:
+            if self._undo is not None:
+                self._undo.remember(key)
+            self._pending.write(key, stored)
+            self.transaction_writes[key] = journal_value
 
     def apply_writes(self, writes: dict[str, object]) -> None:
-        # Stage all or nothing: every key and value is checked first.
-        for key in writes:
-            validate_storage_key(key)
         self._stage(list(writes.items()))
 
     def find(self, key: str):
@@ -439,6 +442,7 @@ class Driver:
         initiator=None,
         is_txn_write: bool = False,
     ):
+        """Stage the supplied contract artifacts and metadata as one update."""
         assert_safe_contract_name(name)
 
         if self.has_contract(name) and not overwrite:
@@ -448,39 +452,22 @@ class Driver:
         if timestamp is None:
             timestamp = Datetime._from_datetime(datetime.now())
 
-        if source is not None:
-            self.set_var(
-                name,
-                SOURCE_KEY,
-                value=source,
-                is_txn_write=is_txn_write,
-            )
-        if vm_ir_json is not None:
-            self.set_var(
-                name,
-                XIAN_VM_V1_IR_KEY,
-                value=vm_ir_json,
-                is_txn_write=is_txn_write,
-            )
-        self.set_var(name, OWNER_KEY, value=owner, is_txn_write=is_txn_write)
-        self.set_var(name, TIME_KEY, value=timestamp, is_txn_write=is_txn_write)
-        self.set_var(
-            name,
-            DEVELOPER_KEY,
-            value=developer,
-            is_txn_write=is_txn_write,
+        fields = [
+            (key, value)
+            for key, value in ((SOURCE_KEY, source), (XIAN_VM_V1_IR_KEY, vm_ir_json))
+            if value is not None
+        ]
+        fields.extend(
+            [
+                (OWNER_KEY, owner),
+                (TIME_KEY, timestamp),
+                (DEVELOPER_KEY, developer),
+                (DEPLOYER_KEY, deployer),
+                (INITIATOR_KEY, initiator),
+            ]
         )
-        self.set_var(
-            name,
-            DEPLOYER_KEY,
-            value=deployer,
-            is_txn_write=is_txn_write,
-        )
-        self.set_var(
-            name,
-            INITIATOR_KEY,
-            value=initiator,
-            is_txn_write=is_txn_write,
+        self._stage(
+            [(self.make_key(name, key), value) for key, value in fields], is_txn_write=is_txn_write
         )
 
     @_outside_discarding_scope

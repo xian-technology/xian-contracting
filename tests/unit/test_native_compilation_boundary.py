@@ -68,6 +68,32 @@ def test_v2_source_storage_derives_ir_before_staging():
         assert module["functions"][0]["body"][0]["value"]["value"] == 11
 
 
+@pytest.mark.parametrize("is_txn_write", [False, True])
+@pytest.mark.parametrize(
+    ("profile", "encoding_error"),
+    [("xian_vm_v1", TypeError), ("xian_vm_v2", ValueError)],
+)
+def test_invalid_metadata_does_not_partially_replace_a_contract(
+    profile, encoding_error, is_txn_write
+):
+    source = "@export\ndef read():\n    return 7"
+    with Driver(vm_profile=profile) as driver:
+        driver.set_contract("con_state", source=source, owner="alice", is_txn_write=is_txn_write)
+        before = driver.snapshot_state()
+
+        with pytest.raises(encoding_error):
+            driver.set_contract(
+                "con_state",
+                source=source.replace("7", "8"),
+                owner="bob",
+                initiator=object(),
+                overwrite=True,
+                is_txn_write=is_txn_write,
+            )
+
+        assert driver.snapshot_state() == before
+
+
 def test_archival_source_storage_preserves_pre_ir_source_without_executing_it():
     with Driver(vm_profile="xian_vm_v1") as driver:
         source = "@export\ndef read():\n    return 7"

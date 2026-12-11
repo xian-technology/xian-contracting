@@ -4,9 +4,10 @@ import ast
 import inspect
 import json
 import os
-import textwrap
+import tokenize
 from datetime import datetime
 from functools import partial
+from io import StringIO
 from pathlib import Path
 from types import FunctionType
 
@@ -40,6 +41,40 @@ def _quick_key(driver, contract_name, variable, key, args):
     if isinstance(args, list):
         arguments.extend(args)
     return driver.make_key(contract_name, variable, arguments)
+
+
+def _string_continuation_lines(source: str) -> set[int]:
+    # On a token's first line, indentation is outside the literal. On later
+    # lines even the spaces before a closing quote can belong to its value.
+    literal_lines = set()
+    interpolated_starts = []
+    for token in tokenize.generate_tokens(StringIO(source).readline):
+        if token.type in (tokenize.FSTRING_START, tokenize.TSTRING_START):
+            interpolated_starts.append(token.start[0])
+            continue
+        if token.type in (tokenize.FSTRING_END, tokenize.TSTRING_END):
+            # Debug fields can keep the whitespace in their expressions too.
+            start = interpolated_starts.pop()
+        elif token.type == tokenize.STRING:
+            start = token.start[0]
+        else:
+            continue
+        literal_lines.update(range(start + 1, token.end[0] + 1))
+    return literal_lines
+
+
+def _dedent_source(source: str, *, start_line: int = 0) -> str:
+    lines = StringIO(source).readlines()
+    first = lines[start_line]
+    indent = first[: len(first) - len(first.lstrip(" \t"))]
+    if not indent:
+        return "".join(lines[start_line:])
+
+    literal_lines = _string_continuation_lines(source)
+    return "".join(
+        line if number in literal_lines else line.removeprefix(indent)
+        for number, line in enumerate(lines[start_line:], start_line + 1)
+    )
 
 
 class AbstractContract:
@@ -269,7 +304,7 @@ class ContractingClient:
         return self.raw_driver.get_contract_ir(name, vm_profile=vm_profile)
 
     def closure_to_code_string(self, f):
-        closure_code = textwrap.dedent(inspect.getsource(f))
+        closure_code = _dedent_source(inspect.getsource(f))
         closure_tree = ast.parse(closure_code)
 
         # Remove the enclosing function by swapping out the function def node with its children
@@ -283,9 +318,7 @@ class ContractingClient:
         first = func_def_body.body[0]
         decorators = getattr(first, "decorator_list", [])
         start = min([first.lineno, *(d.lineno for d in decorators)]) - 1
-        return textwrap.dedent(
-            "".join(closure_code.splitlines(keepends=True)[start:])
-        ), func_def_body.name
+        return _dedent_source(closure_code, start_line=start), func_def_body.name
 
     def lint(self, f, raise_errors=False):
         if isinstance(f, FunctionType):

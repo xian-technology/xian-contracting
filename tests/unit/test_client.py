@@ -224,6 +224,35 @@ class TestClient(TestCase):
         self.assertIn("touch", code)
         self.assertFalse(sentinel.exists())
 
+    def test_submit_with_a_function_preserves_multiline_string_contents(self):
+        self.client = ContractingClient(driver=self.driver)
+
+        def con_multiline_source():
+            @export
+            def read():
+                return """first
+                    second
+                """
+
+            @export
+            def read_formatted():
+                return f"""first {2}
+second
+                """
+
+            @export
+            def read_debug():
+                return f"""{(
+                    2
+                )=}"""
+
+        self.client.submit(con_multiline_source)
+
+        proxy = self.client.get_contract_proxy("con_multiline_source")
+        self.assertEqual(proxy.read(), "first\n                    second\n                ")
+        self.assertEqual(proxy.read_formatted(), "first 2\nsecond\n                ")
+        self.assertEqual(proxy.read_debug(), "(\n                    2\n                )=2")
+
     def test_build_contract_artifacts_returns_canonical_bundle(self):
         self.client = ContractingClient(submission_filename=None, driver=self.driver)
 
