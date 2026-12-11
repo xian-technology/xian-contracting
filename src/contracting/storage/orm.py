@@ -228,7 +228,7 @@ class Hash(Datum):
             for k in key:
                 assert not isinstance(k, slice), "Slices prohibited in hashes."
 
-                k = str(k)
+                k = self._driver._hash_key_part(k)
 
                 assert constants.DELIMITER not in k, "Illegal delimiter in key."
                 assert constants.INDEX_SEPARATOR not in k, "Illegal separator in key."
@@ -237,7 +237,7 @@ class Hash(Datum):
 
             key = new_key_str[: -len(self._delimiter)]
         else:
-            key = str(key)
+            key = self._driver._hash_key_part(key)
 
             assert constants.DELIMITER not in key, "Illegal delimiter in key."
             assert constants.INDEX_SEPARATOR not in key, "Illegal separator in key."

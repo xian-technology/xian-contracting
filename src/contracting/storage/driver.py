@@ -308,18 +308,17 @@ class Driver:
     def values(self, prefix: str = ""):
         return list(self.items(prefix).values())
 
+    def _hash_key_part(self, value: object) -> str:
+        if self.vm_profile == XIAN_VM_V2_PROFILE and isinstance(
+            value, (decimal.Decimal, ContractingDecimal)
+        ):
+            return canonical_fixed(value)
+        return str(value)
+
     def make_key(self, contract, variable, args=None):
         contract_variable = INDEX_SEPARATOR.join((contract, variable))
         if args:
-
-            def key_text(arg):
-                if self.vm_profile == XIAN_VM_V2_PROFILE and isinstance(
-                    arg, (decimal.Decimal, ContractingDecimal)
-                ):
-                    return canonical_fixed(arg)
-                return str(arg)
-
-            return HASH_DELIMITER.join((contract_variable, *map(key_text, args)))
+            return HASH_DELIMITER.join((contract_variable, *map(self._hash_key_part, args)))
         return contract_variable
 
     def set_var(

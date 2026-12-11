@@ -1,4 +1,5 @@
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock
@@ -252,6 +253,33 @@ second
         self.assertEqual(proxy.read(), "first\n                    second\n                ")
         self.assertEqual(proxy.read_formatted(), "first 2\nsecond\n                ")
         self.assertEqual(proxy.read_debug(), "(\n                    2\n                )=2")
+
+    def test_hash_proxy_uses_the_same_decimal_keys_as_the_vm(self):
+        self.client = ContractingClient(driver=self.driver)
+        self.client.submit(
+            """values = Hash()
+
+@export
+def store(key: decimal):
+    values[key] = 9
+    values[key, 'nested'] = 7
+
+@export
+def read(key: decimal):
+    return values[key]
+""",
+            name="con_decimal_keys",
+        )
+        proxy = self.client.get_contract_proxy("con_decimal_keys")
+        key = Decimal("2.00")
+
+        proxy.store(key=key)
+
+        self.assertEqual(proxy.values[key], 9)
+        self.assertEqual(proxy.values[key, "nested"], 7)
+        self.assertEqual(proxy.values.all(key), [7])
+        proxy.values[key] = 11
+        self.assertEqual(proxy.read(key=key), 11)
 
     def test_build_contract_artifacts_returns_canonical_bundle(self):
         self.client = ContractingClient(submission_filename=None, driver=self.driver)
