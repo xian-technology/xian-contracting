@@ -1,8 +1,11 @@
 use std::collections::HashSet;
 use xian_contract_abi::is_wire_identifier;
 
-use crate::constants::{MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES};
-use crate::diagnostic::{CompilerDiagnostic, DiagnosticSeverity, SourceRange};
+use crate::constants::{is_vm_builtin_callable, MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES};
+use crate::diagnostic::{CompilerDiagnostic, SourceRange};
+use crate::ir::{
+    collect_function_local_bindings, collect_statement_binding_names, resolve_host_binding,
+};
 use crate::syntax::{
     SyntaxBinaryOperator, SyntaxConstant, SyntaxDictEntry, SyntaxExpression, SyntaxImportAlias,
     SyntaxKeyword, SyntaxModule, SyntaxParameter, SyntaxParameterKind, SyntaxStatement,
@@ -192,50 +195,72 @@ pub fn lint_syntax(module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
     SyntaxLinter::default().lint(module)
 }
 
-/// Advisories for source checks that do not affect compiler admission.
-pub(crate) fn standalone_name_warnings(statements: &[SyntaxStatement]) -> Vec<CompilerDiagnostic> {
-    let mut warnings = Vec::new();
-    collect_standalone_names(statements, &mut warnings);
-    warnings
+fn declared_function_names(statements: &[SyntaxStatement]) -> impl Iterator<Item = &str> {
+    statements.iter().filter_map(|statement| match statement {
+        SyntaxStatement::FunctionDef { name, .. } => Some(name.as_str()),
+        _ => None,
+    })
 }
 
-fn collect_standalone_names(
+/// Source-level checks for bare name expressions use the authored ranges.
+pub(crate) fn undefined_standalone_names(module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
+    let mut globals = declared_function_names(&module.body)
+        .map(str::to_owned)
+        .collect();
+    collect_statement_binding_names(&module.body, &mut globals);
+    let mut diagnostics = Vec::new();
+    collect_undefined_standalone_names(&module.body, &globals, &HashSet::new(), &mut diagnostics);
+    diagnostics
+}
+
+fn collect_undefined_standalone_names(
     statements: &[SyntaxStatement],
-    warnings: &mut Vec<CompilerDiagnostic>,
+    globals: &HashSet<String>,
+    locals: &HashSet<String>,
+    diagnostics: &mut Vec<CompilerDiagnostic>,
 ) {
     for statement in statements {
         match statement {
             SyntaxStatement::Expr {
                 value: SyntaxExpression::Name { id, span, .. },
                 ..
-            } => warnings.push(CompilerDiagnostic {
-                severity: DiagnosticSeverity::Warning,
-                code: "xian.lint.standalone_name".to_owned(),
-                message: format!("Standalone name '{id}' is unused. Remove it or use its value."),
-                range: Some(*span),
-            }),
-            SyntaxStatement::FunctionDef { body, .. } => collect_standalone_names(body, warnings),
+            } if !name_is_declared(id, globals, locals) => diagnostics.push(
+                CompilerDiagnostic::error(
+                    "xian.lint.undefined_name",
+                    format!("Unknown name '{id}'."),
+                )
+                .with_range(*span),
+            ),
+            SyntaxStatement::FunctionDef {
+                parameters, body, ..
+            } => {
+                let locals = collect_function_local_bindings(parameters, body);
+                collect_undefined_standalone_names(body, globals, &locals, diagnostics);
+            }
             SyntaxStatement::For { body, orelse, .. }
             | SyntaxStatement::While { body, orelse, .. }
             | SyntaxStatement::If { body, orelse, .. } => {
-                collect_standalone_names(body, warnings);
-                collect_standalone_names(orelse, warnings);
+                collect_undefined_standalone_names(body, globals, locals, diagnostics);
+                collect_undefined_standalone_names(orelse, globals, locals, diagnostics);
             }
             _ => {}
         }
     }
 }
 
+fn name_is_declared(name: &str, globals: &HashSet<String>, locals: &HashSet<String>) -> bool {
+    locals.contains(name)
+        || globals.contains(name)
+        || name == "Contract"
+        || is_vm_builtin_callable(name)
+        || resolve_host_binding(name).is_some()
+}
+
 impl SyntaxLinter {
     pub fn lint(mut self, module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
         self.exact_numbers = module.vm_profile == XIAN_VM_V2_PROFILE;
-        self.module_function_names = module
-            .body
-            .iter()
-            .filter_map(|statement| match statement {
-                SyntaxStatement::FunctionDef { name, .. } => Some(name.clone()),
-                _ => None,
-            })
+        self.module_function_names = declared_function_names(&module.body)
+            .map(str::to_owned)
             .collect();
         self.visit_statements(&module.body, 0);
         self.run_final_checks();

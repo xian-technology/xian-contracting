@@ -10,7 +10,7 @@ use crate::constants::{
 use crate::diagnostic::CompilerDiagnostic;
 use crate::ir::compile_artifact_from_syntax;
 use crate::limits::{compiler_limits, CompilerLimits};
-use crate::lint::standalone_name_warnings;
+use crate::lint::undefined_standalone_names;
 use crate::normalize::lint_source_to_syntax;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -51,7 +51,8 @@ pub fn diagnose_contract(
         Err(diagnostics) => return diagnostics,
     };
     match compile_artifact_from_syntax(module_name, source, &authored, options) {
-        Ok(_) => standalone_name_warnings(&authored.body),
+        Ok(_) if options.vm_profile == XIAN_VM_V2_PROFILE => undefined_standalone_names(&authored),
+        Ok(_) => Vec::new(),
         Err(diagnostics) => diagnostics,
     }
 }
@@ -87,13 +88,13 @@ mod tests {
     };
 
     #[test]
-    fn diagnose_contract_warns_about_a_standalone_name_at_its_authored_location() {
-        let source = "@construct\ndef seed():\n    # Stray text during editing\n    s\n\n@export\ndef read():\n    return 1\n";
+    fn diagnose_contract_reports_an_undefined_name_at_its_authored_location() {
+        let source = "@construct\ndef seed():\n    # Stray text during editing\n    s\n\n@export\ndef read(s: int):\n    return s\n";
         let options = CompileOptions::default();
         let diagnostics = diagnose_contract("con_example", source, &options);
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].severity, DiagnosticSeverity::Warning);
-        assert_eq!(diagnostics[0].code, "xian.lint.standalone_name");
+        assert_eq!(diagnostics[0].severity, DiagnosticSeverity::Error);
+        assert_eq!(diagnostics[0].code, "xian.lint.undefined_name");
         assert!(diagnostics[0].message.contains("'s'"));
         assert_eq!(
             diagnostics[0].range,
@@ -106,6 +107,12 @@ mod tests {
         );
         assert!(compile_contract_artifact("con_example", source, &options).is_ok());
         assert!(compile_contract_source("con_example", source, &options).is_ok());
+    }
+
+    #[test]
+    fn diagnose_contract_resolves_standalone_function_local_import_and_runtime_names() {
+        let source = "import currency as coin\nvalue = Variable()\n\n@construct\ndef seed():\n    seed\n    value\n    coin\n    len\n    now\n    Contract\n    s = 1\n    s\n\n@export\ndef read(arg: int):\n    arg\n    for item in [arg]:\n        item\n    return value.get()\n";
+        assert!(diagnose_contract("con_example", source, &CompileOptions::default()).is_empty());
     }
 
     #[test]

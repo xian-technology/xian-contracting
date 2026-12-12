@@ -2191,7 +2191,7 @@ impl ModuleBindings {
     }
 }
 
-fn collect_function_local_bindings(
+pub(crate) fn collect_function_local_bindings(
     parameters: &[SyntaxParameter],
     body: &[SyntaxStatement],
 ) -> HashSet<String> {
@@ -2203,7 +2203,10 @@ fn collect_function_local_bindings(
     bindings
 }
 
-fn collect_statement_binding_names(statements: &[SyntaxStatement], output: &mut HashSet<String>) {
+pub(crate) fn collect_statement_binding_names(
+    statements: &[SyntaxStatement],
+    output: &mut HashSet<String>,
+) {
     for statement in statements {
         match statement {
             SyntaxStatement::Assign { targets, .. } => {
@@ -2547,7 +2550,7 @@ fn host_binding_value(binding: &HostBinding) -> Value {
     )
 }
 
-fn resolve_host_binding(path: &str) -> Option<HostBinding> {
+pub(crate) fn resolve_host_binding(path: &str) -> Option<HostBinding> {
     host_binding_index().by_binding.get(path).copied()
 }
 

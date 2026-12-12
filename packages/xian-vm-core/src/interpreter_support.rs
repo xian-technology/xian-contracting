@@ -19,11 +19,7 @@ pub(super) use dictionary::*;
 
 pub(super) fn builtin_name_value(name: &str) -> Option<VmValue> {
     match name {
-        "len" | "range" | "str" | "bool" | "int" | "bytes" | "bytearray" | "dict" | "list"
-        | "tuple" | "set" | "frozenset" | "isinstance" | "issubclass" | "sorted" | "sum"
-        | "min" | "max" | "all" | "any" | "map" | "filter" | "reversed" | "zip" | "pow"
-        | "format" | "ord" | "abs" | "ascii" | "bin" | "hex" | "oct" | "chr" | "divmod"
-        | "round" | "quantize" | "sqrt" | "mul_div_floor" | "mul_div_ceil" | "Exception" => {
+        _ if xian_compiler_core::is_vm_builtin_callable(name) => {
             Some(VmValue::Builtin(name.to_owned()))
         }
         "Any" | "decimal" => Some(VmValue::TypeMarker(name.to_owned())),

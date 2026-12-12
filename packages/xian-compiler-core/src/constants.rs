@@ -24,6 +24,54 @@ pub const XIAN_VM_V2_ADMISSION_REVISION: &str = "xian-admission-9";
 pub const MAX_STORAGE_KEY_BYTES: usize = 511;
 pub const MAX_CONTRACT_NAME_BYTES: usize = 64;
 
+/// Builtins the V2 interpreter resolves directly as callable values.
+#[inline]
+pub fn is_vm_builtin_callable(name: &str) -> bool {
+    matches!(
+        name,
+        "len"
+            | "range"
+            | "str"
+            | "bool"
+            | "int"
+            | "bytes"
+            | "bytearray"
+            | "dict"
+            | "list"
+            | "tuple"
+            | "set"
+            | "frozenset"
+            | "isinstance"
+            | "issubclass"
+            | "sorted"
+            | "sum"
+            | "min"
+            | "max"
+            | "all"
+            | "any"
+            | "map"
+            | "filter"
+            | "reversed"
+            | "zip"
+            | "pow"
+            | "format"
+            | "ord"
+            | "abs"
+            | "ascii"
+            | "bin"
+            | "hex"
+            | "oct"
+            | "chr"
+            | "divmod"
+            | "round"
+            | "quantize"
+            | "sqrt"
+            | "mul_div_floor"
+            | "mul_div_ceil"
+            | "Exception"
+    )
+}
+
 pub(crate) fn validate_profile(profile: &str) -> Result<(), crate::ValidationError> {
     if SUPPORTED_VM_PROFILES.contains(&profile) {
         return Ok(());
