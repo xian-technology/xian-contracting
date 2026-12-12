@@ -1,7 +1,10 @@
 {
   "name": "@xian-tech/vm",
   "version": "0.3.1",
-  "private": true,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "description": "The Xian VM (xian-vm-core) as WebAssembly: an in-memory chain that deploys and calls contracts",
   "type": "module",
   "exports": {
@@ -16,7 +19,8 @@
   "types": "./dist/xian_vm_core.d.ts",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xian-technology/xian-contracting"
+    "url": "git+https://github.com/xian-technology/xian-contracting.git",
+    "directory": "packages/xian-vm-core/npm"
   },
   "homepage": "https://github.com/xian-technology/xian-contracting",
   "files": [
@@ -28,7 +32,8 @@
   ],
   "scripts": {
     "build": "node scripts/build-wasm.mjs && node scripts/ensure-publishable-dist.mjs",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs && npm run test:package",
+    "test:package": "node scripts/test-package.mjs",
     "prepack": "npm run build"
   },
   "license": "MIT AND 0BSD"

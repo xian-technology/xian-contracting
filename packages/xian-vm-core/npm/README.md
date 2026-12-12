@@ -1,43 +1,62 @@
 # @xian-tech/vm
 
-The Xian VM (`xian-vm-core`, the node's only transaction engine) compiled to
-WebAssembly, with an in-memory store in place of LMDB. A `VmChain` deploys and
-calls contracts fully client-side: every call runs exactly the code a node runs
-for one transaction (`execute_tx`), and contracts are compiled inside the VM by
-the linked compiler, as `submission.submit_contract` does on chain.
+Deploy and call Xian contracts locally in a browser worker or Node.js. The
+WebAssembly package includes the compiler and runs transactions with the
+native VM's execution engine. Each `VmChain` holds its own state in memory.
 
-Building requires Clang and `llvm-ar` for the C verifier. On macOS the build
-discovers Homebrew LLVM (`brew install llvm`). Other installations can set
-`CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to their tool paths.
+## Quick start
 
-```bash
-npm run build   # wasm-pack build --target bundler (needs the wasm32-unknown-unknown target)
-npm test        # build, then node --test (Node >= 24)
+```sh
+npm install --save-exact @xian-tech/vm
 ```
 
-Arguments after `--` go to cargo (`node scripts/build-wasm.mjs --ignore-rust-version`).
-The bundler target loads with webpack's `asyncWebAssembly` (Next.js) or
-`vite-plugin-wasm`.
+Save this as `demo.mjs` and run `node demo.mjs` with Node.js 24.5 or newer.
+For browsers, use a bundler that loads WebAssembly modules, such as webpack
+with `experiments.asyncWebAssembly` enabled. Serve WASM as `application/wasm`.
 
-```ts
-import { VmChain } from "@xian-tech/vm";
-import type { TxOutcome } from "@xian-tech/vm/types";
+```js
+import { VmChain, runtimeInfo } from "@xian-tech/vm";
 
-const environment = { now: { __time__: [2026, 11, 15, 12, 0, 0] }, chain_id: "local" };
+const environment = { now: { __time__: [2026, 1, 1, 0, 0, 0, 0] }, chain_id: "local" };
+const request = { sender: "alice", environment, chi_budget: 100_000 };
 const chain = new VmChain(JSON.stringify({ environment }));
-chain.deploy(JSON.stringify({ sender: "alice", name: "con_token", source, environment }));
-const outcome: TxOutcome = JSON.parse(
-  chain.call(
-    JSON.stringify({
-      sender: "alice",
-      contract: "con_token",
-      function: "transfer",
-      kwargs: { amount: { __fixed__: "1.5" }, to: "bob" },
-      environment,
-    }),
-  ),
-);
+try {
+  const deployment = JSON.parse(chain.deploy(JSON.stringify({
+    ...request, name: "con_demo", source: "@export\ndef double(value: int):\n    return value * 2\n",
+  })));
+  if (deployment.status !== 0) throw new Error(deployment.error);
+
+  const outcome = JSON.parse(chain.call(JSON.stringify({
+    ...request, contract: "con_demo", function: "double", kwargs: { value: 21 },
+  })));
+  if (outcome.status !== 0) throw new Error(outcome.error);
+  console.log(JSON.parse(runtimeInfo()).version, outcome.result); // VM version and "42"
+} finally {
+  chain.free();
+}
 ```
+
+TypeScript consumers can use `import type { CallRequest, DeployRequest,
+TxOutcome } from "@xian-tech/vm/types"`.
+
+## Compatibility and isolation
+
+The pre-1.0 JavaScript API is experimental. Pin the exact version matching
+`xian-tech-vm-core` on your target node. Check `JSON.parse(runtimeInfo())`
+for the version, VM profile, execution revision, gas schedule and compiler
+admission revision. Recheck snapshots and replay tests before upgrading.
+Local execution uses the supplied sender and environment. It does not
+authenticate a signer, submit a transaction or establish consensus.
+
+Metering defaults to on. Set a positive `chi_budget` on both deployments and
+calls to bound execution. Zero selects the VM ceiling. With `metering: false`
+there is no step limit. Use `commit: false` for a dry run.
+
+For untrusted contracts, limit input sizes and run the VM in a dedicated
+worker. Enforce a wall-clock deadline from the parent, terminate the worker
+on timeout and restore the last trusted snapshot in a new worker. A timer
+inside a worker cannot interrupt a synchronous call. Treat imported state as
+privileged and keep secrets out of the worker.
 
 ## API
 
@@ -61,7 +80,7 @@ const outcome: TxOutcome = JSON.parse(
 Functions: `runtimeInfo()` (engine versions), `canonicalDecimal(text)`.
 
 A malformed request or snapshot throws; a transaction that fails returns a
-`TxOutcome` with `status` 1. Without metering there is no step limit.
+`TxOutcome` with `status` 1.
 
 ## Values
 

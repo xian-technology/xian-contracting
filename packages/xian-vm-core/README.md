@@ -175,8 +175,8 @@ Cargo features:
 - `lmdb` (default): the vendored LMDB (a C build) and `lmdb_env`;
 - `engine`: the block executor, block host and state view;
 - `python-extension` = `engine` + `lmdb` + PyO3 (the node's wheel, unchanged);
-- `wasm` = `engine` + wasm-bindgen, built with `--no-default-features` (no C
-  code, no Python): the `@xian-tech/vm` npm package in `npm/`. It exposes a
+- `wasm` = `engine` + wasm-bindgen, built with `--no-default-features`
+  and the C verifier for [`@xian-tech/vm`](npm/README.md). It exposes a
   chain in memory (`src/sandbox/`) that runs transactions with the code
   `execute_tx` runs and commits them into a `MemoryStore`.
 
@@ -397,3 +397,24 @@ chi rate in one LMDB snapshot and applies the current fee limits. A changed
 authority, overlay, cache miss or irregular state uses the application's full
 checks. Account and legacy entries share a bounded LRU. Only the strict
 CheckTx path can reuse a remembered account proof.
+
+## WebAssembly builds and releases
+
+In `npm/`, run `npm ci` and `npm test` with Node.js 24.5 or newer, Rust with
+the `wasm32-unknown-unknown` target, wasm-pack, Clang and llvm-ar. On macOS
+the build detects Homebrew LLVM. For custom toolchains set
+`CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown`. The tests run
+the shared parity scenario and install the packed module in an empty project.
+
+Publish the native `vm-core-vX.Y.Z` release first. Keep the Cargo, Python
+and npm versions identical. After GitHub checks pass, push `vm-wasm-vX.Y.Z`
+on the validated commit. The release workflow compares the engine sources
+with the native tag, checks the packed module's runtime version and exercises
+deployment and a call before publishing. The WASM tag only publishes npm
+and GitHub artifacts.
+
+Configure the npm trusted publisher for `@xian-tech/vm` with repository
+`xian-technology/xian-contracting`, workflow `release.yml`, environment `npm`
+and permission to publish. The workflow requests an OIDC token and publishes
+with provenance. To retry a failed publication, rerun the failed jobs on the
+existing tag.
