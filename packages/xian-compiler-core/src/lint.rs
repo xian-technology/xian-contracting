@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use xian_contract_abi::is_wire_identifier;
 
 use crate::constants::{MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES};
-use crate::diagnostic::{CompilerDiagnostic, SourceRange};
+use crate::diagnostic::{CompilerDiagnostic, DiagnosticSeverity, SourceRange};
 use crate::syntax::{
     SyntaxBinaryOperator, SyntaxConstant, SyntaxDictEntry, SyntaxExpression, SyntaxImportAlias,
     SyntaxKeyword, SyntaxModule, SyntaxParameter, SyntaxParameterKind, SyntaxStatement,
@@ -190,6 +190,40 @@ pub struct SyntaxLinter {
 
 pub fn lint_syntax(module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
     SyntaxLinter::default().lint(module)
+}
+
+/// Advisories for source checks that do not affect compiler admission.
+pub(crate) fn standalone_name_warnings(statements: &[SyntaxStatement]) -> Vec<CompilerDiagnostic> {
+    let mut warnings = Vec::new();
+    collect_standalone_names(statements, &mut warnings);
+    warnings
+}
+
+fn collect_standalone_names(
+    statements: &[SyntaxStatement],
+    warnings: &mut Vec<CompilerDiagnostic>,
+) {
+    for statement in statements {
+        match statement {
+            SyntaxStatement::Expr {
+                value: SyntaxExpression::Name { id, span, .. },
+                ..
+            } => warnings.push(CompilerDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                code: "xian.lint.standalone_name".to_owned(),
+                message: format!("Standalone name '{id}' is unused. Remove it or use its value."),
+                range: Some(*span),
+            }),
+            SyntaxStatement::FunctionDef { body, .. } => collect_standalone_names(body, warnings),
+            SyntaxStatement::For { body, orelse, .. }
+            | SyntaxStatement::While { body, orelse, .. }
+            | SyntaxStatement::If { body, orelse, .. } => {
+                collect_standalone_names(body, warnings);
+                collect_standalone_names(orelse, warnings);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl SyntaxLinter {

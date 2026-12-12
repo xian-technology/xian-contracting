@@ -8,8 +8,10 @@ use crate::constants::{
     XIAN_VM_V1_PROFILE, XIAN_VM_V2_ADMISSION_REVISION, XIAN_VM_V2_PROFILE,
 };
 use crate::diagnostic::CompilerDiagnostic;
-use crate::ir::compile_contract_artifact;
+use crate::ir::compile_artifact_from_syntax;
 use crate::limits::{compiler_limits, CompilerLimits};
+use crate::lint::standalone_name_warnings;
+use crate::normalize::lint_source_to_syntax;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -44,8 +46,12 @@ pub fn diagnose_contract(
     source: &str,
     options: &CompileOptions,
 ) -> Vec<CompilerDiagnostic> {
-    match compile_contract_artifact(module_name, source, options) {
-        Ok(_) => Vec::new(),
+    let authored = match lint_source_to_syntax(module_name, source, options) {
+        Ok(authored) => authored,
+        Err(diagnostics) => return diagnostics,
+    };
+    match compile_artifact_from_syntax(module_name, source, &authored, options) {
+        Ok(_) => standalone_name_warnings(&authored.body),
         Err(diagnostics) => diagnostics,
     }
 }
@@ -76,6 +82,37 @@ pub fn compiler_version() -> CompilerVersion {
 #[cfg(test)]
 mod tests {
     use super::{compiler_version, diagnose_contract, CompileOptions};
+    use crate::{
+        compile_contract_artifact, compile_contract_source, DiagnosticSeverity, SourceRange,
+    };
+
+    #[test]
+    fn diagnose_contract_warns_about_a_standalone_name_at_its_authored_location() {
+        let source = "@construct\ndef seed():\n    # Stray text during editing\n    s\n\n@export\ndef read():\n    return 1\n";
+        let options = CompileOptions::default();
+        let diagnostics = diagnose_contract("con_example", source, &options);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].severity, DiagnosticSeverity::Warning);
+        assert_eq!(diagnostics[0].code, "xian.lint.standalone_name");
+        assert!(diagnostics[0].message.contains("'s'"));
+        assert_eq!(
+            diagnostics[0].range,
+            Some(SourceRange {
+                start_line: 4,
+                start_column: 4,
+                end_line: 4,
+                end_column: 5,
+            })
+        );
+        assert!(compile_contract_artifact("con_example", source, &options).is_ok());
+        assert!(compile_contract_source("con_example", source, &options).is_ok());
+    }
+
+    #[test]
+    fn diagnose_contract_ignores_names_used_in_calls_assignments_and_returns() {
+        let source = "value = Variable()\n\n@construct\ndef seed():\n    \"\"\"Initialize state.\"\"\"\n    s = 1\n    value.set(s)\n\n@export\ndef read():\n    return value.get()\n";
+        assert!(diagnose_contract("con_example", source, &CompileOptions::default()).is_empty());
+    }
 
     #[test]
     fn diagnose_contract_reports_invalid_source_unit() {

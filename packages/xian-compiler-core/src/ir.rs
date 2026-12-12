@@ -374,13 +374,21 @@ fn compile_checked_ir(
     options: &CompileOptions,
 ) -> Result<(String, Value, String), Vec<CompilerDiagnostic>> {
     let authored = lint_source_to_syntax(module_name, source, options)?;
-    let normalized = normalize_syntax(&authored);
+    compile_authored_ir(module_name, &authored, options)
+}
+
+fn compile_authored_ir(
+    module_name: &str,
+    authored: &SyntaxModule,
+    options: &CompileOptions,
+) -> Result<(String, Value, String), Vec<CompilerDiagnostic>> {
+    let normalized = normalize_syntax(authored);
     let ir = parse_normalized_syntax(module_name, &normalized, options)
         .and_then(|syntax| {
             lower_syntax_to_ir(&syntax, &options.vm_profile)
                 .map_err(|error| vec![error.into_diagnostic()])
         })
-        .map_err(|diagnostics| authored_diagnostics(&authored, diagnostics))?;
+        .map_err(|diagnostics| authored_diagnostics(authored, diagnostics))?;
     let payload = to_python_canonical_json(&ir);
     validate_ir_json_limits(&payload).map_err(|error| vec![error])?;
     Ok((normalized, ir, payload))
@@ -391,7 +399,17 @@ pub fn compile_contract_artifact(
     source: &str,
     options: &CompileOptions,
 ) -> Result<ContractArtifact, Vec<CompilerDiagnostic>> {
-    let (normalized_source, _, vm_ir_json) = compile_checked_ir(module_name, source, options)?;
+    let authored = lint_source_to_syntax(module_name, source, options)?;
+    compile_artifact_from_syntax(module_name, source, &authored, options)
+}
+
+pub(crate) fn compile_artifact_from_syntax(
+    module_name: &str,
+    source: &str,
+    authored: &SyntaxModule,
+    options: &CompileOptions,
+) -> Result<ContractArtifact, Vec<CompilerDiagnostic>> {
+    let (normalized_source, _, vm_ir_json) = compile_authored_ir(module_name, authored, options)?;
     build_contract_artifact(module_name, source, &normalized_source, &vm_ir_json).map_err(|error| {
         vec![CompilerDiagnostic::error(
             "xian.artifact.invalid",

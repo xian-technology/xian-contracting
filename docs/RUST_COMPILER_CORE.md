@@ -203,6 +203,9 @@ expected profile and, when supplied, the original input source.
 
 There is no lint switch: lint rules are part of admission and always run. An
 unknown option (for example `lint`) is rejected.
+After a successful compile, `diagnose_contract` can also return advisory
+warnings. An identifier used as a statement, such as a stray `s` in a
+constructor, gets a warning on the identifier's authored source range.
 
 Limits are not caller-configurable. They are consensus defaults published in
 compiler version metadata so tooling can report the validator boundary without
