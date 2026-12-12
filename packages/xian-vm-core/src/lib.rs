@@ -50,9 +50,9 @@ mod receipt_wire;
 #[cfg(any(feature = "wasm", test))]
 mod sandbox;
 mod set_member_codec;
-mod signature_components;
 #[cfg(any(feature = "engine", test))]
 mod settlement;
+mod signature_components;
 pub mod state_root;
 #[cfg(any(feature = "engine", test))]
 mod state_root_storage;
@@ -71,7 +71,6 @@ mod transaction_inputs;
 mod tx_rewards;
 mod values;
 mod work_meter;
-
 
 pub const XIAN_IR_V1: &str = "xian_ir_v1";
 pub const XIAN_VM_V2_PROFILE: &str = "xian_vm_v2";

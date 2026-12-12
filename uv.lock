@@ -370,7 +370,7 @@ source = { editable = "packages/xian-runtime-types" }
 
 [[package]]
 name = "xian-tech-vm-core"
-version = "0.3.0"
+version = "0.3.1"
 source = { directory = "packages/xian-vm-core" }
 dependencies = [
     { name = "xian-tech-runtime-types" },

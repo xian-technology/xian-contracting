@@ -1,6 +1,6 @@
 {
   "name": "@xian-tech/vm",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "The Xian VM (xian-vm-core) as WebAssembly: an in-memory chain that deploys and calls contracts",
   "type": "module",

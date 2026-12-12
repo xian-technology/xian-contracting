@@ -15,6 +15,23 @@ jobs:
   npm-audit:
     uses: ./.github/workflows/npm-audit.yml
 
+  windows-vm-wheel:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Build and link the Windows VM extension with LMDB
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          args: --release --locked --manifest-path packages/xian-vm-core/Cargo.toml --features python-extension
+          rust-toolchain: 1.100.0
+
   validate:
     runs-on: ubuntu-latest
     # A normal run takes about 10 minutes; a hang fails here instead of

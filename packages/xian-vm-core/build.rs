@@ -11,6 +11,10 @@ fn build_lmdb() {
         .flag_if_supported("-pthread")
         .warnings(false)
         .compile("xian_lmdb");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // LMDB initializes a security descriptor for the shared lock file.
+        println!("cargo:rustc-link-lib=advapi32");
+    }
     println!("cargo:rerun-if-changed=vendor/lmdb");
 }
 

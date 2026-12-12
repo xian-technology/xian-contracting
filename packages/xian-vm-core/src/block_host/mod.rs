@@ -15,11 +15,11 @@ mod deploy;
 #[cfg(any(feature = "wasm", test))]
 pub(crate) use deploy::compile;
 pub(crate) mod features;
+mod matrict;
 mod metadata;
 pub(crate) mod modules;
 pub(crate) mod random;
 mod writes;
-mod matrict;
 
 pub(crate) use charges::HostCharges;
 pub(crate) use modules::{Ir, ModuleLoads, Modules};
