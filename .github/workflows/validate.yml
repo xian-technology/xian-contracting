@@ -15,6 +15,9 @@ jobs:
   npm-audit:
     uses: ./.github/workflows/npm-audit.yml
 
+  windows-proof:
+    uses: ./.github/workflows/windows-proof.yml
+
   windows-vm-wheel:
     runs-on: windows-latest
     timeout-minutes: 20

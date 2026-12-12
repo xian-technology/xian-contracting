@@ -293,6 +293,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows-proof:
+    needs: release-context
+    if: needs.release-context.outputs.package_dir == 'packages/xian-vm-core'
+    uses: ./.github/workflows/windows-proof.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
+
   build-rust-wheels:
     needs:
       - release-context
@@ -331,21 +338,6 @@ jobs:
             --features python-extension
           manylinux: auto
           rust-toolchain: 1.100.0
-
-      - name: Check Windows native proof against shipped wallet
-        if: runner.os == 'Windows' && needs.release-context.outputs.package_dir == 'packages/xian-vm-core'
-        shell: pwsh
-        working-directory: packages/xian-matrict
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $sources = Get-ChildItem native, native/ref, native/portable -Filter '*.c' -File | Sort-Object FullName
-          $dll = Join-Path $env:RUNNER_TEMP 'xian_matrict.dll'
-          $native = Join-Path $env:RUNNER_TEMP 'matrict-native.bin'
-          $wallet = Join-Path $env:RUNNER_TEMP 'matrict-wallet.bin'
-          clang --target=x86_64-pc-windows-msvc -std=c11 -O3 -fwrapv -fno-strict-aliasing -ffp-contract=off -include native/namespace.h -Inative -Inative/ref -Inative/portable -shared $sources.FullName -Wl,/EXPORT:xmt_call -o $dll
-          python native/tests/abi.py $dll $native
-          node native/tests/wasm.mjs wasm/xian_matrict_n50.wasm $native $wallet
-          if ((Get-FileHash $native).Hash -ne (Get-FileHash $wallet).Hash) { throw 'Native/WASM proof mismatch' }
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
@@ -433,13 +425,15 @@ jobs:
       - build-python
       - build-rust-sdist
       - build-rust-wheels
+      - windows-proof
     if: |
       always() &&
       needs.release-context.result == 'success' &&
       needs.validate.result == 'success' &&
       (needs.build-python.result == 'success' || needs.build-python.result == 'skipped') &&
       (needs.build-rust-sdist.result == 'success' || needs.build-rust-sdist.result == 'skipped') &&
-      (needs.build-rust-wheels.result == 'success' || needs.build-rust-wheels.result == 'skipped')
+      (needs.build-rust-wheels.result == 'success' || needs.build-rust-wheels.result == 'skipped') &&
+      (needs.release-context.outputs.package_dir != 'packages/xian-vm-core' || needs.windows-proof.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: read

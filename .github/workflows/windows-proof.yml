@@ -1,0 +1,36 @@
+name: Windows native and wallet proof parity
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        description: Immutable release tag to check instead of the triggering commit
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Check Windows native proof against shipped wallet
+        shell: pwsh
+        working-directory: packages/xian-matrict
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sources = Get-ChildItem native, native/ref, native/portable -Filter '*.c' -File | Sort-Object FullName
+          $dll = Join-Path $env:RUNNER_TEMP 'xian_matrict.dll'
+          $native = Join-Path $env:RUNNER_TEMP 'matrict-native.bin'
+          $wallet = Join-Path $env:RUNNER_TEMP 'matrict-wallet.bin'
+          clang --target=x86_64-pc-windows-msvc -std=c11 -O3 -fwrapv -fno-strict-aliasing -ffp-contract=off -include native/namespace.h -Inative -Inative/ref -Inative/portable -shared $sources.FullName '-Wl,/EXPORT:xmt_call' -o $dll
+          python native/tests/abi.py $dll $native
+          node native/tests/wasm.mjs wasm/xian_matrict_n50.wasm $native $wallet
+          if ((Get-FileHash $native).Hash -ne (Get-FileHash $wallet).Hash) { throw 'Native/WASM proof mismatch' }
