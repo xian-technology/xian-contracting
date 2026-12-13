@@ -34,7 +34,7 @@ canonical pool contract can use this syscall on an enabled chain.
 
 The chain selects a profile for artifact admission and execution. Every module
 in a call uses that profile. `runtime_info(vm_profile="xian_vm_v2")` reports
-execution revision `xvm-execution-17`, bytecode version `xvm-2` and gas schedule
+execution revision `xvm-execution-18`, bytecode version `xvm-2` and gas schedule
 `xvm-gas-8`. It also reports the admission revision of the compiler linked
 into the VM. Every execution entry point runs V2. `runtime_info` and
 `supports_execution_policy` know only `xian_vm_v2`. The interpreter has no
@@ -251,14 +251,19 @@ Metering covers both host-side data costs and VM execution:
 
 - one transaction budget is shared by the entry executor, host operations, and
   every serial or nested constructor; starting a constructor never resets it
+- constructors share the caller's pending storage writes in execution order.
+  A deployment reserves its name while the constructor runs. A failed
+  constructor rolls back the transaction, including earlier factory writes
 - metered execution uses the supplied budget capped at the profile's ceiling
   (1,000,000 chi); a zero budget uses that cap, while explicitly unmetered execution remains available for trusted
   local tooling
 - failed execution discards writes and events but retains measured work and
   contract cost attribution, including failed constructors
+- developer reward weights count each contract's own work once. A caller
+  excludes the full cost of every nested call, including its descendants
 - storage reads, writes, transaction bytes, and return-value bytes are charged
   directly in the VM host path
-- execution cost is driven by the explicit gas schedule (`xvm-gas-7`) over VM
+- execution cost is driven by the explicit gas schedule (`xvm-gas-8`) over VM
   statements, expressions, calls, and loop iterations
 - module initialization is metered, so first-load authored contracts do not get
   free global-declaration and module-body execution

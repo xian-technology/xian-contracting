@@ -305,13 +305,14 @@ mod services {
 
         fn syscall(
             &mut self,
+            storage: &mut std::collections::BTreeMap<String, VmValue>,
             syscall_id: &str,
             args: Vec<VmValue>,
             kwargs: Vec<(String, VmValue)>,
         ) -> Result<VmValue, VmExecutionError> {
             if let Some(result) = metadata::read(self, syscall_id, &args, &kwargs)
                 .or_else(|| metadata::change(self, syscall_id, &args, &kwargs))
-                .or_else(|| deploy::deploy(self, syscall_id, &args, &kwargs))
+                .or_else(|| deploy::deploy(self, storage, syscall_id, &args, &kwargs))
                 .or_else(|| matrict::call(self, syscall_id, &args, &kwargs))
             {
                 return result;

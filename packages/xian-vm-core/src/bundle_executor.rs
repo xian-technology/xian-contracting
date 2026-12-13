@@ -69,6 +69,7 @@ pub(crate) trait HostServices {
     fn owner(&mut self, contract: &str) -> Result<Option<String>, VmExecutionError>;
     fn syscall(
         &mut self,
+        storage: &mut BTreeMap<String, VmValue>,
         syscall_id: &str,
         args: Vec<VmValue>,
         kwargs: Vec<(String, VmValue)>,
@@ -137,11 +138,12 @@ impl<H: HostServices + ?Sized> HostServices for &mut H {
 
     fn syscall(
         &mut self,
+        storage: &mut BTreeMap<String, VmValue>,
         syscall_id: &str,
         args: Vec<VmValue>,
         kwargs: Vec<(String, VmValue)>,
     ) -> Result<VmValue, VmExecutionError> {
-        (**self).syscall(syscall_id, args, kwargs)
+        (**self).syscall(storage, syscall_id, args, kwargs)
     }
 }
 
@@ -153,7 +155,7 @@ pub(crate) struct BundleExecutor<H> {
     interface_members: HashMap<String, BTreeMap<String, crate::VmInterfaceMember>>,
     public_callables: HashMap<String, BTreeMap<String, crate::VmPublicCallable>>,
     initializing_modules: HashSet<String>,
-    storage_overlay: HashMap<String, VmValue>,
+    pub(crate) storage_overlay: BTreeMap<String, VmValue>,
     /// Owners read from the host since its last syscall: only a syscall can
     /// change an owner during an execution.
     owners: HashMap<String, Option<String>>,
@@ -202,7 +204,7 @@ impl<H: HostServices> BundleExecutor<H> {
             interface_members: HashMap::new(),
             public_callables: HashMap::new(),
             initializing_modules: HashSet::new(),
-            storage_overlay: HashMap::new(),
+            storage_overlay: BTreeMap::new(),
             owners: HashMap::new(),
             events: Vec::new(),
             meter: crate::VmMeter::with_budget(meter_config, budget),
@@ -251,7 +253,7 @@ impl<H: HostServices> BundleExecutor<H> {
                     status_code: 0,
                     result,
                     snapshots,
-                    storage_writes: self.storage_overlay.clone(),
+                    storage_writes: std::mem::take(&mut self.storage_overlay),
                     events: self.events.clone(),
                     stats,
                     exception: None,
@@ -262,7 +264,7 @@ impl<H: HostServices> BundleExecutor<H> {
                 exception: error.exception().cloned(),
                 result: VmValue::String(error.to_string()),
                 snapshots: Vec::new(),
-                storage_writes: HashMap::new(),
+                storage_writes: BTreeMap::new(),
                 events: Vec::new(),
                 stats,
             },
@@ -675,7 +677,8 @@ impl<H: HostServices> VmHost for BundleExecutor<H> {
         kwargs: Vec<(String, VmValue)>,
     ) -> Result<VmValue, VmExecutionError> {
         self.owners.clear();
-        self.host.syscall(syscall_id, args, kwargs)
+        self.host
+            .syscall(&mut self.storage_overlay, syscall_id, args, kwargs)
     }
 }
 
@@ -695,34 +698,33 @@ pub(crate) struct ExecutionOutcome {
     pub(crate) exception: Option<crate::VmException>,
     pub(crate) result: VmValue,
     pub(crate) snapshots: Vec<crate::interpreter::VmModuleStorageSnapshot>,
-    pub(crate) storage_writes: HashMap<String, VmValue>,
+    pub(crate) storage_writes: BTreeMap<String, VmValue>,
     pub(crate) events: Vec<VmEvent>,
     pub(crate) stats: VmExecutionStats,
 }
 
 impl ExecutionOutcome {
-    /// The storage writes of the execution, taken out of
-    /// the outcome: the module snapshots' variables and hash entries, then
-    /// the recorded storage writes, by key.
+    /// A module snapshot can supplement, but never override, the latest
+    /// writes in the transaction's shared overlay.
     pub(crate) fn take_writes(&mut self) -> BTreeMap<String, VmValue> {
-        let mut writes = BTreeMap::new();
+        let mut writes = std::mem::take(&mut self.storage_writes);
         for snapshot in std::mem::take(&mut self.snapshots) {
             for variable in snapshot.variables {
-                writes.insert(
-                    format!("{}.{}", snapshot.contract_name, variable.binding),
-                    variable.value.unwrap_or(VmValue::None),
-                );
+                writes
+                    .entry(format!("{}.{}", snapshot.contract_name, variable.binding))
+                    .or_insert(variable.value.unwrap_or(VmValue::None));
             }
             for hash in snapshot.hashes {
                 for (key, value) in hash.entries {
-                    writes.insert(
-                        format!("{}.{}:{}", snapshot.contract_name, hash.binding, key),
-                        value,
-                    );
+                    writes
+                        .entry(format!(
+                            "{}.{}:{}",
+                            snapshot.contract_name, hash.binding, key
+                        ))
+                        .or_insert(value);
                 }
             }
         }
-        writes.extend(std::mem::take(&mut self.storage_writes));
         writes
     }
 }

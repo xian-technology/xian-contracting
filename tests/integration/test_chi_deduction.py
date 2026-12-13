@@ -2,6 +2,7 @@
 
 import pytest
 
+from contracting.constants import TRANSACTION_BASE_CHI
 from contracting.local import ContractingClient
 
 SOURCE = """value = Variable(default_value=0)
@@ -43,6 +44,27 @@ def test_success_reports_cost_without_applying_node_currency_fees(client):
     assert output["contract_costs"]["con_metering"] > 0
     assert output["writes"] == {"con_metering.value": 7}
     assert client.raw_driver.get("currency.balances:alice") == 1000
+
+
+def test_nested_calls_attribute_each_cost_once(client):
+    for contract, target in [("con_middle", "con_metering"), ("con_outer", "con_middle")]:
+        client.submit(
+            f"import {target}\n@export\ndef transfer(amount: int):\n"
+            f"    return {target}.transfer(amount=amount)\n",
+            name=contract,
+            metering=False,
+        )
+    output = client.executor.execute(
+        sender="alice",
+        contract_name="con_outer",
+        function_name="transfer",
+        kwargs={"amount": 7},
+    )
+    assert output["status_code"] == 0, output
+    assert output["result"] == 7
+    costs = output["contract_costs"]
+    assert set(costs) == {"con_outer", "con_middle", "con_metering"}
+    assert TRANSACTION_BASE_CHI + sum(costs.values()) // 1000 == output["chi_used"]
 
 
 def test_exhausted_budget_rolls_back_writes_but_retains_cost(client):
@@ -115,3 +137,72 @@ def read():
     assert output["writes"] == {}
     assert not client.raw_driver.has_contract("con_exhausted")
     assert client.raw_driver.items() == before
+
+
+@pytest.mark.parametrize("failure", [None, "factory", "constructor"])
+def test_constructor_and_factory_share_transaction_storage(client, failure):
+    factory = """import con_metering
+import submission
+@export
+def spawn(code: str, fail: bool):
+    first = con_metering.transfer(amount=1)
+    submission.submit_contract(name="con_child", code=code)
+    last = con_metering.transfer(amount=1)
+    assert not fail, "cancel deployment"
+    return [first, last]
+"""
+    child = """import con_metering
+seen = Variable()
+@construct
+def seed():
+    seen.set(con_metering.transfer(amount=1))
+@export
+def read():
+    return seen.get()
+"""
+    if failure == "constructor":
+        child = child.replace("@export", '    assert False, "cancel deployment"\n@export')
+    client.submit(factory, name="con_factory", metering=False)
+    output = client.executor.execute(
+        sender="alice",
+        contract_name="con_factory",
+        function_name="spawn",
+        kwargs={"code": child, "fail": failure == "factory"},
+        chi=200_000,
+        auto_commit=True,
+    )
+    if failure:
+        assert output["status_code"] == 1 and "cancel deployment" in str(output["result"])
+        assert output["writes"] == {}
+        assert output["events"] == []
+        assert 15_000 < output["chi_used"] < 200_000
+        assert client.raw_driver.get("con_metering.value") is None
+        assert not client.raw_driver.has_contract("con_child")
+    else:
+        assert output["status_code"] == 0, output
+        assert output["result"] == [1, 3]
+        assert client.raw_driver.get("con_child.seen") == 2
+        assert client.raw_driver.get("con_metering.value") == 3
+
+
+def test_constructor_cannot_reuse_a_pending_deployment_name(client):
+    factory = """import submission
+@construct
+def seed(name: str, code: str):
+    submission.submit_contract(name=name, code=code)
+@export
+def read():
+    return 1
+"""
+    output = client.get_contract_proxy("submission").submit_contract(
+        name="con_factory",
+        code=factory,
+        constructor_args={"name": "con_factory", "code": "@export\ndef read():\n    return 2\n"},
+        chi=200_000,
+        return_full_output=True,
+    )
+    assert output["status_code"] == 1
+    assert "Contract already exists" in str(output["result"])
+    assert output["writes"] == {}
+    assert output["events"] == []
+    assert not client.raw_driver.has_contract("con_factory")

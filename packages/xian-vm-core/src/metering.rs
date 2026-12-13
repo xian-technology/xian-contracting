@@ -320,13 +320,13 @@ impl VmMeter {
         let Some(frame) = self.contract_meter_frames.pop() else {
             return;
         };
-        let contract_total = self
-            .raw_cost
-            .saturating_sub(frame.start_cost)
-            .saturating_sub(frame.child_cost);
-        *self.contract_costs.entry(frame.contract).or_insert(0) += contract_total;
+        // Credit this contract only for its own work. Its caller must exclude
+        // the entire call, including work already credited to descendants.
+        let inclusive = self.raw_cost.saturating_sub(frame.start_cost);
+        let exclusive = inclusive.saturating_sub(frame.child_cost);
+        *self.contract_costs.entry(frame.contract).or_insert(0) += exclusive;
         if let Some(parent) = self.contract_meter_frames.last_mut() {
-            parent.child_cost = parent.child_cost.saturating_add(contract_total);
+            parent.child_cost = parent.child_cost.saturating_add(inclusive);
         }
     }
 }
@@ -556,6 +556,30 @@ mod tests {
             scanned.raw_cost,
             read.raw_cost + super::VM_GAS_HASH_SCAN_ENTRY
         );
+    }
+
+    #[test]
+    fn nested_calls_credit_only_their_own_work() {
+        let mut meter = VmMeter::new(VmMeterConfig {
+            enabled: true,
+            ..VmMeterConfig::default()
+        });
+        meter.begin_contract_metering("a");
+        meter.charge_execution_cost(100).unwrap();
+        for _ in 0..2 {
+            meter.enter_contract_metering("b");
+            meter.charge_execution_cost(20).unwrap();
+            meter.enter_contract_metering("c");
+            meter.charge_execution_cost(3).unwrap();
+            meter.exit_contract_metering();
+            meter.charge_execution_cost(5).unwrap();
+            meter.exit_contract_metering();
+        }
+        let costs = meter.finalize_contracts(None);
+        assert_eq!(costs["a"], 100);
+        assert_eq!(costs["b"], 50);
+        assert_eq!(costs["c"], 6);
+        assert_eq!(costs.values().sum::<u64>(), meter.raw_cost);
     }
 
     #[test]

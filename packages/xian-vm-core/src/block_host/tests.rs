@@ -283,9 +283,15 @@ fn deployment(name: &str, code: &str, start: Option<i64>) -> Vec<(String, VmValu
 }
 
 fn deploy(host: &mut BlockHost<'_>, kwargs: &[(String, VmValue)]) -> Result<VmValue, String> {
-    deploy::deploy(host, "contract.deploy", &[], kwargs)
-        .expect("contract.deploy is served here")
-        .map_err(|error| error.to_string())
+    deploy::deploy(
+        host,
+        &mut Default::default(),
+        "contract.deploy",
+        &[],
+        kwargs,
+    )
+    .expect("contract.deploy is served here")
+    .map_err(|error| error.to_string())
 }
 
 #[test]
@@ -293,11 +299,17 @@ fn a_deployment_runs_the_constructor_and_stages_its_effects_and_metadata() {
     let fixture = fixture("deploy", &[], &[]);
     let modules = Modules::default();
     let mut host = host(&fixture, &modules);
-    assert_eq!(
-        deploy(&mut host, &deployment("con_new", EVENTS, Some(5))),
-        Ok(VmValue::None)
-    );
-    assert_eq!(host.get("con_new.v").unwrap(), Some(int(5)));
+    let mut storage = std::collections::BTreeMap::new();
+    deploy::deploy(
+        &mut host,
+        &mut storage,
+        "contract.deploy",
+        &[],
+        &deployment("con_new", EVENTS, Some(5)),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(storage.get("con_new.v"), Some(&int(5)));
     assert_eq!(host.get("con_new.__owner__").unwrap(), None);
     assert_eq!(
         host.get("con_new.__developer__").unwrap(),
@@ -376,6 +388,7 @@ fn a_failed_constructor_fails_the_deployment_with_its_exception() {
     let mut host = host(&fixture, &modules);
     let refused = deploy::deploy(
         &mut host,
+        &mut Default::default(),
         "contract.deploy",
         &[],
         &deployment("con_new", EVENTS, Some(0)),

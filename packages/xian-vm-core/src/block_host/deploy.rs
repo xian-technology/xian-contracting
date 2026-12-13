@@ -94,15 +94,20 @@ struct Actors {
 /// `contract.deploy`, or `None` for another syscall.
 pub(super) fn deploy(
     host: &mut BlockHost<'_>,
+    storage: &mut BTreeMap<String, VmValue>,
     syscall_id: &str,
     args: &[VmValue],
     kwargs: &[(String, VmValue)],
 ) -> Option<Result<VmValue, VmExecutionError>> {
-    (syscall_id == "contract.deploy").then(|| host.deploy(Deployment::of(args, kwargs)))
+    (syscall_id == "contract.deploy").then(|| host.deploy(Deployment::of(args, kwargs), storage))
 }
 
 impl BlockHost<'_> {
-    fn deploy(&mut self, deployment: Deployment) -> Result<VmValue, VmExecutionError> {
+    fn deploy(
+        &mut self,
+        deployment: Deployment,
+        storage: &mut BTreeMap<String, VmValue>,
+    ) -> Result<VmValue, VmExecutionError> {
         if !matches!(deployment.artifacts, VmValue::None) {
             return Err(host_runtime_error(
                 "native contract deployment accepts source code only",
@@ -110,8 +115,8 @@ impl BlockHost<'_> {
         }
         let artifacts = self.deployment_artifacts(&deployment.name, &deployment.code)?;
         let actors = self.actors(&deployment)?;
-        let (writes, events) = self.run_constructor(&artifacts, &deployment, &actors)?;
-        self.stage_deployment(&artifacts, &deployment.owner, actors, writes, events)?;
+        let events = self.run_constructor(&artifacts, &deployment, &actors, storage)?;
+        self.stage_deployment(&artifacts, &deployment.owner, actors, events)?;
         Ok(VmValue::None)
     }
 
@@ -123,7 +128,8 @@ impl BlockHost<'_> {
         code: &VmValue,
     ) -> Result<Artifacts, VmExecutionError> {
         let name = self.contract_name(name)?;
-        if self.contract_exists(&name)? {
+        // A constructor reserves its name until its metadata has been staged.
+        if self.constructing.contains_key(&name) || self.contract_exists(&name)? {
             return Err(host_runtime_error("Contract already exists."));
         }
         let code = source_code(code)?;
@@ -211,9 +217,10 @@ impl BlockHost<'_> {
         artifacts: &Artifacts,
         deployment: &Deployment,
         actors: &Actors,
-    ) -> Result<(BTreeMap<String, VmValue>, Vec<VmEvent>), VmExecutionError> {
+        storage: &mut BTreeMap<String, VmValue>,
+    ) -> Result<Vec<VmEvent>, VmExecutionError> {
         let Some(construct) = &artifacts.construct else {
-            return Ok((BTreeMap::new(), Vec::new()));
+            return Ok(Vec::new());
         };
         let kwargs = self.constructor_kwargs(&deployment.constructor_args)?;
         let context = self.constructor_context(artifacts, deployment, actors)?;
@@ -222,9 +229,17 @@ impl BlockHost<'_> {
             artifacts.name.clone(),
             Ir::of(Some(VmValue::String(artifacts.ir.clone()))),
         );
-        let outcome = self.execute_constructor(artifacts, construct, kwargs, context);
+        let outcome = self.execute_constructor(
+            artifacts,
+            construct,
+            kwargs,
+            context,
+            std::mem::take(storage),
+        );
         self.constructing.remove(&artifacts.name);
-        self.constructor_outcome(outcome)
+        let (writes, events) = self.constructor_outcome(outcome)?;
+        *storage = writes;
+        Ok(events)
     }
 
     /// `_execute_constructor`: a nested execution over this host that
@@ -235,6 +250,7 @@ impl BlockHost<'_> {
         construct: &str,
         kwargs: Vec<(String, VmValue)>,
         context: VmExecutionContext,
+        storage: BTreeMap<String, VmValue>,
     ) -> ExecutionOutcome {
         let config = VmMeterConfig {
             enabled: self.charges.metered(),
@@ -244,6 +260,9 @@ impl BlockHost<'_> {
         let budget = self.charges.budget();
         let bundle = HashMap::from([(artifacts.name.clone(), artifacts.module.clone())]);
         let mut executor = BundleExecutor::with_modules(&mut *self, bundle, config, Some(budget));
+        // Transfer one overlay down the call stack and back. A separate
+        // host-staged copy would overwrite the caller's later updates.
+        executor.storage_overlay = storage;
         executor.execute_entry(&artifacts.name, construct, Vec::new(), kwargs, context)
     }
 
@@ -331,19 +350,14 @@ impl BlockHost<'_> {
         })
     }
 
-    /// The constructor's effects, then the contract's metadata, each
-    /// charged when metered.
+    /// Stage only metadata and events. Storage stays in the VM overlay.
     fn stage_deployment(
         &mut self,
         artifacts: &Artifacts,
         owner: &VmValue,
         actors: Actors,
-        writes: BTreeMap<String, VmValue>,
         events: Vec<VmEvent>,
     ) -> Result<(), VmExecutionError> {
-        for (key, value) in writes {
-            self.writes.stage(&key, value);
-        }
         let metadata = [
             (SOURCE_KEY, VmValue::String(artifacts.source.clone())),
             (IR_KEY, VmValue::String(artifacts.ir.clone())),
