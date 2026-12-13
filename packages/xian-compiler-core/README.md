@@ -21,7 +21,8 @@ Rust, Python and WASM default to the fresh-chain profile `xian_vm_v2`. V2 reads 
 - `validate_contract_artifact(...)`: verify artifact format, profile (and the
   expected execution profile when given), hashes, JSON IR, embedded IR identity
   fields, and that re-lowering the source reproduces the IR exactly (which also
-  rejects non-canonical source)
+  rejects non-canonical source). If you provide `input_source`, its bytes must
+  match the input hash and it must normalize to the artifact's source.
 - `CompilerDiagnostic`: stable structured diagnostic payload
 - `CompilerLimits`: consensus defaults for source bytes, syntax nodes/depth,
   total tokens, and logical-line tokens

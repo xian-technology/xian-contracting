@@ -6,6 +6,7 @@ use crate::constants::{validate_profile, CONTRACT_ARTIFACT_FORMAT_V1, XIAN_IR_V1
 use crate::error::{ensure_eq, ensure_non_empty, ensure_sha256_hex, ValidationError};
 use crate::hashing::sha256_hex;
 use crate::ir::lower_source_to_ir_json;
+use crate::normalize::normalize_source;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +65,8 @@ pub fn build_contract_artifact(
 
 /// Check an artifact against the module it deploys as and, when given, the
 /// execution profile it must target: its shape, hashes, IR identity and that
-/// the compiler re-lowers its source to exactly its IR.
+/// the compiler re-lowers its source to exactly its IR. If supplied, the
+/// author's original input must normalize to the artifact's source.
 pub fn validate_contract_artifact(
     artifact: &ContractArtifact,
     expected_module_name: &str,
@@ -75,7 +77,7 @@ pub fn validate_contract_artifact(
     validate_artifact_hashes(artifact, input_source)?;
     let vm_ir = parse_vm_ir_json(&artifact.vm_ir_json)?;
     validate_ir_identity(&vm_ir, artifact)?;
-    validate_canonical_compiler_output(artifact)?;
+    validate_canonical_compiler_output(artifact, input_source)?;
 
     Ok(ValidatedArtifact {
         module_name: artifact.module_name.clone(),
@@ -140,10 +142,23 @@ fn validate_artifact_hashes(
     }
 }
 
-fn validate_canonical_compiler_output(artifact: &ContractArtifact) -> Result<(), ValidationError> {
+fn validate_canonical_compiler_output(
+    artifact: &ContractArtifact,
+    input_source: Option<&str>,
+) -> Result<(), ValidationError> {
     let options = CompileOptions {
         vm_profile: artifact.vm_profile.clone(),
     };
+    if let Some(input) = input_source {
+        let normalized = normalize_source(&artifact.module_name, input, &options)
+            .map_err(|_| ValidationError::field("input_source", "could not normalize input"))?;
+        if normalized != artifact.source {
+            return Err(ValidationError::field(
+                "artifact.source",
+                "does not match the normalized input source",
+            ));
+        }
+    }
     let canonical_vm_ir_json =
         lower_source_to_ir_json(&artifact.module_name, &artifact.source, &options).map_err(
             |diagnostics| {
@@ -239,6 +254,28 @@ mod tests {
         let error = validate_contract_artifact(&artifact, "con_counter", Some(source), None)
             .expect_err("artifact should fail validation");
         assert!(error.to_string().contains("artifact.hashes.source_sha256"));
+    }
+
+    #[test]
+    fn supplied_input_must_compile_to_the_artifact() {
+        let options = CompileOptions::default();
+        let original = "# approved rate\n@export\ndef rate():\n    return 1\n";
+        let other = "@export\ndef rate():\n    return 2\n";
+        let expected = compile_contract_artifact("con_rate", original, &options).unwrap();
+        validate_contract_artifact(&expected, "con_rate", Some(original), None).unwrap();
+
+        // A packaging mix-up can pair one input with another build's output.
+        let other_build = compile_contract_artifact("con_rate", other, &options).unwrap();
+        let mixed = build_contract_artifact(
+            "con_rate",
+            original,
+            &other_build.source,
+            &other_build.vm_ir_json,
+        )
+        .unwrap();
+        let error = validate_contract_artifact(&mixed, "con_rate", Some(original), None)
+            .expect_err("the supplied input must produce this build");
+        assert!(error.to_string().contains("artifact.source"));
     }
 
     #[test]

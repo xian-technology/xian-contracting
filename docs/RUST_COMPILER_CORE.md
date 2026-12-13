@@ -48,11 +48,11 @@ tags.
 
 ## Current State
 
-The current production compiler path is the Rust `xian-compiler-core` package
-under `packages/xian-compiler-core/`. Its Python binding (`xian_compiler_core`)
-is called directly by xian-linter and `xian contract build-artifacts`, and
-through `contracting.artifacts` by the contract runtime; its WASM build
-(`@xian-tech/compiler`) by the browser apps and xian-js.
+The Rust `xian-compiler-core` package under `packages/xian-compiler-core/`
+provides the compiler. The standalone linter and VM link it directly.
+`xian contract build-artifacts` and `contracting.artifacts` use the Python
+binding (`xian_compiler_core`). The browser apps and xian-js use its WASM
+build (`@xian-tech/compiler`).
 
 The crate owns everything between source and artifact: normalization, the
 deploy pair (`compile_contract_source`: normalized source plus canonical IR,
@@ -73,7 +73,8 @@ Current behavior:
 - lowers accepted source to canonical profile-tagged JSON IR
 - builds `xian_contract_artifact_v1` artifacts for offline inspection
 - validates artifact shape, hashes, normalized source, and canonical compiler
-  output for offline consumers
+  output for offline consumers. When given the original input, the validator
+  also checks that it normalizes to the source recorded in the artifact.
 
 Public compiler APIs use the Rust compiler. The Python facade supports source
 normalization, diagnostics and IR/artifact tooling; it does not expose CPython
@@ -86,7 +87,9 @@ persist the canonical IR. Python and JavaScript SDKs submit cleartext source. Th
 browser IDE submits source through the wallet provider and uses the WASM
 compiler for diagnostics and optional artifact inspection.
 
-Fresh V2 genesis uses `xian-admission-5`. It lowers `crypto.verify_ml_dsa_65` to a metered host call. The compiler scans f-strings using
+Read the V2 admission revision from
+`compiler_version()["admission_revisions"]["xian_vm_v2"]` in the selected Python
+build. The compiler lowers `crypto.verify_ml_dsa_65` to a metered host call and scans f-strings using
 UTF-8 byte offsets and records zero-based Unicode character columns in their
 canonical IR spans.
 
