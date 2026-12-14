@@ -163,3 +163,62 @@ def test_call_arguments_are_coerced_to_contract_numbers_before_the_boundary():
     coerced = call(source, kwargs={"x": Decimal("1.5")})
     assert coerced.status_code == 0
     assert type(coerced.result) is ContractingDecimal and str(coerced.result) == "1.5"
+
+
+@pytest.mark.parametrize("kind", ["set", "frozenset"])
+def test_decimal_promotion_keeps_persisted_set_members_canonical(tmp_path, kind):
+    from xian_vm_core import execute_tx
+
+    source = f"""
+stored = Variable()
+
+@export
+def amounts() -> {kind}[decimal]:
+    return {kind}([2, 1.5])
+
+@export
+def save():
+    values = amounts()
+    stored.set(values)
+    return list(values)
+
+@export
+def read():
+    return list(stored.get())
+"""
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set_contract(NAME, source=source, vm_ir_json=compile_ir(source))
+        driver.commit()
+
+        def run(function):
+            return execute_tx(
+                *driver.committed_storage(),
+                sender="alice",
+                contract_name=NAME,
+                function_name=function,
+                kwargs={},
+                context={"caller": "alice", "signer": "alice", "this": NAME},
+                meter=True,
+            )
+
+        saved = run("save")
+        assert saved.status_code == 0, saved.result
+        driver.commit()
+        read = run("read")
+        assert read.status_code == 0, read.result
+        assert read.result == saved.result == [ContractingDecimal("1.5"), ContractingDecimal("2")]
+        assert all(type(item) is ContractingDecimal for item in read.result)
+
+
+def test_promotion_reorders_nested_numeric_set_arguments():
+    output = call("""@export
+def unpack(values: set[tuple[decimal]]):
+    return [pair[0] for pair in values]
+
+@export
+def probe():
+    return unpack(set([(2,), (1.5,)]))
+""")
+    assert output.status_code == 0, output.result
+    assert output.result == [ContractingDecimal("1.5"), ContractingDecimal("2")]
+    assert all(type(item) is ContractingDecimal for item in output.result)

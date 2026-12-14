@@ -4,7 +4,7 @@ use crate::{VmExecutionError, VmValue};
 use num_traits::ToPrimitive;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 pub(crate) const VM_READ_COST_PER_BYTE: u64 = 2;
@@ -70,6 +70,7 @@ struct ContractMeterFrame {
 #[derive(Debug, Clone)]
 pub(crate) struct VmBudget {
     raw_cost: Arc<AtomicU64>,
+    written_bytes: Arc<AtomicUsize>,
     limit: u64,
     pub(crate) execution_stack: crate::execution_stack::ExecutionStack,
 }
@@ -80,6 +81,7 @@ impl VmBudget {
         let ceiling = XIAN_VM_MAX_TRANSACTION_CHI * 1_000;
         Self {
             raw_cost: Arc::new(AtomicU64::new(0)),
+            written_bytes: Arc::new(AtomicUsize::new(0)),
             execution_stack: crate::execution_stack::ExecutionStack::default(),
             limit: match chi_budget_raw {
                 0 => ceiling,
@@ -105,6 +107,23 @@ impl VmBudget {
         !self.exceeded(self.raw_cost.load(Ordering::Relaxed).saturating_add(cost))
     }
 
+    /// Constructor executors have their own cost attribution, but share
+    /// the transaction's capacity for storage writes and event fields.
+    fn record_write(&self, bytes: usize) -> Result<(), VmExecutionError> {
+        self.written_bytes
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |written| {
+                written
+                    .checked_add(bytes)
+                    .filter(|total| *total < VM_WRITE_MAX_BYTES)
+            })
+            .map(|_| ())
+            .map_err(|_| {
+                VmExecutionError::new(
+                    "You have exceeded the maximum write capacity per transaction!",
+                )
+            })
+    }
+
     pub(crate) fn charge(&self, cost: u64) -> Result<(), VmExecutionError> {
         let previous = self
             .raw_cost
@@ -125,7 +144,6 @@ pub(crate) struct VmMeter {
     budget: VmBudget,
     transaction_size_bytes: usize,
     raw_cost: u64,
-    written_bytes: usize,
     contract_meter_frames: Vec<ContractMeterFrame>,
     contract_meter_markers: Vec<bool>,
     contract_costs: HashMap<String, u64>,
@@ -144,7 +162,6 @@ impl VmMeter {
             budget,
             transaction_size_bytes: config.transaction_size_bytes,
             raw_cost: 0,
-            written_bytes: 0,
             contract_meter_frames: Vec::new(),
             contract_meter_markers: Vec::new(),
             contract_costs: HashMap::new(),
@@ -168,17 +185,19 @@ impl VmMeter {
         self.charge(cost)
     }
 
+    fn metered_entry_bytes(&self, key: &str, value: &VmValue) -> Result<usize, VmExecutionError> {
+        if !self.enabled {
+            return Ok(0);
+        }
+        Ok(key.len() + encode_vm_value(value)?.len())
+    }
+
     pub(crate) fn charge_read(
         &mut self,
         key: &str,
         value: &VmValue,
     ) -> Result<(), VmExecutionError> {
-        if !self.enabled {
-            return Ok(());
-        }
-        let encoded = encode_vm_value(value)?;
-        let read = key.len() + encoded.len();
-        self.charge((read as u64) * VM_READ_COST_PER_BYTE)
+        self.charge(self.metered_entry_bytes(key, value)? as u64 * VM_READ_COST_PER_BYTE)
     }
 
     pub(crate) fn charge_scan_entry(
@@ -198,19 +217,8 @@ impl VmMeter {
         key: &str,
         value: &VmValue,
     ) -> Result<(), VmExecutionError> {
-        if !self.enabled {
-            return Ok(());
-        }
-        let encoded = encode_vm_value(value)?;
-        let written = key.len() + encoded.len();
-        self.written_bytes = self.written_bytes.checked_add(written).ok_or_else(|| {
-            VmExecutionError::new("You have exceeded the maximum write capacity per transaction!")
-        })?;
-        if self.written_bytes >= VM_WRITE_MAX_BYTES {
-            return Err(VmExecutionError::new(
-                "You have exceeded the maximum write capacity per transaction!",
-            ));
-        }
+        let written = self.metered_entry_bytes(key, value)?;
+        self.budget.record_write(written)?;
         self.charge((written as u64) * VM_WRITE_COST_PER_BYTE)
     }
 
@@ -599,6 +607,27 @@ mod tests {
         assert!(parent.charge(1).is_err());
         assert_eq!(parent.raw_cost, 10_001);
         assert_eq!(child.raw_cost, 10_000);
+    }
+
+    #[test]
+    fn contract_writes_use_one_byte_budget_across_executors() {
+        let config = VmMeterConfig {
+            enabled: true,
+            ..VmMeterConfig::default()
+        };
+        let budget = VmBudget::new(0);
+        let mut parent = VmMeter::with_budget(config.clone(), budget.clone());
+        let mut child = VmMeter::with_budget(config, budget);
+        // Two quotes, the key and a final one-byte integer fit below the limit.
+        let text = crate::VmValue::String("x".repeat(super::VM_WRITE_MAX_BYTES - 6));
+        parent.charge_write("k", &text).unwrap();
+        child
+            .charge_write("k", &crate::VmValue::Int(1.into()))
+            .unwrap();
+        // Even the smallest key-value charge now reaches the exclusive cap.
+        assert!(parent
+            .charge_write("", &crate::VmValue::Int(1.into()))
+            .is_err());
     }
 
     #[test]

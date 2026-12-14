@@ -313,17 +313,7 @@ fn promote(value: &VmValue, t: &TypeAnnotation) -> Result<Option<VmValue>, VmExe
         | ("tuple", VmValue::Tuple(items))
             if t.args.len() == 1 =>
         {
-            let mut changed = false;
-            let items = items
-                .iter()
-                .map(|i| promoted_item(i, &t.args[0], &mut changed))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(changed.then(|| match t.base.as_str() {
-                "list" => VmValue::List(items),
-                "tuple" => VmValue::Tuple(items),
-                "set" => VmValue::Set(items),
-                _ => VmValue::FrozenSet(items),
-            }))
+            promote_sequence(items, t)
         }
         ("dict", VmValue::Dict(entries)) if t.args.len() == 2 => {
             let mut changed = false;
@@ -341,6 +331,29 @@ fn promote(value: &VmValue, t: &TypeAnnotation) -> Result<Option<VmValue>, VmExe
         _ => Err(typecheck_error("ABI value", t, &v)),
     }
 }
+
+fn promote_sequence(
+    items: &[VmValue],
+    t: &TypeAnnotation,
+) -> Result<Option<VmValue>, VmExecutionError> {
+    let mut changed = false;
+    let items = items
+        .iter()
+        .map(|i| promoted_item(i, &t.args[0], &mut changed))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !changed {
+        return Ok(None);
+    }
+    // Promotion changes the type used by the canonical set sort key.
+    // Rebuild in that order before iteration, serialization or storage.
+    Ok(Some(match t.base.as_str() {
+        "list" => VmValue::List(items),
+        "tuple" => VmValue::Tuple(items),
+        "set" => VmValue::Set(normalize_set_items(items)?),
+        _ => VmValue::FrozenSet(normalize_set_items(items)?),
+    }))
+}
+
 fn promoted_item(
     value: &VmValue,
     t: &TypeAnnotation,

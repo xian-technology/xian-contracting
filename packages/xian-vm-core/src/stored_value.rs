@@ -36,8 +36,8 @@ const SAFE_INTEGER: i64 = (1 << 53) - 1;
 /// Deeper JSON is rejected before Python's limits could accept it: plain
 /// values stop at depth 128 and set members at 64 (two JSON levels each).
 const MAX_PARSE_DEPTH: usize = 512;
-const MAX_VALUE_DEPTH: usize = 128;
-const MAX_VALUE_NODES: usize = 1024 * 1024;
+pub(super) const MAX_VALUE_DEPTH: usize = 128;
+pub(super) const MAX_VALUE_NODES: usize = 1024 * 1024;
 const MAX_FIXED_TEXT: usize = 93;
 const MAX_BIG_INT_TEXT: usize = 156;
 const MAX_SET_INTEGER_TEXT: usize = 315_654;

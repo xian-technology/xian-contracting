@@ -7,6 +7,7 @@
 //! are tagged objects, dictionaries keep their order and must have string keys
 //! that are not codec tags. A value Python refuses to store is refused here.
 use crate::set_member_codec::{encode_set_value, is_reserved_tag};
+use crate::stored_value::{MAX_VALUE_DEPTH, MAX_VALUE_NODES};
 use crate::{VmExecutionError, VmValue};
 use num_bigint::BigInt;
 use serde_json::Value;
@@ -16,9 +17,6 @@ type Result<T> = std::result::Result<T, VmExecutionError>;
 
 const SAFE_INTEGER_BITS: u64 = 53;
 const MAX_INTEGER_BITS: u64 = 512;
-/// Python's persistent value traversal limits.
-const MAX_DEPTH: usize = 128;
-const MAX_NODES: usize = 1024 * 1024;
 
 fn refused(reason: impl Into<String>) -> VmExecutionError {
     VmExecutionError::new(format!("value cannot be stored: {}", reason.into()))
@@ -37,7 +35,7 @@ pub(crate) fn write_scalar(out: &mut String, value: &VmValue) -> Result<()> {
         out: std::mem::take(out),
         nodes: 0,
     };
-    let result = writer.scalar(value);
+    let result = writer.scalar(value, 0);
     *out = writer.out;
     result
 }
@@ -49,9 +47,9 @@ struct Writer {
 }
 
 impl Writer {
-    fn visit(&mut self, depth: usize) -> Result<()> {
-        self.nodes += 1;
-        if depth > MAX_DEPTH || self.nodes > MAX_NODES {
+    fn visit(&mut self, depth: usize, count: usize) -> Result<()> {
+        self.nodes += count;
+        if depth > MAX_VALUE_DEPTH || self.nodes > MAX_VALUE_NODES {
             return Err(refused("persistent value traversal limit exceeded"));
         }
         Ok(())
@@ -61,27 +59,27 @@ impl Writer {
         if let VmValue::Reference(_) = value {
             return self.value(&value.detached()?, depth);
         }
-        self.visit(depth)?;
+        self.visit(depth, 1)?;
         match value {
             VmValue::List(items) | VmValue::Tuple(items) => self.list(items, depth),
             VmValue::Dict(entries) => self.dict(entries, depth),
-            other => self.scalar(other),
+            other => self.scalar(other, depth),
         }
     }
 
-    fn scalar(&mut self, value: &VmValue) -> Result<()> {
+    fn scalar(&mut self, value: &VmValue, depth: usize) -> Result<()> {
         match value {
             VmValue::None => self.out.push_str("null"),
             VmValue::Bool(true) => self.out.push_str("true"),
             VmValue::Bool(false) => self.out.push_str("false"),
-            VmValue::Int(number) => self.integer(number)?,
+            VmValue::Int(number) => self.integer(number, depth)?,
             VmValue::String(text) => write_string(&mut self.out, text),
-            other => self.tagged(other)?,
+            other => self.tagged(other, depth)?,
         }
         Ok(())
     }
 
-    fn integer(&mut self, number: &BigInt) -> Result<()> {
+    fn integer(&mut self, number: &BigInt, depth: usize) -> Result<()> {
         let bits = number.bits();
         if bits > MAX_INTEGER_BITS {
             return Err(refused("integer exceeds 512 bits"));
@@ -89,9 +87,7 @@ impl Writer {
         if bits <= SAFE_INTEGER_BITS {
             let _ = write!(self.out, "{number}");
         } else {
-            self.out.push_str("{\"__big_int__\":\"");
-            let _ = write!(self.out, "{number}");
-            self.out.push_str("\"}");
+            self.tag_text("__big_int__", &number.to_string(), depth)?;
         }
         Ok(())
     }
@@ -120,7 +116,7 @@ impl Writer {
                     "reserved runtime codec dictionary key: {key}"
                 )));
             }
-            self.visit(depth + 1)?;
+            self.visit(depth + 1, 1)?;
             if index > 0 {
                 self.out.push(',');
             }
@@ -133,11 +129,11 @@ impl Writer {
     }
 
     /// Values Python stores as a one-key codec object.
-    fn tagged(&mut self, value: &VmValue) -> Result<()> {
+    fn tagged(&mut self, value: &VmValue, depth: usize) -> Result<()> {
         match value {
-            VmValue::Decimal(decimal) => self.tag_text("__fixed__", &decimal.to_string()),
-            VmValue::Bytes(bytes) => self.tag_text("__bytes__", &hex::encode(bytes)),
-            VmValue::ByteArray(bytes) => self.tag_text("__bytearray__", &hex::encode(bytes)),
+            VmValue::Decimal(decimal) => self.tag_text("__fixed__", &decimal.to_string(), depth),
+            VmValue::Bytes(bytes) => self.tag_text("__bytes__", &hex::encode(bytes), depth),
+            VmValue::ByteArray(bytes) => self.tag_text("__bytearray__", &hex::encode(bytes), depth),
             VmValue::DateTime(time) => self.tag_integers(
                 "__time__",
                 &[
@@ -149,36 +145,41 @@ impl Writer {
                     time.second(),
                     time.microsecond(),
                 ],
+                depth,
             ),
             VmValue::TimeDelta(delta) => {
                 let seconds = delta.seconds();
                 self.tag_integers(
                     "__delta__",
                     &[seconds.div_euclid(86_400), seconds.rem_euclid(86_400)],
+                    depth,
                 )
             }
             VmValue::Set(_) | VmValue::FrozenSet(_) => {
                 write_json(&mut self.out, &encode_set_value(value)?);
+                Ok(())
             }
-            other => {
-                return Err(refused(format!(
-                    "unsupported storage value '{}'",
-                    other.type_name()
-                )))
-            }
+            other => Err(refused(format!(
+                "unsupported storage value '{}'",
+                other.type_name()
+            ))),
         }
-        Ok(())
     }
 
-    fn tag_text(&mut self, tag: &str, text: &str) {
+    // The reader visits both the tag key and its payload one level down.
+    fn tag_text(&mut self, tag: &str, text: &str, depth: usize) -> Result<()> {
+        self.visit(depth + 1, 2)?;
         self.out.push_str("{\"");
         self.out.push_str(tag);
         self.out.push_str("\":");
         write_string(&mut self.out, text);
         self.out.push('}');
+        Ok(())
     }
 
-    fn tag_integers(&mut self, tag: &str, numbers: &[i64]) {
+    fn tag_integers(&mut self, tag: &str, numbers: &[i64], depth: usize) -> Result<()> {
+        self.visit(depth + 1, 2)?;
+        self.visit(depth + 2, numbers.len())?;
         self.out.push_str("{\"");
         self.out.push_str(tag);
         self.out.push_str("\":[");
@@ -189,6 +190,7 @@ impl Writer {
             let _ = write!(self.out, "{number}");
         }
         self.out.push_str("]}");
+        Ok(())
     }
 }
 
@@ -303,11 +305,31 @@ mod tests {
     #[test]
     fn nesting_beyond_python_depth_limit_is_refused() {
         let mut value = VmValue::List(vec![]);
-        for _ in 0..MAX_DEPTH {
+        for _ in 0..MAX_VALUE_DEPTH {
             value = VmValue::List(vec![value]);
         }
         assert!(encode_stored_value(&value).is_ok());
         assert!(encode_stored_value(&VmValue::List(vec![value])).is_err());
+    }
+
+    #[test]
+    fn scalar_tags_consume_the_same_depth_and_nodes_as_the_reader() {
+        let value = VmValue::Bytes(vec![]);
+        let mut writer = Writer {
+            nodes: MAX_VALUE_NODES - 3,
+            ..Writer::default()
+        };
+        writer.value(&value, MAX_VALUE_DEPTH - 1).unwrap();
+        assert_eq!(writer.nodes, MAX_VALUE_NODES);
+        assert!(writer.value(&VmValue::None, 0).is_err());
+        assert!(Writer::default().value(&value, MAX_VALUE_DEPTH).is_err());
+        let delta = decode_stored_value(br#"{"__delta__":[0,1]}"#).unwrap();
+        let mut writer = Writer::default();
+        writer.value(&delta, MAX_VALUE_DEPTH - 2).unwrap();
+        assert_eq!(writer.nodes, 5);
+        assert!(Writer::default()
+            .value(&delta, MAX_VALUE_DEPTH - 1)
+            .is_err());
     }
 
     #[test]

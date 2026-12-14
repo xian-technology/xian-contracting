@@ -107,7 +107,9 @@ counting an already reconstructed nested wrapper twice.
 Before serialization, `encode`, `Encoder` and `validate_persistent_value` also
 bound the ordinary value tree to depth 128 (root depth zero) and 1,048,576
 visited values. Dictionary keys and values count separately, and repeated
-references count at each occurrence. Wrapper sets use the separate member
+references count at each occurrence. V2 checks the encoded tree too, including
+the extra levels and nodes for integer, decimal, binary and time tags.
+Wrapper sets use the separate member
 limits above. This validation rejects cycles, non-finite numbers and reserved
 dictionary tags even when a payload contains no sets. SDK transaction kwargs
 that use this encoder receive the same checks before signing.

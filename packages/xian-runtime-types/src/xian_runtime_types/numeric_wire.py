@@ -126,7 +126,11 @@ def _numbers(value, decoding, budget):
 
 def _process(value, *, decoding, allow_codec_tags=True):
     _validate_serializable_value(value, allow_codec_tags=allow_codec_tags)
-    return _numbers(value, decoding, _NormalizationBudget())
+    result = _numbers(value, decoding, _NormalizationBudget())
+    if not decoding:
+        # The reader counts the expanded JSON tree, including generated tags.
+        _validate_serializable_value(result, allow_codec_tags=True)
+    return result
 
 
 def _persistent_numbers(value):

@@ -197,3 +197,30 @@ def test_a_compile_bomb_compiles_promptly_and_pays_for_its_bytes(client):
     assert output.status_code == 0, output.result
     assert elapsed < 5, elapsed
     assert sum(output.contract_costs.values()) > deployment_charge(code)
+
+
+@pytest.mark.parametrize("size", [65478, 65479])
+def test_serial_constructors_share_transaction_write_capacity(client, size):
+    # Each "con_one.total" or "con_two.total" key adds 13 bytes, plus 2 quotes.
+    # Each ContractDeployed event contributes another 42 bytes of fields.
+    source = f"""
+total = Variable()
+@construct
+def seed():
+    total.set("x" * {size})
+@export
+def get():
+    return total.get()
+"""
+    client.raw_driver.set_contract_from_source("con_factory", FACTORY, owner=None)
+    client.raw_driver.commit()
+    output = call(client, "con_factory", "spawn", {"code": source}, budget=100_000_000)
+    if size == 65478:
+        assert output.status_code == 0, output.result
+        for key in ("con_one.total", "con_two.total"):
+            assert output.writes[key] == "x" * size
+    else:
+        assert output.status_code == 1
+        assert "maximum write capacity per transaction" in str(output.result)
+        assert output.writes == {}
+        assert output.events == []

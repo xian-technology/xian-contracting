@@ -11,7 +11,9 @@ from __future__ import annotations
 import pytest
 from hypothesis import HealthCheck, given, settings
 from xian_runtime_types.decimal import ContractingDecimal
-from xian_runtime_types.encoding import decode, encode
+from xian_runtime_types.encoding import decode, encode, encode_wire
+from xian_runtime_types.time import Datetime, Timedelta
+from xian_vm_core import BlockState
 from xian_vm_core._native import _stored_value_encode_debug, _stored_value_reencode_debug
 
 from tests.integration.test_stored_value_reader import (
@@ -89,3 +91,34 @@ def test_every_readable_stored_value_is_written_back_canonically(text):
         pytest.skip("the VM cannot read it (reader parity covers this)")
     expected = encode(decode(data, vm_profile="xian_vm_v2"), vm_profile="xian_vm_v2").encode()
     assert _stored_value_reencode_debug(data) == expected
+
+
+@pytest.mark.parametrize(
+    ("scalar", "extra_depth"),
+    [
+        (2**53, 1),
+        (ContractingDecimal("1.25"), 1),
+        (b"\x00", 1),
+        (bytearray(b"x"), 1),
+        (Datetime(2026, 1, 1), 2),
+        (Timedelta(days=1), 2),
+    ],
+)
+def test_traversal_limit_counts_the_encoded_scalar_wrapper(scalar, extra_depth):
+    value = scalar
+    for _ in range(128 - extra_depth):
+        value = [value]
+    expected = encode(value).encode()
+    assert decode(expected) == value
+    overlay = BlockState()
+    overlay.write_value("k", value)
+    assert overlay.lookup("k") == (True, expected)
+    assert _stored_value_reencode_debug(expected) == expected
+
+    # Going one level deeper must fail before pending or committed state changes.
+    with pytest.raises(ValueError, match="traversal limit"):
+        overlay.write_value("k", [value])
+    assert overlay.lookup("k") == (True, expected)
+    for encoder in (encode, encode_wire):
+        with pytest.raises(ValueError, match="traversal limit"):
+            encoder([value])
