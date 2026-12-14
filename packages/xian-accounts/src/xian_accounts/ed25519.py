@@ -22,9 +22,15 @@ def is_canonical_hex(value: object, length: int) -> bool:
     )
 
 
-def _is_private_key_hex(value: object) -> bool:
+def _validate_private_key(value: object) -> str:
     # A private key is never a state key, so its hex case is not significant.
-    return isinstance(value, str) and is_canonical_hex(value.lower(), _KEY_HEX_LENGTH)
+    if not isinstance(value, str) or not is_canonical_hex(value.lower(), _KEY_HEX_LENGTH):
+        raise ValueError("private_key must be a 32-byte hex string")
+    return value
+
+
+def _signing_key(private_key: str) -> SigningKey:
+    return SigningKey(seed=bytes.fromhex(_validate_private_key(private_key)))
 
 
 def is_valid_ed25519_key(key: str) -> bool:
@@ -36,12 +42,12 @@ def generate_private_key() -> str:
 
 
 def public_key_from_private_key(private_key: str) -> str:
-    signing_key = SigningKey(seed=bytes.fromhex(private_key))
+    signing_key = _signing_key(private_key)
     return signing_key.verify_key.encode().hex()
 
 
 def sign_message(private_key: str, message: str) -> str:
-    signing_key = SigningKey(seed=bytes.fromhex(private_key))
+    signing_key = _signing_key(private_key)
     signed_message = signing_key.sign(message.encode("utf-8"))
     return signed_message.signature.hex()
 
@@ -65,9 +71,7 @@ def verify_message(public_key: str, message: str, signature: str) -> bool:
 
 class Ed25519Account:
     def __init__(self, private_key: str):
-        if not _is_private_key_hex(private_key):
-            raise ValueError("private_key must be a 32-byte hex string")
-        self._private_key = private_key
+        self._private_key = _validate_private_key(private_key)
 
     @classmethod
     def generate(cls) -> "Ed25519Account":

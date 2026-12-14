@@ -33,6 +33,15 @@ def test_key_validation_requires_32_byte_hex_values() -> None:
     assert is_valid_ed25519_key("zz" * 32) is False
 
 
+@pytest.mark.parametrize("key", ["ab " * 32, "ab" * 32 + "\n", b"ab" * 32, None])
+def test_direct_signing_and_derivation_require_the_same_private_key_format_as_accounts(key):
+    # bytes.fromhex silently ignores whitespace and also accepts bytes on Python 3.14.
+    with pytest.raises(ValueError, match="32-byte hex"):
+        public_key_from_private_key(key)
+    with pytest.raises(ValueError, match="32-byte hex"):
+        sign_message(key, "xian")
+
+
 def test_invalid_signature_input_returns_false() -> None:
     account = Ed25519Account.generate()
     signature = sign_message(account.private_key, "xian")
