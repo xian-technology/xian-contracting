@@ -33,6 +33,7 @@ use crate::settlement::{checked, checked_add, fixed_int, InvalidBalance, Settled
 use crate::{VmDecimal, VmValue};
 use num_bigint::BigInt;
 use num_traits::{Signed, Zero};
+use std::collections::BTreeMap;
 
 /// Reads state as the node's client does (`get_var`, unmarked).
 pub(crate) trait RewardState {
@@ -454,7 +455,7 @@ impl Rewards<'_> {
         }
     }
 
-    /// `find_developer_and_reward`: developer credits, records and the share
+    /// `find_developer_and_reward`: developer records and the share
     /// redirected to validators (all of it without `pay_developers`).
     fn developers(
         &mut self,
@@ -463,10 +464,10 @@ impl Rewards<'_> {
         ratio: &VmDecimal,
         contract_costs: &[(String, BigInt)],
         pay_developers: bool,
-    ) -> Reward<(Credits, Vec<RewardRecord>, VmDecimal)> {
+    ) -> Reward<(Vec<RewardRecord>, VmDecimal)> {
         let developer_total = checked(total.mul(ratio))?;
         if !pay_developers {
-            return Ok((Credits::new(), Vec::new(), developer_total));
+            return Ok((Vec::new(), developer_total));
         }
         let weights = developer_weights(contract, contract_costs)?;
         let total_weight = sum(&weights)?;
@@ -486,8 +487,7 @@ impl Rewards<'_> {
         &mut self,
         weights: &[(String, VmDecimal)],
         shares: Vec<VmDecimal>,
-    ) -> Reward<(Credits, Vec<RewardRecord>, VmDecimal)> {
-        let mut credits = Credits::new();
+    ) -> Reward<(Vec<RewardRecord>, VmDecimal)> {
         let mut records = Vec::new();
         let mut redirected = VmDecimal::zero();
         for ((source, _), amount) in weights.iter().zip(shares) {
@@ -496,7 +496,6 @@ impl Rewards<'_> {
                 redirected = checked_add(&redirected, &amount)?;
                 continue;
             }
-            credit(&mut credits, &recipient, &amount)?;
             records.push(RewardRecord {
                 kind: RewardKind::Developer,
                 recipient_key: recipient,
@@ -505,7 +504,7 @@ impl Rewards<'_> {
                 value: amount,
             });
         }
-        Ok((credits, records, redirected))
+        Ok((records, redirected))
     }
 }
 
@@ -700,16 +699,19 @@ impl Payout {
         })
     }
 
-    /// The developer credits by developer; their records are priced one by
-    /// one, after the per-developer sums.
-    fn pay_developers(&mut self, credits: &Credits, records: Vec<RewardRecord>) -> Reward<()> {
-        for (developer, reward) in credits {
-            let amount = self.tokens(reward)?;
-            self.pay(RewardKind::Developer, developer, &amount)?;
-        }
-        for record in records {
-            let value = self.tokens(&record.value)?;
-            self.records.push(RewardRecord { value, ..record });
+    /// Price each developer's cumulative chi in contract-name order. A record
+    /// takes the increase in that credit, so fractional remainders carry to
+    /// the next source and the records sum to the original recipient payout.
+    fn pay_developers(&mut self, records: Vec<RewardRecord>) -> Reward<()> {
+        let mut totals = BTreeMap::new();
+        for mut record in records {
+            let total = totals
+                .entry(record.recipient_key.clone())
+                .or_insert_with(VmDecimal::zero);
+            let previous = self.tokens(total)?;
+            *total = checked_add(total, &record.value)?;
+            record.value = sub(&self.tokens(total)?, &previous)?;
+            self.pay_tokens(record)?;
         }
         Ok(())
     }
@@ -757,7 +759,7 @@ fn paid_rewards(
     };
     let [validator_ratio, foundation_ratio, developer_ratio] = paid_ratios(&split)?;
     let foundation_reward = foundation_share(&foundation_ratio, total)?;
-    let (developer_credits, developer_records, redirected) = rewards.developers(
+    let (developer_records, redirected) = rewards.developers(
         total,
         contract,
         &developer_ratio,
@@ -769,7 +771,7 @@ fn paid_rewards(
     let mut payout = Payout::new(rate);
     payout.pay_foundation(foundation_owner, foundation_reward)?;
     payout.pay_validators(validator_shares)?;
-    payout.pay_developers(&developer_credits, developer_records)?;
+    payout.pay_developers(developer_records)?;
     Ok(payout.finish())
 }
 
@@ -1067,6 +1069,37 @@ mod tests {
 
     fn decimal(text: &str) -> VmValue {
         VmValue::Decimal(dec(text))
+    }
+
+    #[test]
+    fn developer_records_reconcile_interleaved_sources_with_the_same_recipient() {
+        let mut state = HashMap::from([
+            ("rewards.S:value".to_owned(), decode("[0,0,0,1]")),
+            ("chi_cost.S:value".to_owned(), VmValue::Int(20.into())),
+            ("foundation.owner".to_owned(), text("foundation")),
+            ("con_a.__developer__".to_owned(), text("shared")),
+            ("con_b.__developer__".to_owned(), text("other")),
+            ("con_c.__developer__".to_owned(), text("shared")),
+        ]);
+        let costs = [
+            ("con_a".to_owned(), 1.into()),
+            ("con_b".to_owned(), 3.into()),
+            ("con_c".to_owned(), 2.into()),
+        ];
+        let payout = tx_reward_outputs(&mut state, &dec("40"), "con_a", &costs, true).unwrap();
+        assert_eq!(
+            payout.deltas,
+            [
+                ("currency.balances:shared".to_owned(), dec("1")),
+                ("currency.balances:other".to_owned(), dec("1")),
+            ]
+        );
+        let [first, other, last] = payout.records.as_slice() else {
+            panic!("expected one developer record per source");
+        };
+        assert_eq!(first.value, dec("0.333333333333333333333333333333"));
+        assert_eq!(other.value, dec("1"));
+        assert_eq!(first.value.add(&last.value).unwrap(), dec("1"));
     }
 
     const POOLED: &str = "pooled";
