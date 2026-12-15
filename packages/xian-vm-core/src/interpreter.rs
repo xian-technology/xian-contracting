@@ -825,6 +825,17 @@ struct VariableState {
     dirty: bool,
 }
 
+impl VariableState {
+    /// A pending deletion reads like an absent key. Keep the tombstone
+    /// itself for snapshots, foreign reads and commit.
+    fn read(&self) -> VmValue {
+        match &self.value {
+            None | Some(VmValue::None) => self.default_value.clone(),
+            Some(value) => value.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct HashState {
     default_value: VmValue,
@@ -1182,12 +1193,7 @@ impl VmInstance {
     }
 
     pub fn get_variable(&self, binding: &str) -> Option<VmValue> {
-        self.variables.get(binding).map(|state| {
-            state
-                .value
-                .clone()
-                .unwrap_or_else(|| state.default_value.clone())
-        })
+        self.variables.get(binding).map(VariableState::read)
     }
 
     pub fn peek_variable_value(&self, binding: &str) -> Option<VmValue> {

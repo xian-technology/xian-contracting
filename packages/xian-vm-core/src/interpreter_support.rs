@@ -1899,29 +1899,19 @@ pub(super) fn hash_scan_prefix(values: &[VmValue]) -> Result<String, VmExecution
 pub(super) fn storage_key_part(value: &VmValue) -> Result<String, VmExecutionError> {
     let rendered = match value.snapshot() {
         VmValue::String(value) => value,
-        other => rendered_key_part(&other),
+        // A diagnostic placeholder must never identify a storage entry.
+        other => other.try_python_repr()?,
     };
     checked_key_part(&rendered)?;
     Ok(rendered)
 }
 
-/// Length of one key part, read in place.
+/// Length of one key part, reading text in place before copying it.
 fn storage_key_part_length(value: &VmValue) -> Result<usize, VmExecutionError> {
     value.with_resolved(|value| match value {
         VmValue::String(text) => checked_key_part(text),
-        other => checked_key_part(&rendered_key_part(other)),
+        other => storage_key_part(other).map(|key| key.len()),
     })
-}
-
-fn rendered_key_part(value: &VmValue) -> String {
-    match value {
-        VmValue::Int(value) => value.to_string(),
-        VmValue::Bool(true) => "True".to_owned(),
-        VmValue::Bool(false) => "False".to_owned(),
-        VmValue::None => "None".to_owned(),
-        VmValue::TypeMarker(name) => name.clone(),
-        other => other.python_repr(),
-    }
 }
 
 /// The length of a key part without a storage delimiter or index separator.

@@ -34,7 +34,7 @@ canonical pool contract can use this syscall on an enabled chain.
 
 The chain selects a profile for artifact admission and execution. Every module
 in a call uses that profile. `runtime_info(vm_profile="xian_vm_v2")` reports
-execution revision `xvm-execution-19`, bytecode version `xvm-2` and gas schedule
+execution revision `xvm-execution-20`, bytecode version `xvm-2` and gas schedule
 `xvm-gas-8`. It also reports the admission revision of the compiler linked
 into the VM. Every execution entry point runs V2. `runtime_info` and
 `supports_execution_policy` know only `xian_vm_v2`. The interpreter has no
@@ -52,6 +52,11 @@ the VM, including exceptions raised by a constructor during deployment and
 builtin exceptions raised by host syscalls. The failure text is never parsed:
 contract data inside a message cannot select an exception type, and a failure
 without structured data remains an opaque message.
+
+A local `Variable.get()` returns its declared default immediately after
+`set(None)`, including within the same call. Foreign reads see the deletion
+as `None`. A hash key or prefix that exceeds the rendering limits fails the
+transaction before accessing storage.
 
 V2 `Hash.all(*prefix)` and `Hash.clear(*prefix)` select the whole hash only
 when called without arguments; `""` is an ordinary first dimension. V2

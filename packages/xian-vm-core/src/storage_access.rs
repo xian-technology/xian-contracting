@@ -7,71 +7,37 @@ impl VmInstance {
         binding: &str,
         host: &mut dyn VmHost,
     ) -> Result<VmValue, VmExecutionError> {
-        let module_name = self.module.module_name.clone();
-        let (foreign_key, default_value, current_value) = {
-            let state = self.variables.get(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown variable binding '{binding}'"))
-            })?;
-            (
-                state.foreign_key.clone(),
-                state.default_value.clone(),
-                state.value.clone(),
-            )
-        };
-        if let Some(foreign_key) = foreign_key {
-            let (foreign_contract, foreign_binding) = split_foreign_storage_key(&foreign_key)?;
-            let loaded = host.read_variable(&foreign_contract, &foreign_binding)?;
-            let foreign = self
-                .variables
-                .entry(foreign_key)
-                .or_insert_with(|| VariableState {
-                    value_type: None,
-                    default_value: VmValue::None,
-                    value: None,
-                    foreign_key: None,
-                    snapshot_local: false,
-                    dirty: false,
-                });
-            if loaded.is_some() {
-                foreign.value = loaded;
-            }
-            let value = foreign
-                .value
-                .clone()
-                .unwrap_or_else(|| foreign.default_value.clone());
-            charge_storage_read(
-                host,
-                &variable_storage_key(&foreign_contract, &foreign_binding),
-                &value,
-            )?;
-            return Ok(value);
+        let state = self.variables.get_mut(binding).ok_or_else(|| {
+            VmExecutionError::new(format!("unknown variable binding '{binding}'"))
+        })?;
+        if let Some(foreign_key) = state.foreign_key.clone() {
+            return self.foreign_variable_get(foreign_key, host);
         }
-        let storage_key = variable_storage_key(&module_name, binding);
+        let module_name = &self.module.module_name;
+        let storage_key = variable_storage_key(module_name, binding);
         if let Some(value) = host.read_recorded_storage_write(&storage_key)? {
-            let state = self.variables.get_mut(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown variable binding '{binding}'"))
-            })?;
-            state.value = Some(value.clone());
-            charge_storage_read(host, &storage_key, &value)?;
-            return Ok(value);
+            state.value = Some(value);
+        } else if state.value.is_none() {
+            state.value = host.read_variable(module_name, binding)?;
         }
-        if current_value.is_none() {
-            let loaded = host.read_variable(&module_name, binding)?;
-            let state = self.variables.get_mut(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown variable binding '{binding}'"))
-            })?;
-            if state.value.is_none() {
-                state.value = loaded;
-            }
-            let value = state
-                .value
-                .clone()
-                .unwrap_or_else(|| state.default_value.clone());
-            charge_storage_read(host, &storage_key, &value)?;
-            return Ok(value);
-        }
-        let value = current_value.unwrap_or(default_value);
+        let value = state.read();
         charge_storage_read(host, &storage_key, &value)?;
+        Ok(value)
+    }
+
+    fn foreign_variable_get(
+        &mut self,
+        key: String,
+        host: &mut dyn VmHost,
+    ) -> Result<VmValue, VmExecutionError> {
+        let (contract, binding) = split_foreign_storage_key(&key)?;
+        if let Some(value) = host.read_variable(&contract, &binding)? {
+            self.set_foreign_variable(&contract, &binding, value);
+        }
+        let value = self.variables.get(&key).map_or(VmValue::None, |state| {
+            state.value.as_ref().unwrap_or(&state.default_value).clone()
+        });
+        charge_storage_read(host, &variable_storage_key(&contract, &binding), &value)?;
         Ok(value)
     }
 
