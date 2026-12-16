@@ -1,6 +1,6 @@
-//! Python strptime defaults and microsecond fields over Chrono's calendar parser.
-use chrono::format::{parse_and_remainder, Parsed, StrftimeItems};
-use chrono::{Datelike, Days, Duration, NaiveDate, NaiveDateTime};
+//! Python strptime defaults and microsecond fields over the calendar parser.
+use sad_chrono::format::{parse_and_remainder, Parsed, StrftimeItems};
+use sad_chrono::{Datelike, Days, Duration, NaiveDate, NaiveDateTime};
 
 use crate::VmExecutionError;
 
@@ -353,7 +353,7 @@ fn week_spec(parsed: &Parsed) -> Option<(u32, bool)> {
     }
 }
 
-fn weekday_number(weekday: chrono::Weekday, sunday: bool) -> i64 {
+fn weekday_number(weekday: sad_chrono::Weekday, sunday: bool) -> i64 {
     if sunday {
         weekday.num_days_from_sunday().into()
     } else {

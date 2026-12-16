@@ -29,3 +29,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 wasm-bindgen = { version = "0.2", optional = true }
+
+[dev-dependencies]
+unic-ucd-ident = { path = "patches/unic-ucd-ident" }
+unic-emoji-char = { path = "patches/unic-emoji-char" }
+
+# Cargo only applies patches from the root of each build.
+[patch.crates-io]
+unic-ucd-ident = { path = "patches/unic-ucd-ident" }
+unic-emoji-char = { path = "patches/unic-emoji-char" }

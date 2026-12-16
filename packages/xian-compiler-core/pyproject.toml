@@ -8,7 +8,7 @@ version = "0.3.0"
 description = "Shared Rust/WASM compiler core for Xian contracts"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "npm/THIRD_PARTY_NOTICES.txt"]
 authors = [{ name = "Xian Network", email = "info@xian.org" }]
 requires-python = ">=3.14"
 classifiers = [
@@ -22,6 +22,8 @@ cache-keys = [
     { file = "pyproject.toml" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
+    { file = "patches/*/Cargo.toml" },
+    { file = "patches/*/src/**/*.rs" },
     { file = "src/**/*.rs" },
     { file = "python/**/*.py" },
     { file = "../xian-contract-abi/Cargo.toml" },

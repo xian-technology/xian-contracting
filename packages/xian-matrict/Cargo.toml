@@ -17,3 +17,7 @@ libm = "0.2"
 
 [build-dependencies]
 cc = "1.2"
+
+# Cargo only applies patches from the root of each build.
+[patch.crates-io]
+hax-lib-macros = { path = "patches/hax-lib-macros" }

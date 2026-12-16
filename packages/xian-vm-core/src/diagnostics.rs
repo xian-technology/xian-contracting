@@ -1,6 +1,6 @@
 //! Opt-in operator diagnostics. Records never contain contract values or errors.
 //! A failed diagnostic sink must not turn a VM result into an execution failure.
-use chrono::{DateTime, SecondsFormat, Utc};
+use sad_chrono::{DateTime, SecondsFormat, Utc};
 use std::io::{self, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 

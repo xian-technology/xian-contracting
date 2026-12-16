@@ -17,8 +17,8 @@
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
 use crate::stored_value::decode_stored_value;
 use crate::{VmDateTime, VmExecutionContext, VmValue};
-use chrono::{DateTime, Datelike, Timelike};
 use num_bigint::BigInt;
+use sad_chrono::{DateTime, Datelike, Timelike};
 use serde_json::{Map, Value};
 use sha3::{Digest, Sha3_256};
 use xian_fastpath_core::{canonical_json, decode_transaction};

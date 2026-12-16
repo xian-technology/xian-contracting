@@ -29,5 +29,5 @@ jobs:
         run: |
           cargo audit update-db
           for crate in xian-compiler-core xian-vm-core xian-fastpath-core xian-matrict; do
-            cargo audit --no-fetch --deny unsound --deny yanked --file "packages/$crate/Cargo.lock"
+            cargo audit --no-fetch --deny warnings --file "packages/$crate/Cargo.lock"
           done

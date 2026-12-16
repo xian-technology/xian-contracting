@@ -1,0 +1,6 @@
+[package]
+name = "unic-emoji-char"
+version = "0.9.0"
+edition = "2021"
+license = "MIT AND Unicode-3.0"
+publish = false

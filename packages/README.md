@@ -42,6 +42,12 @@ it has a clear runtime/node boundary and an independent package surface.
 wheel exports a separate native module. Build each package in its own Cargo
 target directory so their native artifacts remain distinct.
 
+The compiler and VM freeze the [RustPython lexer character classes](xian-compiler-core/patches/README.md).
+The VM and MatRiCT share a [Hax extraction patch](xian-matrict/patches/README.md).
+Audit all four tracked Rust locks with `cargo audit --deny warnings`.
+The local path packages are covered by the source commit. Review their
+contents separately because Cargo records no registry checksum for them.
+
 ## License
 
 Xian-authored code in these packages is MIT licensed. The MatRiCT+ C reference
