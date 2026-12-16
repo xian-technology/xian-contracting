@@ -82,3 +82,21 @@ def test_trials_continue_after_errors_and_stop_after_review(monkeypatch):
     assert len(calls) == 10
     assert (probe.HAX, probe.MATRICT, True) in calls
     assert ("unic-emoji-char", probe.COMPILER, True) not in calls
+
+
+def test_unrelated_advisory_for_known_crate_still_blocks():
+    issue = {"package": {"name": "proc-macro-error2"}, "advisory": {"id": "unrecognized"}}
+    warnings = {"unmaintained": [issue]}
+    assert probe.verdict(result(warnings), probe.HAX) == "BLOCKED"
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"warnings": [], "vulnerabilities": {"list": []}},
+        {"warnings": {}, "vulnerabilities": {}},
+    ],
+)
+def test_incomplete_audit_cannot_recommend_retirement(report):
+    with pytest.raises(ValueError, match="invalid cargo audit"):
+        probe.verdict(subprocess.CompletedProcess([], 0, json.dumps(report)), probe.HAX)
