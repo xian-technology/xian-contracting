@@ -46,3 +46,24 @@ The workflow uses the current release infrastructure, checks out the requested
 `refs/tags/...` source in every validation/build job, validates it again, and
 publishes artifacts under that same tag. Do not move an existing release tag.
 Native wheels use `macos-15` for ARM and `macos-15-intel` for Intel.
+
+## Check Rust patch retirement
+
+Run `python3 scripts/check_rust_patches.py` with Cargo and cargo-audit
+installed. The script updates the advisory database and resolves fresh
+locks in temporary directories without compiling candidates. It removes
+one patch and its packaging references at a time under each relevant
+build root. A second trial allows a newer parser or libcrux release.
+
+- `KEEP` means the known unmaintained dependency family remains.
+- `REVIEW` means the trial resolved and passed the audit. Review both
+  roots and the complete dependency diff before removing a shared patch.
+- `BLOCKED` means another advisory needs investigation. `ERROR` means
+  the probe could not finish. Either fails the check.
+
+For the lexer, compare character classes and tokenization against the
+[compiler policy](../packages/xian-compiler-core/patches/README.md)
+and rerun the native determinism comparison. For Hax, check both the
+[MatRiCT extraction patch](../packages/xian-matrict/patches/README.md)
+and the separate node build. Verify locked native and WASM builds and
+wheels from unpacked source archives before accepting a change.
