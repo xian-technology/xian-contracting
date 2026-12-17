@@ -1282,7 +1282,7 @@ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "xian-compiler-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "rustpython-ast",
  "rustpython-parser",
@@ -1324,7 +1324,7 @@ version = "0.1.0"
 
 [[package]]
 name = "xian-vm-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "cc",

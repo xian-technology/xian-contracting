@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "xian-compiler-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pyo3",
  "rustpython-ast",

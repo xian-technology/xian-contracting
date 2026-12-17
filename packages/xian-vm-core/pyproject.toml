@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "xian-tech-vm-core"
-version = "0.3.1"
+version = "0.3.2"
 description = "Native VM capability surface for the future Xian execution engine"
 readme = "README.md"
 license = "MIT AND OLDAP-2.8 AND 0BSD"
@@ -15,7 +15,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Rust",
 ]
-dependencies = ["xian-tech-runtime-types>=0.1.6,<0.2"]
+dependencies = ["xian-tech-runtime-types>=0.1.7,<0.2"]
 
 [tool.uv]
 # Local path installs must rebuild when the native code or Python binding changes.
