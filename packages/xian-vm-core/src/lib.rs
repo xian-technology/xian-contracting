@@ -16,6 +16,8 @@ macro_rules! resolves_to {
 #[cfg(any(feature = "engine", test))]
 mod account_policy;
 mod execution_stack;
+#[cfg(all(unix, any(feature = "python-extension", test)))]
+mod payment_worker;
 pub use execution_stack::MAX_EXECUTION_DEPTH;
 mod dict_index;
 mod dict_slots;

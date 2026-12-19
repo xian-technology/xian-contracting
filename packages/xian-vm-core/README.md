@@ -375,6 +375,20 @@ Runtime semantics are consensus-sensitive. Validators must use the same
 accepted VM version; existing histories containing previously failed dynamic
 foreign-storage calls need an explicit upgrade boundary.
 
+## Private payment verification
+
+On Unix, the native Python extension overlaps verification of adjacent
+private payments by default. The application and one isolated helper run
+the same native verifier. The application still resolves the current notes,
+checks the inputs and applies spends, fees and writes in order. A missing
+helper or an unusable result falls back to local verification.
+
+For serial verification, set `XIAN_MATRICT_VERIFY_PROCESSES=1` in the
+application environment before startup. Unset it or set it to `2` to enable
+the helper. Other values select serial verification. Compare publication
+times under load when several validators share CPU. This local setting
+leaves consensus rules, fees and block capacity unchanged.
+
 ## Local VM diagnostics
 
 Setting `XIAN_VM_TRACE_CALLS` or `XIAN_VM_TRACE_STATEMENTS` enables best-effort

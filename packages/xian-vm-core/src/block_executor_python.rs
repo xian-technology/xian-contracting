@@ -36,6 +36,8 @@ pub(super) struct PyBlockExecutor {
     executor: BlockExecutor,
     block_meta: BlockMeta,
     txs: Vec<PreparedTx>,
+    #[cfg(unix)]
+    worker: Option<(String, String)>,
 }
 
 /// `items` converted one by one into a Python list.
@@ -199,6 +201,8 @@ impl PyBlockExecutor {
             executor: BlockExecutor::new(view, policy),
             block_meta: block_meta_from_py(block_meta)?,
             txs: Vec::new(),
+            #[cfg(unix)]
+            worker: worker_paths(block_meta.py()),
         })
     }
 
@@ -284,6 +288,26 @@ impl PyBlockExecutor {
     }
 }
 
+#[cfg(unix)]
+fn worker_paths(py: Python<'_>) -> Option<(String, String)> {
+    if !crate::payment_worker::enabled(std::env::var_os("XIAN_MATRICT_VERIFY_PROCESSES").as_deref())
+    {
+        return None;
+    }
+    let path = |module: &str, key: &str| {
+        py.import(module)
+            .ok()?
+            .getattr(key)
+            .ok()?
+            .extract::<String>()
+            .ok()
+    };
+    Some((
+        path("sys", "executable")?,
+        path("xian_vm_core._native", "__file__")?,
+    ))
+}
+
 impl PyBlockExecutor {
     fn execute<const PROFILE: bool>(&self) -> PyResult<(Vec<TxOutcome>, u128)> {
         let start = PROFILE.then(Instant::now);
@@ -291,7 +315,19 @@ impl PyBlockExecutor {
         let outcomes = self
             .txs
             .iter()
-            .map(|tx| self.executor.execute(tx))
+            .enumerate()
+            .map(|(_index, tx)| {
+                #[cfg(unix)]
+                if let Some(paths) = &self.worker {
+                    return self.executor.notes.with_next(
+                        paths,
+                        tx,
+                        self.txs.get(_index + 1),
+                        || self.executor.execute(tx),
+                    );
+                }
+                self.executor.execute(tx)
+            })
             .collect::<Result<_, _>>()
             .map_err(|fault| {
                 let crate::settlement::Stop::Fault(fault) = fault;
@@ -343,6 +379,11 @@ impl PyBlockExecutor {
 }
 
 pub(super) fn register(module: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
+    #[cfg(unix)]
+    module.add_function(wrap_pyfunction!(
+        crate::payment_worker::_payment_worker,
+        module
+    )?)?;
     module.add_class::<PyBlockExecutor>()?;
     Ok(())
 }
