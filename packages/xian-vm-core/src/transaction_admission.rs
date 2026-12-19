@@ -37,7 +37,9 @@ pub(crate) fn compact_candidate<'a>(
 ) -> Result<xian_fastpath_core::compact_account::CompactAccount<'a>, AdmissionError> {
     let compact = xian_fastpath_core::compact_account::decode(raw)?;
     xian_fastpath_core::validate_account_payload(&compact.payload, chain_id)?;
-    require_wire_payload(compact.payload_bytes)?;
+    // Binary pay restores only a fixed-size Base64 string. All other
+    // values, including numeric wrappers, are present in the header.
+    require_wire_payload(compact.header_bytes)?;
     Ok(compact)
 }
 

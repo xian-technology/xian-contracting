@@ -5,7 +5,9 @@ not accept experimental signatures. Importing this module needs no PQ backend;
 using hybrid cryptography requires the pinned ``hybrid`` extra.
 """
 
+import base64
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 
@@ -144,6 +146,60 @@ def _payload(payload: bytes) -> bytes:
     return len(payload).to_bytes(4, "big") + payload
 
 
+PAY_MAGIC = b"XMP1\x02"
+PAY_BYTES = 97_241
+
+
+def _is_payment(call: dict) -> bool:
+    return (
+        isinstance(call, dict)
+        and call.get("contract") == "con_native_shielded_pool"
+        and call.get("function") == "pay"
+    )
+
+
+def _payment_header(call: dict) -> bytes:
+    header = dict(call, kwargs={"record": ""})
+    return json.dumps(header, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def compact_body(payload: bytes) -> bytes:
+    """Encode the signed JSON. Only native pay has a binary record prefix."""
+    _check_payload(payload)
+    if b"con_native_shielded_pool" not in payload:
+        return payload
+    call = json.loads(payload)
+    if not _is_payment(call):
+        return payload
+    text = exact_dict(call["kwargs"], {"record"})["record"]
+    if not isinstance(text, str):
+        raise ValueError("invalid private payment record")
+    record = base64.b64decode(text, validate=True)
+    if len(record) != PAY_BYTES or not record.startswith(PAY_MAGIC):
+        raise ValueError("invalid private payment record")
+    body = record + _payment_header(call)
+    if signed_payload(body) != payload:
+        raise ValueError("noncanonical private payment")
+    return body
+
+
+def signed_payload(body: bytes) -> bytes:
+    """Recover the exact JSON signed by the fee payer, never a second wire form."""
+    _check_payload(body)
+    if not body.startswith(PAY_MAGIC):
+        if b"con_native_shielded_pool" in body and _is_payment(json.loads(body)):
+            raise ValueError("native pay requires binary encoding")
+        return body
+    header = body[PAY_BYTES:]
+    call = json.loads(header)
+    if not _is_payment(call) or _payment_header(call) != header:
+        raise ValueError("invalid private payment header")
+    text = base64.b64encode(body[:PAY_BYTES])
+    message = header.replace(b'"record":""', b'"record":"' + text + b'"', 1)
+    _check_payload(message)
+    return message
+
+
 def compact_transaction(payload: bytes, signature: bytes) -> bytes:
     """Frame an ordinary strict-policy spend from its canonical signed payload."""
     _check_payload(payload)
@@ -153,7 +209,7 @@ def compact_transaction(payload: bytes, signature: bytes) -> bytes:
         or not signature.startswith(FRAME_TAG)
     ):
         raise ValueError("invalid hybrid signature frame")
-    return COMPACT_TAG + signature + payload
+    return COMPACT_TAG + signature + compact_body(payload)
 
 
 def enrollment_transcript(payload: bytes) -> bytes:

@@ -30,7 +30,8 @@ pub use rules::{
 /// wire hex must be lowercase (uppercase digits gave one signed document many
 /// transaction hashes).
 /// Revision 4 adds a separate, explicitly unauthenticated account candidate decoder.
-pub const ADMISSION_REVISION: &str = "xian-fastpath-admission-5";
+/// Revision 6 requires the fixed binary record for strict native payments.
+pub const ADMISSION_REVISION: &str = "xian-fastpath-admission-6";
 
 /// Why a transaction is not admitted; the text reaches receipts and logs.
 #[derive(Debug, Clone, PartialEq, Eq)]

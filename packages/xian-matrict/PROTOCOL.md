@@ -10,7 +10,13 @@ The [independent review handoff](INDEPENDENT_REVIEW.md) identifies the exact
 source, shipped artifacts, security assumptions and tests for that decision.
 
 Every contract call has a single `record` argument in canonical padded standard
-base64. All concatenations below are bytes without delimiters. Integers use
+base64. On the strict account wire, `pay` carries the 97,241-byte binary record
+immediately after the five-byte account tag and 3,401-byte authorization
+frame, followed by canonical UTF-8 payload JSON with `kwargs` equal to
+`{"record":""}`. The decoder reinstates the padded Base64 string to verify
+the original account signature and pass the full argument to the contract.
+Only this binary representation is accepted for strict pay. Deposit and
+withdrawal keep the full JSON payload. All concatenations below are bytes without delimiters. Integers use
 little endian. No extensions or trailing data are accepted. An output is the
 3,584-byte packed lattice public key, 4,480-byte coin and 1,605-byte delivery.
 A public note in the ledger is the first 8,064 bytes of an output. References

@@ -148,3 +148,58 @@ def test_consensus_backend_receives_both_components_after_framing(material):
             sig[hybrid.HEADER_BYTES :],
         )
     ]
+
+
+def test_native_payment_round_trip_with_binary_record():
+    import base64
+
+    record = b"XMP1\x02" + bytes(97236)
+    header = b'{"contract":"con_native_shielded_pool","function":"pay","kwargs":{"record":""}}'
+    message = header.replace(b'""', b'"' + base64.b64encode(record) + b'"')
+    signature = hybrid.FRAME_TAG.ljust(hybrid.AUTH_BYTES, b"\0")
+    wire = hybrid.compact_transaction(message, signature)
+    assert wire == hybrid.COMPACT_TAG + signature + record + header
+    assert hybrid.signed_payload(record + header) == message
+    for bad in (record[:-1] + header, record + header.replace(b'""', b'"x"'), message):
+        with pytest.raises(ValueError):
+            hybrid.signed_payload(bad)
+
+
+def test_pay_codec_rejects_noncanonical_records_and_preserves_other_calls():
+    import base64
+    import json
+
+    def payload(record, contract="con_native_shielded_pool", operation="pay"):
+        call = {"contract": contract, "function": operation, "kwargs": {"record": record}}
+        return json.dumps(call, separators=(",", ":"), sort_keys=True).encode()
+
+    for other in (payload("x", operation="withdraw"), payload("con_native_shielded_pool", "other")):
+        assert hybrid.compact_body(other) == hybrid.signed_payload(other) == other
+
+    record = b"XMP1\x02" + bytes(97236)
+    text = base64.b64encode(record).decode()
+    for bad in (None, "AAAA", base64.b64encode(bytes(97241)).decode(), text[:-3] + "B=="):
+        with pytest.raises(ValueError):
+            hybrid.compact_body(payload(bad))
+    for header in (payload("", operation="deposit"), payload("", "other"), payload("") + b" "):
+        with pytest.raises(ValueError):
+            hybrid.signed_payload(record + header)
+
+
+def test_pay_codec_preserves_canonical_utf8_and_rejects_bad_headers():
+    import base64
+    import binascii
+
+    record = b"XMP1\x02" + bytes(97236)
+    header = '{"chain_id":"α","contract":"con_native_shielded_pool","function":"pay","kwargs":{"record":""}}'.encode()
+    message = header.replace(b'""', b'"' + base64.b64encode(record) + b'"')
+    assert hybrid.compact_body(message) == record + header
+    assert hybrid.signed_payload(record + header) == message
+    with pytest.raises(ValueError, match="header"):
+        hybrid.signed_payload(record + header.replace(b'"contract"', b'"z":0,"contract"'))
+    with pytest.raises(ValueError, match="invalid private payment record"):
+        hybrid.compact_body(message.replace(b"WE1QMQ", b"WE1QMR"))
+    with pytest.raises(binascii.Error):
+        hybrid.compact_body(message.replace(b"WE1QMQ", b"WE1QMQ!"))
+    with pytest.raises(ValueError, match="noncanonical private payment"):
+        hybrid.compact_body(message.replace(b'":', b'": ', 1))

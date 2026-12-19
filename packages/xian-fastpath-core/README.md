@@ -8,7 +8,8 @@ Rust crate with the transaction admission rules:
   over the signed payload, the chain id and the submission name
   (`validate_transaction_static`)
 - `compact_account::decode` reads the strict ordinary-spend tag, fixed
-  signature frame and canonical UTF-8 payload
+  signature frame and canonical UTF-8 header, with a fixed binary record
+  before that header for native private payments
 - `validate_account_candidate` and `validate_account_payload` apply static
   shape checks before the node resolves the current authority
 - `ADMISSION_REVISION`, the rule revision nodes fence on at startup

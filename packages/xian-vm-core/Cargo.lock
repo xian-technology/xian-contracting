@@ -1301,6 +1301,7 @@ version = "0.1.0"
 name = "xian-fastpath-core"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "ed25519-dalek",
  "hex",
  "serde_json",

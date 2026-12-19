@@ -27,7 +27,9 @@ Install `xian-tech-accounts[hybrid]` for the `xian_account_v1` protocol.
 `xian_accounts.hybrid` signs role-separated messages with Ed25519 and
 ML-DSA-65 and requires both signatures. The caller supplies canonical payload
 bytes and obtains the keys and epoch from trusted account state. Use
-`compact_transaction(payload, signature)` for ordinary strict-policy spends. New account
+`compact_transaction(payload, signature)` for ordinary strict-policy spends. It carries the native
+private payment record as binary. `signed_payload(body)` recovers the original
+canonical message from the bytes after the signature frame. New account
 addresses commit to the initial active and recovery key pairs through
 `account_address(record)`. An enrolled legacy account retains its address.
 
