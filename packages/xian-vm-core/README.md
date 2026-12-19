@@ -375,6 +375,20 @@ Runtime semantics are consensus-sensitive. Validators must use the same
 accepted VM version; existing histories containing previously failed dynamic
 foreign-storage calls need an explicit upgrade boundary.
 
+## Private payment verification
+
+On Unix validators with spare CPU, set `XIAN_MATRICT_VERIFY_PROCESSES=2`
+in the application environment before starting the node to overlap verification
+of adjacent private payments. The application and one isolated helper run
+the same native verifier. The application still resolves the current notes,
+checks the inputs and applies spends, fees and writes in order. A missing
+helper or an unusable result falls back to local verification.
+
+Leave the variable unset or set it to `1` for serial verification. Only
+`2` enables the helper. Compare block publication times under sustained
+load before enabling it across validators that share a host. This local
+setting leaves consensus rules, fees and block capacity unchanged.
+
 ## Local VM diagnostics
 
 Setting `XIAN_VM_TRACE_CALLS` or `XIAN_VM_TRACE_STATEMENTS` enables best-effort
