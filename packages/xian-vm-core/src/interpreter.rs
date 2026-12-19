@@ -900,7 +900,6 @@ pub struct VmInstance {
     module: std::sync::Arc<ModuleIr>,
     functions: HashMap<String, function_table::DefinedFunction>,
     function_defaults: HashMap<(String, String), VmValue>,
-    function_locals: HashMap<String, function_table::LexicalBindings>,
     lexical_bindings: function_table::LexicalBindings,
     imports: HashMap<String, String>,
     contract_exports: HashMap<(usize, String), VmValue>,
@@ -940,10 +939,8 @@ impl VmInstance {
             )));
         }
         let _call = heap.enter_execution_frame()?;
-        let functions = (0..module.functions.len())
-            .map(|index| function_table::DefinedFunction::new(module, index))
-            .collect::<Vec<_>>();
-        let module = module.shared();
+        let validated = module;
+        let module = validated.shared();
 
         let imports = module
             .imports
@@ -962,9 +959,8 @@ impl VmInstance {
         let mut instance = Self {
             heap,
             module,
-            functions: HashMap::new(),
+            functions: HashMap::with_capacity(validated.functions.len()),
             function_defaults: HashMap::new(),
-            function_locals: HashMap::new(),
             lexical_bindings: function_table::LexicalBindings::default(),
             imports,
             contract_exports: HashMap::new(),
@@ -991,40 +987,26 @@ impl VmInstance {
             );
         }
 
-        instance.initialize_module(functions, host)?;
+        instance.initialize_module(validated, host)?;
 
         Ok(instance)
     }
 
     fn initialize_module(
         &mut self,
-        functions: Vec<function_table::DefinedFunction>,
+        module: &crate::ValidatedModuleIr,
         host: &mut dyn VmHost,
     ) -> Result<(), VmExecutionError> {
-        // IR groups declarations by kind. Recover source order for eager
-        // defaults and module statements, retaining each default's identity.
-        let module = std::sync::Arc::clone(&self.module);
-        let mut steps = Vec::new();
-        for (kind, values) in [(0, &module.global_declarations), (2, &module.module_body)] {
-            for (index, value) in values.iter().enumerate() {
-                let span = as_object(
-                    required_value(as_object(value, "module statement")?, "span")?,
-                    "span",
-                )?;
-                let line = span.get("line").and_then(Value::as_u64).unwrap_or(0);
-                let col = span.get("col").and_then(Value::as_u64).unwrap_or(0);
-                steps.push((line, col, kind, index));
-            }
-        }
-        for (index, function) in functions.iter().enumerate() {
-            steps.push((function.span.line, function.span.col, 1, index));
-        }
-        steps.sort();
-        for (_, _, kind, index) in steps {
-            match kind {
-                0 => self.apply_global_declaration(&module.global_declarations[index], host)?,
-                1 => self.define_function(functions[index].clone(), host)?,
-                _ => {
+        use function_table::Step;
+        for &step in module.initialization()? {
+            match step {
+                Step::Global(index) => {
+                    self.apply_global_declaration(&module.global_declarations[index], host)?
+                }
+                Step::Function(index) => {
+                    self.define_function(function_table::DefinedFunction::new(module, index), host)?
+                }
+                Step::Statement(index) => {
                     let mut scope = self.globals.clone();
                     if self.execute_statement(&module.module_body[index], &mut scope, host)?
                         != ControlFlow::Next
@@ -1063,8 +1045,8 @@ impl VmInstance {
                     .insert((function.name.clone(), parameter.name.clone()), value);
             }
         }
-        self.function_locals
-            .insert(function.name.clone(), function.locals()?);
+        // Preserve definition-time errors. Successful bindings live in the shared IR.
+        function.locals()?;
         self.functions.insert(function.name.clone(), function);
         Ok(())
     }
@@ -1473,10 +1455,7 @@ impl VmInstance {
         if typecheck {
             check_function_arguments(&function, &scope)?;
         }
-        let previous = std::mem::replace(
-            &mut self.lexical_bindings,
-            std::sync::Arc::clone(&self.function_locals[name]),
-        );
+        let previous = std::mem::replace(&mut self.lexical_bindings, function.locals()?);
         let execution = self.execute_block(&function.body, &mut scope, host);
         self.lexical_bindings = previous;
         let mut result = match execution? {

@@ -8,6 +8,58 @@
 use super::*;
 use std::sync::Arc;
 
+/// Immutable preparation shared by instances. Only the order is cached:
+/// defaults, globals and module statements still execute on every load.
+#[derive(Debug, PartialEq)]
+pub(crate) struct ModuleFacts {
+    pub(crate) functions: Box<[FunctionFacts]>,
+    pub(crate) steps: Result<Box<[Step]>, String>,
+}
+
+impl ModuleFacts {
+    pub(crate) fn of(module: &ModuleIr) -> Self {
+        Self {
+            functions: module.functions.iter().map(FunctionFacts::of).collect(),
+            // Delay span errors until instantiation, as for hand-built IR.
+            steps: initialization_order(module).map_err(|error| error.to_string()),
+        }
+    }
+}
+
+// Declaration order breaks source-location ties, then the original index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Step {
+    Global(usize),
+    Function(usize),
+    Statement(usize),
+}
+
+fn initialization_order(module: &ModuleIr) -> Result<Box<[Step]>, VmExecutionError> {
+    let mut steps = Vec::new();
+    for (kind, values) in [
+        (
+            Step::Global as fn(usize) -> Step,
+            &module.global_declarations,
+        ),
+        (Step::Statement, &module.module_body),
+    ] {
+        for (index, value) in values.iter().enumerate() {
+            let span = as_object(
+                required_value(as_object(value, "module statement")?, "span")?,
+                "span",
+            )?;
+            let line = span.get("line").and_then(Value::as_u64).unwrap_or(0);
+            let col = span.get("col").and_then(Value::as_u64).unwrap_or(0);
+            steps.push((line, col, kind(index)));
+        }
+    }
+    for (index, function) in module.functions.iter().enumerate() {
+        steps.push((function.span.line, function.span.col, Step::Function(index)));
+    }
+    steps.sort_unstable();
+    Ok(steps.into_iter().map(|(_, _, step)| step).collect())
+}
+
 /// The names a function binds lexically, shared by every call of it.
 pub(crate) type LexicalBindings = Arc<HashSet<String>>;
 
@@ -172,6 +224,31 @@ mod tests {
         vm.call_named_function(&mut host, id, vec![], vec![])
             .unwrap();
         host.0
+    }
+
+    #[test]
+    fn initialization_plan_is_shared_and_preserves_source_order_and_ties() {
+        let mut ir = (*module()).clone();
+        ir.functions[1].span.line = 3;
+        ir.global_declarations = vec![json!({"span":{"line":1, "col":0}})];
+        ir.module_body = vec![
+            json!({"span":{"line":1,"col":0}}),
+            json!({"span":{"line":0,"col":2}}),
+        ];
+        let compiled = crate::ValidatedModuleIr::unchecked(ir);
+        let copy = compiled.clone();
+        let steps = compiled.initialization().unwrap();
+        assert_eq!(
+            steps,
+            &[
+                Step::Statement(1),
+                Step::Global(0),
+                Step::Function(0),
+                Step::Statement(0),
+                Step::Function(1)
+            ]
+        );
+        assert!(std::ptr::eq(steps, copy.initialization().unwrap()));
     }
 
     #[test]

@@ -195,7 +195,7 @@ impl std::error::Error for IrValidationError {}
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidatedModuleIr {
     module: std::sync::Arc<ModuleIr>,
-    facts: std::sync::Arc<[interpreter::function_table::FunctionFacts]>,
+    facts: std::sync::Arc<interpreter::function_table::ModuleFacts>,
 }
 
 impl ValidatedModuleIr {
@@ -215,11 +215,7 @@ impl ValidatedModuleIr {
     }
 
     fn validated(module: ModuleIr) -> Self {
-        let facts = module
-            .functions
-            .iter()
-            .map(interpreter::function_table::FunctionFacts::of)
-            .collect();
+        let facts = std::sync::Arc::new(interpreter::function_table::ModuleFacts::of(&module));
         Self {
             module: std::sync::Arc::new(module),
             facts,
@@ -234,7 +230,16 @@ impl ValidatedModuleIr {
         &self,
         index: usize,
     ) -> &interpreter::function_table::FunctionFacts {
-        &self.facts[index]
+        &self.facts.functions[index]
+    }
+
+    pub(crate) fn initialization(
+        &self,
+    ) -> Result<&[interpreter::function_table::Step], VmExecutionError> {
+        self.facts
+            .steps
+            .as_deref()
+            .map_err(|message| VmExecutionError::new(message.clone()))
     }
 }
 
