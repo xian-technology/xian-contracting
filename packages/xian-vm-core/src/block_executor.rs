@@ -381,7 +381,12 @@ impl BlockExecutor {
         let balance_key = format!("currency.balances:{}", tx.sender);
         let execution =
             self.discarding(|| self.execute_in_scope(tx, rate.as_ref(), &balance_key))?;
-        let execution = self.charge_failure(self.validated(execution, tx), tx);
+        let mut execution = self.charge_failure(self.validated(execution, tx), tx);
+        // The governed floor earns normal rewards. Only the remaining
+        // unused reservation is subject to the capacity charge.
+        if self.policy.meter_execution {
+            execution.chi_used = execution.chi_used.max(BigInt::from(tx.minimum_chi));
+        }
         self.settle(tx, execution, rate.as_ref(), &balance_key)
     }
 

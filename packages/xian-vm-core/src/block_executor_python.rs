@@ -205,21 +205,34 @@ impl PyBlockExecutor {
     /// Add an admitted transaction by its wire bytes; Rust reads its call,
     /// arguments and context (`transaction_inputs`). Bytes admission would
     /// refuse raise `ValueError`.
-    fn add(&mut self, raw: &[u8]) -> PyResult<()> {
+    #[pyo3(signature=(raw, *, minimum_chi=0))]
+    fn add(&mut self, raw: &[u8], minimum_chi: u64) -> PyResult<()> {
         let tx = prepared_tx(raw, &self.block_meta).ok_or_else(|| {
             pyo3::exceptions::PyValueError::new_err("not an admitted transaction")
         })?;
-        self.txs.push(tx);
+        self.txs.push(
+            tx.with_minimum(minimum_chi)
+                .map_err(pyo3::exceptions::PyValueError::new_err)?,
+        );
         Ok(())
     }
 
     /// Queue a lifecycle change only after ABCI has authenticated this exact wire
     /// document, its current record, proofs and fee policy.
-    fn add_account_transition(&mut self, raw: &[u8], transition_chi: u64) -> PyResult<()> {
+    #[pyo3(signature=(raw, transition_chi, *, minimum_chi=0))]
+    fn add_account_transition(
+        &mut self,
+        raw: &[u8],
+        transition_chi: u64,
+        minimum_chi: u64,
+    ) -> PyResult<()> {
         let tx = prepared_transition(raw, &self.block_meta, transition_chi).ok_or_else(|| {
             pyo3::exceptions::PyValueError::new_err("not an authorized account transition")
         })?;
-        self.txs.push(tx);
+        self.txs.push(
+            tx.with_minimum(minimum_chi)
+                .map_err(pyo3::exceptions::PyValueError::new_err)?,
+        );
         Ok(())
     }
 

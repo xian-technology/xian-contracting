@@ -34,7 +34,7 @@ canonical pool contract can use this syscall on an enabled chain.
 
 The chain selects a profile for artifact admission and execution. Every module
 in a call uses that profile. `runtime_info(vm_profile="xian_vm_v2")` reports
-execution revision `xvm-execution-20`, bytecode version `xvm-2` and gas schedule
+execution revision `xvm-execution-21`, bytecode version `xvm-2` and gas schedule
 `xvm-gas-8`. It also reports the admission revision of the compiler linked
 into the VM. Every execution entry point runs V2. `runtime_info` and
 `supports_execution_policy` know only `xian_vm_v2`. The interpreter has no

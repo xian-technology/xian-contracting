@@ -15,6 +15,7 @@ pub(crate) fn check(
     payload: &Value,
     expected_authority: Option<(&[u8], &[u8])>,
     environment: &LmdbEnv,
+    min_chi: u64,
     max_chi: Option<u64>,
     require_balance: bool,
     check_transfer_amount: bool,
@@ -39,7 +40,7 @@ pub(crate) fn check(
             let Some(nonce_check) = check_nonce(state, sender, nonce)? else {
                 return Ok(None);
             };
-            let eligibility = nonce_check.and_then(|()| check_chi(supplied, max_chi));
+            let eligibility = nonce_check.and_then(|()| check_chi(supplied, min_chi, max_chi));
             if eligibility.is_err() || !require_balance {
                 return Ok(Some(eligibility));
             }
@@ -88,12 +89,17 @@ fn check_nonce(state: &Txn<'_>, sender: &str, nonce: u64) -> Result<Option<Decis
     })
 }
 
-fn check_chi(supplied: u64, max_chi: Option<u64>) -> Decision {
+fn check_chi(supplied: u64, min_chi: u64, max_chi: Option<u64>) -> Decision {
     let Some(limit) = max_chi else {
         return Ok(());
     };
     if supplied == 0 {
         return Err("Transaction chi_supplied must be greater than zero".into());
+    }
+    if supplied < min_chi {
+        return Err(format!(
+            "Transaction chi_supplied {supplied} is below the minimum of {min_chi} chi"
+        ));
     }
     if supplied > limit {
         return Err(format!(

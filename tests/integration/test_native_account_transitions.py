@@ -72,6 +72,17 @@ def test_transition_record_and_fee_share_one_successful_outcome(tmp_path, balanc
         assert dict(outcome[3])[balance_key] == 50
 
 
+def test_transition_minimum_is_enforced_before_reserving_the_remainder(tmp_path):
+    ex, state = executor(tmp_path)
+    state.write_value(f"currency.balances:{SENDER}", 150)
+    with pytest.raises(ValueError, match="minimum"):
+        ex.add_account_transition(raw(), 10, minimum_chi=101)
+    ex.add_account_transition(raw(), 10, minimum_chi=80)
+    (outcome,) = ex.run()
+    assert outcome[0] == 0
+    assert outcome[5] == 90  # floor of 80 plus half the remaining 20
+
+
 def test_cached_classical_signature_rechecks_current_policy_and_enrollment(tmp_path):
     from nacl.signing import SigningKey
     from xian_vm_core import TransactionAdmissionCache
@@ -98,6 +109,8 @@ def test_cached_classical_signature_rechecks_current_policy_and_enrollment(tmp_p
         return cache.check_live(wire, env, state, max_chi=100, require_balance=False)
 
     assert check() is None
+    with pytest.raises(ValueError, match="minimum of 101"):
+        cache.check_live(wire, env, state, max_chi=200, require_balance=False, min_chi=101)
     assert not cache.check_account_live(wire, env, state, max_chi=100, require_balance=False)
     record = ("_accounts.records:" + sender).encode()
     env.write([(record, b"null")])

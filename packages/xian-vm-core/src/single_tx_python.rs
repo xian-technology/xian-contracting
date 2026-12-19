@@ -55,6 +55,7 @@ fn prepared(
         sender,
         contract,
         function,
+        minimum_chi: 0,
         chi_budget,
         size_bytes,
     })
@@ -151,6 +152,7 @@ fn fee_mode(estimate_chi_supplied: Option<&Bound<'_, PyAny>>) -> Option<FeeMode>
     protected_keys,
     zk_enabled_without_state,
     estimate_chi_supplied = None,
+    minimum_chi = 0,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_tx(
@@ -169,6 +171,7 @@ pub(super) fn execute_tx(
     protected_keys: Vec<String>,
     zk_enabled_without_state: bool,
     estimate_chi_supplied: Option<&Bound<'_, PyAny>>,
+    minimum_chi: u64,
 ) -> PyResult<(Option<Py<PyAny>>, Option<String>)> {
     let store = committed_store_from_py(environment)?;
     let Some(tx) = prepared(
@@ -182,6 +185,9 @@ pub(super) fn execute_tx(
     ) else {
         return Ok((None, Some("call inputs the VM does not take".to_owned())));
     };
+    let tx = tx
+        .with_minimum(minimum_chi)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let policy = BlockPolicy {
         meter_execution,
         charge_fees,

@@ -34,6 +34,7 @@ pub(crate) struct PreparedTx {
     /// signer, caller, this, entry, submission name and block context; the
     /// owner is read by the executor.
     pub(crate) context: VmExecutionContext,
+    pub(crate) minimum_chi: u64,
     pub(crate) chi_budget: BigInt,
     pub(crate) size_bytes: usize,
     /// Set only by the node's dedicated, authenticated lifecycle entry point.
@@ -126,6 +127,7 @@ fn prepare(
         contract: call.contract,
         function: call.function,
         kwargs: call.kwargs,
+        minimum_chi: 0,
         chi_budget: call.chi_budget,
         context,
     })
@@ -263,3 +265,13 @@ fn ascii_json_size(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+impl PreparedTx {
+    pub(crate) fn with_minimum(mut self, minimum: u64) -> Result<Self, &'static str> {
+        if minimum > 0 && self.chi_budget < BigInt::from(minimum) {
+            return Err("Transaction chi_supplied is below the minimum");
+        }
+        self.minimum_chi = minimum;
+        Ok(self)
+    }
+}

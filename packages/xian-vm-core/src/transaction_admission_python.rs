@@ -76,7 +76,8 @@ impl TransactionAdmissionCache {
 
     /// Check the admitted transaction against committed state. The Python
     /// document is only needed when the caller must handle the state check.
-    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance))]
+    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0))]
+    #[allow(clippy::too_many_arguments)]
     fn check_live(
         &mut self,
         py: Python<'_>,
@@ -85,6 +86,7 @@ impl TransactionAdmissionCache {
         overlay: &PyBlockState,
         max_chi: Option<u64>,
         require_balance: bool,
+        min_chi: u64,
     ) -> PyResult<Option<Py<PyAny>>> {
         // CheckTx normally sees only committed state. An explicit overlay
         // needs the driver's existing state view and error handling.
@@ -96,6 +98,7 @@ impl TransactionAdmissionCache {
                     &document["payload"],
                     None,
                     environment.env(),
+                    min_chi,
                     max_chi,
                     require_balance,
                     check_transfer_amount,
@@ -156,7 +159,7 @@ impl TransactionAdmissionCache {
 
     /// True means this exact proof and current live state passed. A miss,
     /// overlay, changed authority or irregular state takes the full ABCI path.
-    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance))]
+    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0))]
     fn check_account_live(
         &mut self,
         raw: &[u8],
@@ -164,6 +167,7 @@ impl TransactionAdmissionCache {
         overlay: &PyBlockState,
         max_chi: Option<u64>,
         require_balance: bool,
+        min_chi: u64,
     ) -> PyResult<bool> {
         if lock(&overlay.shared()).len() != 0 {
             return Ok(false);
@@ -185,6 +189,7 @@ impl TransactionAdmissionCache {
             payload,
             Some((record, policy)),
             environment.env(),
+            min_chi,
             max_chi,
             require_balance,
             self.check_transfer_amount,

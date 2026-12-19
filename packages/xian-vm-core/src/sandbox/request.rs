@@ -236,6 +236,7 @@ fn run(
         function,
         kwargs,
         context,
+        minimum_chi: 0,
         chi_budget,
         size_bytes,
     };
