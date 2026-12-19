@@ -898,7 +898,7 @@ enum ResolvedAssignmentTarget {
 pub struct VmInstance {
     heap: crate::heap::VmHeap,
     module: std::sync::Arc<ModuleIr>,
-    functions: HashMap<String, function_table::DefinedFunction>,
+    functions: std::sync::Arc<HashMap<String, function_table::DefinedFunction>>,
     function_defaults: HashMap<(String, String), VmValue>,
     lexical_bindings: function_table::LexicalBindings,
     imports: std::sync::Arc<HashMap<String, String>>,
@@ -947,7 +947,7 @@ impl VmInstance {
         let mut instance = Self {
             heap,
             module,
-            functions: HashMap::with_capacity(validated.functions.len()),
+            functions: Default::default(),
             function_defaults: HashMap::new(),
             lexical_bindings: function_table::LexicalBindings::default(),
             imports: validated.facts.imports.clone(),
@@ -988,7 +988,7 @@ impl VmInstance {
         host: &mut dyn VmHost,
     ) -> Result<(), VmExecutionError> {
         use function_table::Step;
-        for &step in module.initialization()? {
+        for &step in &module.initialization()?[..module.facts.dynamic_steps] {
             match step {
                 Step::Global(index) => {
                     self.apply_global_declaration(&module.global_declarations[index], host)?
@@ -1009,6 +1009,7 @@ impl VmInstance {
                 }
             }
         }
+        self.functions = module.facts.bindings.clone();
         Ok(())
     }
 
@@ -1037,7 +1038,7 @@ impl VmInstance {
         }
         // Preserve definition-time errors. Successful bindings live in the shared IR.
         function.locals()?;
-        self.functions.insert(function.name.clone(), function);
+        std::sync::Arc::make_mut(&mut self.functions).insert(function.name.clone(), function);
         Ok(())
     }
 

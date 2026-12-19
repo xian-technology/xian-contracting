@@ -13,12 +13,14 @@ use std::sync::Arc;
 #[derive(Debug, PartialEq)]
 pub(crate) struct ModuleFacts {
     pub(crate) imports: Arc<HashMap<String, String>>,
-    pub(crate) functions: Box<[FunctionFacts]>,
+    functions: Arc<[FunctionFacts]>,
+    pub(crate) bindings: Arc<HashMap<String, DefinedFunction>>,
+    pub(crate) dynamic_steps: usize,
     pub(crate) steps: Result<Box<[Step]>, String>,
 }
 
 impl ModuleFacts {
-    pub(crate) fn of(module: &ModuleIr) -> Self {
+    pub(crate) fn of(module: &Arc<ModuleIr>) -> Self {
         let imports = module
             .imports
             .iter()
@@ -33,11 +35,41 @@ impl ModuleFacts {
             })
             .collect::<HashMap<_, _>>();
 
+        // A trailing sequence of plain definitions has no observable
+        // intermediate states. Defaults, statements and binding errors must
+        // still run at precisely their original source positions.
+        let steps = initialization_order(module).map_err(|error| error.to_string());
+        let functions: Arc<[FunctionFacts]> =
+            module.functions.iter().map(FunctionFacts::of).collect();
+        let mut bindings = HashMap::new();
+        let mut dynamic_steps = 0;
+        if let Ok(plan) = &steps {
+            for (position, step) in plan.iter().enumerate() {
+                if let Step::Function(index) = *step {
+                    let function = &module.functions[index];
+                    bindings.insert(
+                        function.name.clone(),
+                        DefinedFunction {
+                            module: module.clone(),
+                            facts: functions.clone(),
+                            index,
+                        },
+                    );
+                    if functions[index].locals.is_some()
+                        && function.parameters.iter().all(|p| p.default.is_none())
+                    {
+                        continue;
+                    }
+                }
+                dynamic_steps = position + 1;
+            }
+        }
         Self {
             imports: Arc::new(imports),
-            functions: module.functions.iter().map(FunctionFacts::of).collect(),
-            // Delay span errors until instantiation, as for hand-built IR.
-            steps: initialization_order(module).map_err(|error| error.to_string()),
+            functions,
+            steps,
+            dynamic_steps,
+            bindings: Arc::new(bindings),
         }
     }
 }
@@ -100,26 +132,28 @@ impl FunctionFacts {
 }
 
 /// One function of a validated module. Cloning it shares the module's IR.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DefinedFunction {
-    module: crate::ValidatedModuleIr,
+    module: Arc<ModuleIr>,
+    facts: Arc<[FunctionFacts]>,
     index: usize,
 }
 
 impl DefinedFunction {
     pub(crate) fn new(module: &crate::ValidatedModuleIr, index: usize) -> Self {
         Self {
-            module: module.clone(),
+            module: module.shared(),
+            facts: module.facts.functions.clone(),
             index,
         }
     }
 
     pub(crate) fn entry_cost(&self) -> u64 {
-        self.module.function_facts(self.index).entry_cost
+        self.facts[self.index].entry_cost
     }
 
     pub(crate) fn locals(&self) -> Result<LexicalBindings, VmExecutionError> {
-        match &self.module.function_facts(self.index).locals {
+        match &self.facts[self.index].locals {
             Some(locals) => Ok(Arc::clone(locals)),
             None => lexical_scopes::function_bindings(self).map(Arc::new),
         }
@@ -236,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn instances_share_only_import_names() {
+    fn instances_share_function_and_import_tables_but_isolate_globals() {
         let mut ir = (*module().shared()).clone();
         ir.imports.push(crate::ImportIr {
             node: "import".into(),
@@ -248,6 +282,7 @@ mod tests {
         let mut first = instance(&validated);
         let second = instance(&validated);
         assert!(Arc::ptr_eq(&first.imports, &second.imports));
+        assert!(Arc::ptr_eq(&first.functions, &second.functions));
         assert_eq!(second.imports["token"], "currency");
         first.globals.remove("token").unwrap();
         assert!(second.globals.contains_key("token"));

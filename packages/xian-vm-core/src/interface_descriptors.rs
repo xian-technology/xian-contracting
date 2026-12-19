@@ -1629,7 +1629,7 @@ mod tests {
                 span: function.span.clone(),
             })
             .collect();
-        vm.functions.insert("probe".into(), function.into());
+        std::sync::Arc::make_mut(&mut vm.functions).insert("probe".into(), function.into());
         assert_eq!(vm.interface_metadata_work(), 24);
         vm.globals
             .insert("a".into(), VmValue::FunctionRef("probe".into()));

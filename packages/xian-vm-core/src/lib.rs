@@ -217,22 +217,13 @@ impl ValidatedModuleIr {
     }
 
     fn validated(module: ModuleIr) -> Self {
+        let module = std::sync::Arc::new(module);
         let facts = std::sync::Arc::new(interpreter::function_table::ModuleFacts::of(&module));
-        Self {
-            module: std::sync::Arc::new(module),
-            facts,
-        }
+        Self { module, facts }
     }
 
     pub(crate) fn shared(&self) -> std::sync::Arc<ModuleIr> {
         std::sync::Arc::clone(&self.module)
-    }
-
-    pub(crate) fn function_facts(
-        &self,
-        index: usize,
-    ) -> &interpreter::function_table::FunctionFacts {
-        &self.facts.functions[index]
     }
 
     pub(crate) fn initialization(

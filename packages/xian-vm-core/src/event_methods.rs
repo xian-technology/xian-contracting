@@ -59,11 +59,27 @@ pub(super) fn declaration_schema(
     schema.detached()
 }
 
+// Preserve the logical snapshot cost of heap-backed event data even
+// though validation now reads the fields in place. No guest code runs
+// while the schema or payload is borrowed.
+fn with_event_view<T>(value: &VmValue, read: impl FnOnce(&VmValue) -> T) -> T {
+    value.with_resolved(|view| {
+        if matches!(value, VmValue::Reference(_)) {
+            crate::work_meter::note(crate::work_meter::copied(view));
+        }
+        read(view)
+    })
+}
+
 pub(super) fn validate_schema(name: &str, schema: &VmValue) -> Result<(), VmExecutionError> {
     if name.chars().all(support::unicode_whitespace) {
         return Err(VmExecutionError::new("event name must not be empty"));
     }
-    let VmValue::Dict(entries) = schema.snapshot() else {
+    with_event_view(schema, validate_fields)
+}
+
+fn validate_fields(schema: &VmValue) -> Result<(), VmExecutionError> {
+    let VmValue::Dict(entries) = schema else {
         return Err(VmExecutionError::new(
             "event schema must be a nonempty dict",
         ));
@@ -74,7 +90,7 @@ pub(super) fn validate_schema(name: &str, schema: &VmValue) -> Result<(), VmExec
         ));
     }
     let mut indexed = 0;
-    for (key, spec) in &entries {
+    for (key, spec) in entries {
         let VmValue::String(key) = key.snapshot() else {
             return Err(VmExecutionError::new(
                 "event argument names must be strings",
@@ -98,23 +114,26 @@ pub(super) fn validate_schema(name: &str, schema: &VmValue) -> Result<(), VmExec
 }
 
 fn parameter(spec: &VmValue) -> Result<(VmValue, bool), VmExecutionError> {
-    let VmValue::Dict(entries) = spec.snapshot() else {
-        return Ok((spec.clone(), false));
-    };
-    if entries.iter().any(
-        |(key, _)| !resolves_to!(key, VmValue::String(name) if name == "type" || name == "idx"),
-    ) {
-        return Err(VmExecutionError::new("unsupported event schema key"));
-    }
-    let types = dict_get(&entries, &VmValue::String("type".into()))?
-        .ok_or_else(|| VmExecutionError::new("event parameter must declare a type"))?;
-    let indexed =
-        match dict_get(&entries, &VmValue::String("idx".into()))?.map(|value| value.snapshot()) {
+    with_event_view(spec, |view| {
+        let VmValue::Dict(entries) = view else {
+            return Ok((spec.clone(), false));
+        };
+        if entries.iter().any(
+            |(key, _)| !resolves_to!(key, VmValue::String(name) if name == "type" || name == "idx"),
+        ) {
+            return Err(VmExecutionError::new("unsupported event schema key"));
+        }
+        let types = dict_get(entries, &VmValue::String("type".into()))?
+            .ok_or_else(|| VmExecutionError::new("event parameter must declare a type"))?;
+        let indexed = match dict_get(entries, &VmValue::String("idx".into()))?
+            .map(|value| value.snapshot())
+        {
             None | Some(VmValue::Bool(false)) => false,
             Some(VmValue::Bool(true)) => true,
             _ => return Err(VmExecutionError::new("event idx must be a boolean")),
         };
-    Ok((types, indexed))
+        Ok((types, indexed))
+    })
 }
 
 fn valid_type(value: &VmValue) -> bool {
@@ -122,10 +141,10 @@ fn valid_type(value: &VmValue) -> bool {
         if matches!(name.as_str(), "str" | "int" | "float" | "bool" | "bytes" | "bytearray" | "set" | "frozenset" | "decimal"))
 }
 fn validate_types(types: &VmValue) -> Result<(), VmExecutionError> {
-    let valid = match types.snapshot() {
+    let valid = with_event_view(types, |types| match types {
         VmValue::Tuple(types) => !types.is_empty() && types.iter().all(valid_type),
-        other => valid_type(&other),
-    };
+        other => valid_type(other),
+    });
     if valid {
         Ok(())
     } else {
@@ -134,19 +153,25 @@ fn validate_types(types: &VmValue) -> Result<(), VmExecutionError> {
 }
 
 fn validate_payload(schema: &VmValue, payload: &VmValue) -> Result<(), VmExecutionError> {
-    let VmValue::Dict(schema) = schema.snapshot() else {
+    with_event_view(schema, |schema| {
+        with_event_view(payload, |payload| validate_values(schema, payload))
+    })
+}
+
+fn validate_values(schema: &VmValue, payload: &VmValue) -> Result<(), VmExecutionError> {
+    let VmValue::Dict(schema) = schema else {
         unreachable!()
     };
-    let VmValue::Dict(payload) = payload.snapshot() else {
+    let VmValue::Dict(payload) = payload else {
         return Err(VmExecutionError::new("event payload must be a dict"));
     };
     if schema.len() != payload.len() {
         return Err(VmExecutionError::new("event payload has incorrect keys"));
     }
     for (key, spec) in schema {
-        let value = dict_get(&payload, &key)?
+        let value = dict_get(payload, key)?
             .ok_or_else(|| VmExecutionError::new("event payload is missing key"))?;
-        if !type_matches(&value, &parameter(&spec)?.0) {
+        if !type_matches(&value, &parameter(spec)?.0) {
             return Err(VmExecutionError::new(format!(
                 "event argument {} has wrong type",
                 key.python_repr()
@@ -318,6 +343,33 @@ mod tests {
             panic!("expected indexed metadata")
         };
         assert!(dict_get(&entries, &key).unwrap().unwrap().identical(&list));
+    }
+
+    #[test]
+    fn event_views_borrow_fields_and_keep_snapshot_charges() {
+        let _scope = crate::work_meter::Isolation::enter();
+        let heap = crate::heap::VmHeap::default();
+        for value in [
+            schema(marker("int")),
+            heap.capture(schema(marker("int"))).unwrap(),
+        ] {
+            let mut host = BudgetHost {
+                cost: 0,
+                limit: u64::MAX,
+            };
+            crate::work_meter::flush(&mut host).unwrap();
+            host.cost = 0;
+            let expected = value.snapshot();
+            crate::work_meter::flush(&mut host).unwrap();
+            let charge = host.cost;
+            host.cost = 0;
+            with_event_view(&value, |view| {
+                assert_eq!(view, &expected);
+                value.with_resolved(|original| assert!(std::ptr::eq(view, original)));
+            });
+            crate::work_meter::flush(&mut host).unwrap();
+            assert_eq!(host.cost, charge);
+        }
     }
 
     #[test]
