@@ -50,6 +50,49 @@ def admitted():
     return wire, witness
 
 
+def test_first_authenticated_spend_checks_snapshot_before_caching(tmp_path, admitted):
+    wire, record = admitted
+    cache = TransactionAdmissionCache("local", max_entries=4, max_bytes=128_000)
+    env = LmdbEnvironment(tmp_path, 1024 * 1024)
+    state = BlockState()
+    env.write(
+        [(POLICY_KEY, POLICY), (RECORD_KEY, record), (BALANCE, b"12"), (b"chi_cost.S:value", b"10")]
+    )
+
+    def check(authority=(record, POLICY)):
+        return cache.check_account_live(
+            wire(), env, state, max_chi=100, require_balance=True, authority=authority
+        )
+
+    assert not check((record + b" ", POLICY))
+    env.write([(NONCE, b"1")])
+    with pytest.raises(ValueError, match="nonce"):
+        check()
+    assert cache.stats()["entries"] == 0
+    env.write([(NONCE, b"0")])
+    assert check()
+    assert cache.stats()["entries"] == 1
+    env.write([(BALANCE, b"0")])
+    with pytest.raises(ValueError):
+        check(None)
+
+
+def test_cached_candidate_is_an_isolated_parse_of_the_exact_wire(admitted):
+    from xian_vm_core import decode_account_candidate
+
+    wire, record = admitted
+    cache = TransactionAdmissionCache("local", max_entries=1, max_bytes=128_000)
+    assert cache.account_document(wire()) is None
+    cache.remember_account(wire(), record, POLICY)
+    first = cache.account_document(wire())
+    first["payload"]["kwargs"]["amount"] = 999
+    first["metadata"].clear()
+    assert cache.account_document(wire()) == decode_account_candidate(wire(), "local")
+    assert cache.account_document(wire(2)) is None
+    cache.remember_account(wire(2), record, POLICY)
+    assert cache.account_document(wire()) is None
+
+
 def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path, admitted):
     admitted_wire, record = admitted
     cache = TransactionAdmissionCache("local", max_entries=8, max_bytes=128_000)

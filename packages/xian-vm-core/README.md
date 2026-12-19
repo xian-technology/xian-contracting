@@ -407,14 +407,16 @@ registered BN254 proof verification. The migration policy v1 retains legacy
 verification for accounts without a record. The node owns policy activation.
 
 
-For CheckTx, `TransactionAdmissionCache.remember_account(raw, record, policy)`
-takes an already authenticated strict spend and the exact committed bytes used
-to verify it. The cache belongs to one application and chain ID. A subsequent
-`check_account_live` hit reads the current record, policy, nonce, balance and
-chi rate in one LMDB snapshot and applies the current fee limits. A changed
-authority, overlay, cache miss or irregular state uses the application's full
-checks. Account and legacy entries share a bounded LRU. Only the strict
-CheckTx path can reuse a remembered account proof.
+After verifying a strict spend, ABCI passes the exact committed record and
+policy bytes as `authority` to `TransactionAdmissionCache.check_account_live`.
+The native check reads that authority, nonce, balance and chi rate in one
+LMDB snapshot and applies current fee limits. Only successful admissions
+enter the bounded LRU. An overlay or irregular state requires the application
+checks before `remember_account`. A changed authority invalidates a hit.
+
+The cache belongs to one application and chain ID. For an exact wire match,
+`account_document` returns a fresh copy of the decoded document. Proposal and
+execution paths always authorize it against their own account registry.
 
 ## WebAssembly builds and releases
 

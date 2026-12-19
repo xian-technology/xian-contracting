@@ -18,7 +18,7 @@ const ENTRY_OVERHEAD: usize = 256;
 enum Admitted {
     Legacy(Value),
     Account {
-        payload: Value,
+        document: Value,
         record: Box<[u8]>,
         policy: Box<[u8]>,
     },
@@ -121,45 +121,30 @@ impl TransactionAdmissionCache {
         expected_record: &[u8],
         expected_policy: &[u8],
     ) -> PyResult<()> {
-        let bytes = raw
-            .len()
-            .saturating_add(expected_record.len())
-            .saturating_add(expected_policy.len())
-            .saturating_add(ENTRY_OVERHEAD);
-        if self.max_entries == 0 || bytes > self.max_bytes {
-            return Ok(());
-        }
-        let policy = crate::stored_value::decode_stored_value(expected_policy).ok();
-        if expected_record.is_empty()
-            || policy
-                .as_ref()
-                .and_then(crate::account_policy::policy_version)
-                != Some(2)
-        {
-            return Err(PyValueError::new_err(
-                "a committed record and a strict account policy are required",
-            ));
-        }
         let compact = crate::transaction_admission::compact_candidate(raw, &self.chain_id)
             .map_err(admission_error)?;
-        let retained = bytes.saturating_add(json_heap_bytes(&compact.payload));
-        if retained <= self.max_bytes {
-            self.retain(
-                raw,
-                Admitted::Account {
-                    payload: compact.payload,
-                    record: expected_record.into(),
-                    policy: expected_policy.into(),
-                },
-                retained,
-            );
+        self.retain_account(
+            raw,
+            expected_record,
+            expected_policy,
+            compact.into_document(),
+        )
+    }
+
+    /// Reuse structural decoding only. Proposals must still authorize each
+    /// spend against their own registry, including in-block transitions.
+    fn account_document(&mut self, py: Python<'_>, raw: &[u8]) -> PyResult<Option<Py<PyAny>>> {
+        match self.transactions.get(raw).map(|entry| &entry.admitted) {
+            Some(Admitted::Account { document, .. }) => json_to_py(py, document).map(Some),
+            _ => Ok(None),
         }
-        Ok(())
     }
 
     /// True means this exact proof and current live state passed. A miss,
     /// overlay, changed authority or irregular state takes the full ABCI path.
-    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0))]
+    /// Only trusted ABCI may supply authority, after verifying the exact wire.
+    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0, authority=None))]
+    #[allow(clippy::too_many_arguments)]
     fn check_account_live(
         &mut self,
         raw: &[u8],
@@ -168,32 +153,40 @@ impl TransactionAdmissionCache {
         max_chi: Option<u64>,
         require_balance: bool,
         min_chi: u64,
+        authority: Option<(&[u8], &[u8])>,
     ) -> PyResult<bool> {
         if lock(&overlay.shared()).len() != 0 {
             return Ok(false);
         }
-        let Some(CachedTransaction {
-            admitted:
-                Admitted::Account {
-                    payload,
-                    record,
-                    policy,
-                },
-            ..
-        }) = self.transactions.get(raw)
-        else {
-            self.misses = self.misses.saturating_add(1);
-            return Ok(false);
+        let check = |payload: &Value, record: &[u8], policy: &[u8]| {
+            crate::live_admission::check(
+                payload,
+                Some((record, policy)),
+                environment.env(),
+                min_chi,
+                max_chi,
+                require_balance,
+                self.check_transfer_amount,
+            )
         };
-        let result = crate::live_admission::check(
-            payload,
-            Some((record, policy)),
-            environment.env(),
-            min_chi,
-            max_chi,
-            require_balance,
-            self.check_transfer_amount,
-        );
+        if let Some((record, policy)) = authority {
+            let compact = crate::transaction_admission::compact_candidate(raw, &self.chain_id)
+                .map_err(admission_error)?;
+            let Some(decision) = check(&compact.payload, record, policy) else {
+                return Ok(false);
+            };
+            decision.map_err(PyValueError::new_err)?;
+            self.retain_account(raw, record, policy, compact.into_document())?;
+            return Ok(true);
+        }
+        let result = match self.transactions.get(raw).map(|entry| &entry.admitted) {
+            Some(Admitted::Account {
+                document,
+                record,
+                policy,
+            }) => check(&document["payload"], record, policy),
+            _ => None,
+        };
         match result {
             None => {
                 self.misses = self.misses.saturating_add(1);
@@ -218,6 +211,47 @@ impl TransactionAdmissionCache {
 }
 
 impl TransactionAdmissionCache {
+    fn retain_account(
+        &mut self,
+        raw: &[u8],
+        expected_record: &[u8],
+        expected_policy: &[u8],
+        document: Value,
+    ) -> PyResult<()> {
+        let bytes = raw
+            .len()
+            .saturating_add(expected_record.len())
+            .saturating_add(expected_policy.len())
+            .saturating_add(ENTRY_OVERHEAD);
+        if self.max_entries == 0 || bytes > self.max_bytes {
+            return Ok(());
+        }
+        let policy = crate::stored_value::decode_stored_value(expected_policy).ok();
+        if expected_record.is_empty()
+            || policy
+                .as_ref()
+                .and_then(crate::account_policy::policy_version)
+                != Some(2)
+        {
+            return Err(PyValueError::new_err(
+                "a committed record and a strict account policy are required",
+            ));
+        }
+        let retained = bytes.saturating_add(json_heap_bytes(&document));
+        if retained <= self.max_bytes {
+            self.retain(
+                raw,
+                Admitted::Account {
+                    document,
+                    record: expected_record.into(),
+                    policy: expected_policy.into(),
+                },
+                retained,
+            );
+        }
+        Ok(())
+    }
+
     fn decode_with_limit(
         &mut self,
         py: Python<'_>,
