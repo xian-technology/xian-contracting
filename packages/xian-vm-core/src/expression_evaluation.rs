@@ -320,9 +320,6 @@ impl VmInstance {
         if let Some(value) = self.lexical_value(id, scope)? {
             return Ok(value);
         }
-        if let Some(value) = scope.get(id) {
-            return Ok(value.clone());
-        }
         if let Some(value) = self.globals.get(id) {
             return Ok(value.clone());
         }

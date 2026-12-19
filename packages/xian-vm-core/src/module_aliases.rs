@@ -759,7 +759,7 @@ mod tests {
     fn public_alias_static_ir_resolves_member_before_argument_effects() {
         let mut vm = alias_instance();
         let mut host = AliasHost;
-        vm.imports.insert("target".into(), "con_remote".into());
+        std::sync::Arc::make_mut(&mut vm.imports).insert("target".into(), "con_remote".into());
         let mut scope = HashMap::from([(
             "target".into(),
             VmValue::ContractHandle(VmContractHandle {

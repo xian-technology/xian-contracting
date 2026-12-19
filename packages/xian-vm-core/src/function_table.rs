@@ -8,17 +8,33 @@
 use super::*;
 use std::sync::Arc;
 
-/// Immutable preparation shared by instances. Only the order is cached:
+/// Immutable preparation shared by instances. Imports and declaration order are cached:
 /// defaults, globals and module statements still execute on every load.
 #[derive(Debug, PartialEq)]
 pub(crate) struct ModuleFacts {
+    pub(crate) imports: Arc<HashMap<String, String>>,
     pub(crate) functions: Box<[FunctionFacts]>,
     pub(crate) steps: Result<Box<[Step]>, String>,
 }
 
 impl ModuleFacts {
     pub(crate) fn of(module: &ModuleIr) -> Self {
+        let imports = module
+            .imports
+            .iter()
+            .map(|import| {
+                (
+                    import
+                        .alias
+                        .clone()
+                        .unwrap_or_else(|| import.module.clone()),
+                    import.module.clone(),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+
         Self {
+            imports: Arc::new(imports),
             functions: module.functions.iter().map(FunctionFacts::of).collect(),
             // Delay span errors until instantiation, as for hand-built IR.
             steps: initialization_order(module).map_err(|error| error.to_string()),
@@ -217,6 +233,24 @@ mod tests {
             crate::heap::VmHeap::default(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn instances_share_only_import_names() {
+        let mut ir = (*module().shared()).clone();
+        ir.imports.push(crate::ImportIr {
+            node: "import".into(),
+            span: ir.functions[0].span.clone(),
+            module: "currency".into(),
+            alias: Some("token".into()),
+        });
+        let validated = crate::ValidatedModuleIr::unchecked(ir);
+        let mut first = instance(&validated);
+        let second = instance(&validated);
+        assert!(Arc::ptr_eq(&first.imports, &second.imports));
+        assert_eq!(second.imports["token"], "currency");
+        first.globals.remove("token").unwrap();
+        assert!(second.globals.contains_key("token"));
     }
 
     fn call(vm: &mut VmInstance, id: &str) -> Vec<u64> {

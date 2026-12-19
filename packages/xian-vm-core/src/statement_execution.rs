@@ -28,8 +28,7 @@ impl VmInstance {
         let node = required_string(object, "node")?;
         crate::work_meter::flush(host)?;
         host.charge_execution_cost(vm_statement_gas_cost(node, object)?)?;
-        let trace_statements = vm_trace_enabled("XIAN_VM_TRACE_STATEMENTS");
-        if trace_statements {
+        if self.trace_statements {
             diagnostics::emit("statement", &self.module.module_name, "-", node);
         }
         match node {

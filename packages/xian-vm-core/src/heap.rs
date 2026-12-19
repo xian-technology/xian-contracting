@@ -262,6 +262,14 @@ impl VmHeap {
     }
 
     pub(crate) fn capture(&self, value: VmValue) -> Result<VmValue, VmExecutionError> {
+        // Reading a previously captured local preserves its identity. Avoid
+        // passing it through the recursive container walker on every read.
+        if matches!(
+            value,
+            VmValue::Reference(_) | VmValue::None | VmValue::Bool(_)
+        ) {
+            return Ok(value);
+        }
         self.capture_at(value, 0)
     }
 

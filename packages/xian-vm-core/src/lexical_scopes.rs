@@ -111,14 +111,16 @@ impl VmInstance {
         name: &str,
         scope: &HashMap<String, VmValue>,
     ) -> Result<Option<VmValue>, VmExecutionError> {
-        if !self.lexical_bindings.contains(name) {
-            return Ok(None);
+        // An assigned local wins regardless of whether the IR declares it.
+        if let Some(value) = scope.get(name) {
+            return Ok(Some(value.clone()));
         }
-        scope.get(name).cloned().map(Some).ok_or_else(|| {
-            VmExecutionError::new(format!(
+        if self.lexical_bindings.contains(name) {
+            return Err(VmExecutionError::new(format!(
                 "cannot access local variable '{name}' where it is not associated with a value"
-            ))
-        })
+            )));
+        }
+        Ok(None)
     }
 
     fn comprehension_scope(

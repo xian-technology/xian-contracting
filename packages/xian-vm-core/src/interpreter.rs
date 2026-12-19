@@ -901,7 +901,9 @@ pub struct VmInstance {
     functions: HashMap<String, function_table::DefinedFunction>,
     function_defaults: HashMap<(String, String), VmValue>,
     lexical_bindings: function_table::LexicalBindings,
-    imports: HashMap<String, String>,
+    imports: std::sync::Arc<HashMap<String, String>>,
+    trace_calls: bool,
+    trace_statements: bool,
     contract_exports: HashMap<(usize, String), VmValue>,
     static_methods: HashMap<String, VmValue>,
     globals: HashMap<String, VmValue>,
@@ -942,27 +944,15 @@ impl VmInstance {
         let validated = module;
         let module = validated.shared();
 
-        let imports = module
-            .imports
-            .iter()
-            .map(|import| {
-                (
-                    import
-                        .alias
-                        .clone()
-                        .unwrap_or_else(|| import.module.clone()),
-                    import.module.clone(),
-                )
-            })
-            .collect::<HashMap<_, _>>();
-
         let mut instance = Self {
             heap,
             module,
             functions: HashMap::with_capacity(validated.functions.len()),
             function_defaults: HashMap::new(),
             lexical_bindings: function_table::LexicalBindings::default(),
-            imports,
+            imports: validated.facts.imports.clone(),
+            trace_calls: vm_trace_enabled("XIAN_VM_TRACE_CALLS"),
+            trace_statements: vm_trace_enabled("XIAN_VM_TRACE_STATEMENTS"),
             contract_exports: HashMap::new(),
             static_methods: HashMap::new(),
             globals: HashMap::new(),
@@ -975,13 +965,13 @@ impl VmInstance {
             instance.context.this = Some(instance.module.module_name.clone());
         }
 
-        for (binding, module) in instance.imports.clone() {
+        for (binding, module) in instance.imports.iter() {
             instance.globals.insert(
-                binding,
+                binding.clone(),
                 instance
                     .heap
                     .capture(VmValue::ContractHandle(VmContractHandle {
-                        module,
+                        module: module.clone(),
                         origin: "static_import".to_owned(),
                     }))?,
             );
@@ -1255,7 +1245,7 @@ impl VmInstance {
             .into_iter()
             .map(|(k, v)| Ok((k, self.heap.capture(v)?)))
             .collect::<Result<_, VmExecutionError>>()?;
-        let trace_calls = vm_trace_enabled("XIAN_VM_TRACE_CALLS");
+        let trace_calls = self.trace_calls;
         if trace_calls {
             diagnostics::emit("call_enter", &self.module.module_name, name, "start");
         }

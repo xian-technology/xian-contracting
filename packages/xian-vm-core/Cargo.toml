@@ -14,6 +14,10 @@ homepage = "https://github.com/xian-technology/xian-contracting"
 name = "xian_vm_core"
 crate-type = ["cdylib", "rlib"]
 
+# Optimize across crate boundaries in the interpreter and native host.
+[profile.release]
+lto = "thin"
+
 [features]
 # The node build: the vendored LMDB store. The browser build is
 # `--no-default-features --features wasm` (no LMDB or Python).
