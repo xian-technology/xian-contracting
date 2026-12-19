@@ -16,8 +16,6 @@ macro_rules! resolves_to {
 #[cfg(any(feature = "engine", test))]
 mod account_policy;
 mod execution_stack;
-#[cfg(all(unix, any(feature = "python-extension", test)))]
-mod payment_worker;
 pub use execution_stack::MAX_EXECUTION_DEPTH;
 mod dict_index;
 mod dict_slots;
@@ -217,13 +215,22 @@ impl ValidatedModuleIr {
     }
 
     fn validated(module: ModuleIr) -> Self {
-        let module = std::sync::Arc::new(module);
         let facts = std::sync::Arc::new(interpreter::function_table::ModuleFacts::of(&module));
-        Self { module, facts }
+        Self {
+            module: std::sync::Arc::new(module),
+            facts,
+        }
     }
 
     pub(crate) fn shared(&self) -> std::sync::Arc<ModuleIr> {
         std::sync::Arc::clone(&self.module)
+    }
+
+    pub(crate) fn function_facts(
+        &self,
+        index: usize,
+    ) -> &interpreter::function_table::FunctionFacts {
+        &self.facts.functions[index]
     }
 
     pub(crate) fn initialization(

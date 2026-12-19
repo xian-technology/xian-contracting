@@ -315,7 +315,7 @@ pub(crate) struct BlockExecutor {
     policy: BlockPolicy,
     fee_mode: FeeMode,
     modules: Modules,
-    pub(crate) notes: std::rc::Rc<NoteCache>,
+    notes: std::rc::Rc<NoteCache>,
 }
 
 impl BlockExecutor {
