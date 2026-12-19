@@ -43,10 +43,14 @@ fn write_frame(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     out.write_all(bytes)
 }
 
-fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
+fn read_size(input: &mut impl Read) -> io::Result<usize> {
     let mut size = [0; 4];
     input.read_exact(&mut size)?;
-    let size = u32::from_le_bytes(size) as usize;
+    Ok(u32::from_le_bytes(size) as usize)
+}
+
+fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
+    let size = read_size(input)?;
     if size > 1024 * 1024 {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -55,49 +59,57 @@ fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-// Keep the wire format private. It is only used across a socket pair
-// between two processes running the very same build.
-type Reply = (
-    Vec<(Vec<u8>, Vec<u8>)>,
-    Vec<[u8; 32]>,
-    u64,
-    Option<[u8; 32]>,
-);
+// The worker only verifies pay records. A successful reply contains two
+// serials followed by two (note, delivery) pairs. A zero length means rejection.
+const OUTPUT_BYTES: usize = xian_matrict::NOTE_BYTES + xian_matrict::DELIVERY_BYTES;
+const REPLY_BYTES: usize = 2 * 32 + 2 * OUTPUT_BYTES;
+
 fn send_result(out: &mut impl Write, result: Option<&Verified>) -> io::Result<()> {
     let Some(value) = result else {
         return write_frame(out, &[]);
     };
-    let outputs: Vec<_> = value
-        .outputs
-        .iter()
-        .map(|o| (&o.note, &o.delivery))
-        .collect();
-    write_frame(
-        out,
-        &serde_json::to_vec(&(
-            outputs,
-            &value.serials,
-            value.amount_atoms,
-            value.withdraw_to,
-        ))?,
-    )
+    if value.serials.len() != 2
+        || value.outputs.len() != 2
+        || value.amount_atoms != 0
+        || value.withdraw_to.is_some()
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::with_capacity(REPLY_BYTES);
+    bytes.extend_from_slice(value.serials.as_flattened());
+    for output in &value.outputs {
+        if output.note.len() != xian_matrict::NOTE_BYTES
+            || output.delivery.len() != xian_matrict::DELIVERY_BYTES
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        bytes.extend_from_slice(&output.note);
+        bytes.extend_from_slice(&output.delivery);
+    }
+    write_frame(out, &bytes)
 }
 
 fn receive_result(input: &mut impl Read) -> io::Result<Option<Verified>> {
-    let bytes = read_frame(input)?;
-    if bytes.is_empty() {
-        return Ok(None);
+    match read_size(input)? {
+        0 => return Ok(None),
+        REPLY_BYTES => (),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
     }
-    let (outputs, serials, amount_atoms, withdraw_to): Reply = serde_json::from_slice(&bytes)?;
-    let outputs = outputs
-        .into_iter()
-        .map(|(note, delivery)| Output { note, delivery })
-        .collect();
+    let mut serials = vec![[0; 32]; 2];
+    input.read_exact(serials.as_flattened_mut())?;
+    let mut outputs = Vec::with_capacity(2);
+    for _ in 0..2 {
+        let mut note = vec![0; xian_matrict::NOTE_BYTES];
+        let mut delivery = vec![0; xian_matrict::DELIVERY_BYTES];
+        input.read_exact(&mut note)?;
+        input.read_exact(&mut delivery)?;
+        outputs.push(Output { note, delivery });
+    }
     Ok(Some(Verified {
         outputs,
         serials,
-        amount_atoms,
-        withdraw_to,
+        amount_atoms: 0,
+        withdraw_to: None,
     }))
 }
 
@@ -217,25 +229,66 @@ mod tests {
         assert!(!input.matches("x", &[1; 32], "changed", &[1, 2]));
         assert!(!input.matches("x", &[1; 32], "record", &[1, 3]));
     }
+
+    fn payment() -> Verified {
+        Verified {
+            outputs: [1, 2]
+                .map(|i| Output {
+                    note: vec![i; xian_matrict::NOTE_BYTES],
+                    delivery: vec![255 - i; xian_matrict::DELIVERY_BYTES],
+                })
+                .into(),
+            serials: vec![[3; 32], [4; 32]],
+            amount_atoms: 0,
+            withdraw_to: None,
+        }
+    }
+
     #[test]
     fn a_rejected_job_does_not_desynchronize_the_next_reply() {
         let mut bytes = Vec::new();
-        let reply = Verified {
-            outputs: vec![Output {
-                note: vec![0, 255],
-                delivery: vec![1],
-            }],
-            serials: vec![[2; 32]],
-            amount_atoms: 0,
-            withdraw_to: None,
-        };
+        let reply = payment();
         send_result(&mut bytes, None).unwrap();
         send_result(&mut bytes, Some(&reply)).unwrap();
+        assert_eq!(bytes.len(), 8 + REPLY_BYTES);
         let mut cursor = &bytes[..];
         assert_eq!(receive_result(&mut cursor).unwrap(), None);
         assert_eq!(receive_result(&mut cursor).unwrap(), Some(reply));
+        assert!(cursor.is_empty());
         assert!(receive_result(&mut cursor).is_err());
     }
+
+    #[test]
+    fn only_a_complete_payment_can_be_returned() {
+        let mut reply = payment();
+        let mut bytes = Vec::new();
+        send_result(&mut bytes, Some(&reply)).unwrap();
+        assert!(receive_result(&mut &bytes[..bytes.len() - 1]).is_err());
+        let size = REPLY_BYTES as u32;
+        for size in [1, size - 1, size + 1, u32::MAX] {
+            bytes[..4].copy_from_slice(&size.to_le_bytes());
+            assert!(receive_result(&mut &bytes[..]).is_err());
+        }
+        let invalid = |v: &Verified| assert!(send_result(&mut Vec::new(), Some(v)).is_err());
+        reply.amount_atoms = 1;
+        invalid(&reply);
+        reply = payment();
+        reply.withdraw_to = Some([5; 32]);
+        invalid(&reply);
+        reply = payment();
+        reply.serials.pop();
+        invalid(&reply);
+        reply = payment();
+        reply.outputs.pop();
+        invalid(&reply);
+        reply = payment();
+        reply.outputs[0].note.pop();
+        invalid(&reply);
+        reply = payment();
+        reply.outputs[1].delivery.push(0);
+        invalid(&reply);
+    }
+
     #[test]
     fn worker_rejects_bad_records_and_handles_eof() {
         let payment = Payment {

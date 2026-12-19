@@ -45,6 +45,8 @@ use wire::{Action, COIN, KEY, NOTE, REFS};
 
 pub const MAX_PUBLIC_ATOMS: u64 = i64::MAX as u64;
 pub const NOTE_BYTES: usize = NOTE;
+/// Delivery packet accompanying one verified output.
+pub const DELIVERY_BYTES: usize = wire::PACKET;
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Output {

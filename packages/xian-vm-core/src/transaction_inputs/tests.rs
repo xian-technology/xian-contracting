@@ -157,3 +157,26 @@ fn compact_call_meters_wire_bytes_and_hashes_the_fixed_signature() {
     );
     assert!(prepared_transition(&raw, &meta(), 1).is_none());
 }
+
+#[test]
+fn string_records_preserve_text_and_other_shapes_use_normal_decoding() {
+    for record in ["", "a\"b\\c\n\0🦀", "__fixed__", &"A".repeat(129_656)] {
+        assert_eq!(
+            call_kwargs(&json!({"record":record})),
+            Some(vec![("record".into(), VmValue::String(record.into()))])
+        );
+    }
+    assert_eq!(
+        call_kwargs(&json!({"record":"x", "amount":3})),
+        Some(vec![
+            ("amount".into(), VmValue::Int(3.into())),
+            ("record".into(), VmValue::String("x".into()))
+        ])
+    );
+    assert_eq!(
+        call_kwargs(&json!({"record":false})),
+        Some(vec![("record".into(), VmValue::Bool(false))])
+    );
+    assert!(call_kwargs(&json!({"record":{"__fixed__":"invalid"}})).is_none());
+    assert!(call_kwargs(&json!({"__fixed__":"invalid"})).is_none());
+}

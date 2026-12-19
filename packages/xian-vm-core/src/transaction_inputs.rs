@@ -184,6 +184,15 @@ fn integer(value: &Value) -> Option<BigInt> {
 
 /// The keyword arguments as the VM receives them, in their JSON key order.
 pub(crate) fn call_kwargs(kwargs: &Value) -> Option<Vec<(String, VmValue)>> {
+    // A lone string record is already scalar text. It cannot contain a
+    // typed envelope, so avoid serializing and parsing the entire record again.
+    if let Some(Value::String(record)) = kwargs
+        .as_object()
+        .filter(|fields| fields.len() == 1)
+        .and_then(|fields| fields.get("record"))
+    {
+        return Some(vec![("record".into(), VmValue::String(record.clone()))]);
+    }
     let json = canonical_json(kwargs).ok()?;
     let VmValue::Dict(entries) = decode_stored_value(json.as_bytes()).ok()? else {
         return None;
