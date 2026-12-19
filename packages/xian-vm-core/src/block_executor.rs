@@ -22,7 +22,8 @@
 use crate::block_host::features::zk_retired;
 use crate::block_host::modules::{exports, runnable, uses_zk};
 use crate::block_host::{
-    fault, text, BlockHost, HostCharges, HostWrites, Ir, ModuleLoads, Modules, TxInputs, OWNER_KEY,
+    fault, text, BlockHost, HostCharges, HostWrites, Ir, ModuleLoads, Modules, NoteCache, TxInputs,
+    OWNER_KEY,
 };
 use crate::block_state::lock;
 use crate::bundle_executor::{validate_bundle_module, BundleExecutor, ExecutionOutcome};
@@ -314,6 +315,7 @@ pub(crate) struct BlockExecutor {
     policy: BlockPolicy,
     fee_mode: FeeMode,
     modules: Modules,
+    notes: std::rc::Rc<NoteCache>,
 }
 
 impl BlockExecutor {
@@ -329,12 +331,14 @@ impl BlockExecutor {
             policy,
             fee_mode,
             modules: Modules::default(),
+            notes: Default::default(),
         }
     }
 
     /// Start a run: the node may have changed state since the last.
     pub(crate) fn begin_run(&self) {
         self.modules.clear();
+        self.notes.clear();
     }
 
     fn ir(&self, name: &str) -> Settled<Ir> {
@@ -679,6 +683,7 @@ impl BlockExecutor {
         let host = BlockHost::new(
             self.view.clone(),
             &self.modules,
+            self.notes.clone(),
             preparation.charges,
             inputs,
         )

@@ -16,6 +16,7 @@ mod deploy;
 pub(crate) use deploy::compile;
 pub(crate) mod features;
 mod matrict;
+pub(crate) use matrict::NoteCache;
 mod metadata;
 pub(crate) mod modules;
 pub(crate) mod random;
@@ -69,6 +70,7 @@ pub(crate) struct TxInputs {
 pub(crate) struct BlockHost<'a> {
     view: StateView,
     modules: &'a Modules,
+    notes: std::rc::Rc<NoteCache>,
     writes: HostWrites,
     charges: HostCharges,
     random: TxRandom,
@@ -84,12 +86,14 @@ impl<'a> BlockHost<'a> {
     pub(crate) fn new(
         view: StateView,
         modules: &'a Modules,
+        notes: std::rc::Rc<NoteCache>,
         charges: HostCharges,
         tx: TxInputs,
     ) -> Self {
         Self {
             view,
             modules,
+            notes,
             writes: HostWrites::default(),
             charges,
             random: TxRandom::new(&tx.context),

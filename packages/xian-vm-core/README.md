@@ -28,6 +28,9 @@ The experimental native XIAN pool calls `matrict.verify(action, record)`. The
 VM reserves 4,000 chi for a deposit or 40,000 for pay and withdrawal before
 decoding the record. Storage and execution cost additional chi. Only the
 canonical pool contract can use this syscall on an enabled chain.
+The executor retains up to 512 decoded notes per run. It rereads and charges
+each ledger entry, reuses bytes only for an exact match at the same index
+and verifies every proof. No verification result is cached.
 [Record format and authorization](../xian-matrict/PROTOCOL.md)
 
 ## Numeric profiles
@@ -375,7 +378,8 @@ foreign-storage calls need an explicit upgrade boundary.
 ## Local VM diagnostics
 
 Setting `XIAN_VM_TRACE_CALLS` or `XIAN_VM_TRACE_STATEMENTS` enables best-effort
-UTC diagnostic lines on stderr. Records contain bounded contract/function names,
+UTC diagnostic lines on stderr. Each VM instance reads both flags when
+it starts. Records contain bounded contract/function names,
 operation kinds, success/error status and the process ID for worker correlation.
 They omit caller/signer identifiers,
 arguments, return values, storage contents and exception text. Diagnostic sink

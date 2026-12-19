@@ -25,6 +25,7 @@ fn host<'a>(fixture: &Fixture, modules: &'a Modules) -> BlockHost<'a> {
     BlockHost::new(
         fixture.view.clone(),
         modules,
+        Default::default(),
         HostCharges::new(budget(100_000_000), true, "submission"),
         inputs(),
     )
@@ -182,6 +183,7 @@ fn a_metadata_change_past_the_budget_fails_as_the_python_host_reports_it() {
     let mut host = BlockHost::new(
         fixture.view.clone(),
         &modules,
+        Default::default(),
         HostCharges::new(shared.clone(), true, "con_entry"),
         inputs(),
     );
@@ -208,6 +210,7 @@ fn unmetered_metadata_changes_are_free() {
     let mut host = BlockHost::new(
         fixture.view.clone(),
         &modules,
+        Default::default(),
         HostCharges::new(budget(1), false, "submission"),
         inputs(),
     );
@@ -368,6 +371,7 @@ fn a_deployment_pays_for_its_source_before_compiling_it() {
     let mut poor = BlockHost::new(
         fixture.view.clone(),
         &modules,
+        Default::default(),
         HostCharges::new(budget(deployment_charge(broken) - 1), true, "submission"),
         inputs(),
     );
@@ -505,6 +509,7 @@ fn a_code_hash_charges_the_bytes_it_hashes_first() {
     let mut poor = BlockHost::new(
         fixture.view.clone(),
         &modules,
+        Default::default(),
         HostCharges::new(budget(10), true, "con_entry"),
         inputs(),
     );

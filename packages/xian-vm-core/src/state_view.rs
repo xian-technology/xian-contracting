@@ -46,6 +46,19 @@ impl StateView {
             .map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
     }
 
+    /// Compare a previously decoded entry against the same source as get().
+    /// Pending deletions shadow the committed value, even on a cache hit.
+    pub(crate) fn matches_raw(&self, key: &str, expected: &[u8]) -> Result<bool, String> {
+        if let Some(pending) = lock(&self.overlay).lookup(key) {
+            return Ok(pending.as_deref() == Some(expected));
+        }
+        let mut matches = false;
+        self.store
+            .read(key.as_bytes(), &mut |raw| matches = raw == Some(expected))
+            .map_err(|error| format!("reading {key:?}: {error}"))?;
+        Ok(matches)
+    }
+
     /// Presence alone controls account enrollment, including malformed stored
     /// records. Avoid copying or decoding several kilobytes to answer it.
     pub(crate) fn contains(&self, key: &str) -> Result<bool, String> {
@@ -402,6 +415,13 @@ pub(crate) mod tests {
             assert_eq!(fixture.view.get("h:b").unwrap(), Some(text("pending b")));
             assert_eq!(fixture.view.get("h:d").unwrap(), None);
             assert_eq!(fixture.view.get("h:x").unwrap(), None);
+            assert!(fixture.view.matches_raw("h:a", &encoded("h:a")).unwrap());
+            assert!(!fixture.view.matches_raw("h:b", &encoded("h:b")).unwrap());
+            assert!(fixture
+                .view
+                .matches_raw("h:b", &encoded("pending b"))
+                .unwrap());
+            assert!(!fixture.view.matches_raw("h:d", &encoded("h:d")).unwrap());
         }
     }
 

@@ -4,12 +4,71 @@ use crate::{VmExecutionError, VmValue};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use num_traits::ToPrimitive;
 use sha3::{Digest, Sha3_256};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 const POOL: &str = "con_native_shielded_pool";
 const PK_BYTES: usize = 3584;
 const RAW_PER_CHI: u64 = 1000;
 const DEPOSIT_CHI: u64 = 4000;
 const SPEND_CHI: u64 = 40000;
+
+const NOTE_TEXT_LEN: usize = xian_matrict::NOTE_BYTES.div_ceil(3) * 4;
+// At most 9.2 MiB of note payloads, even for disjoint rings.
+const MAX_NOTES: usize = 512;
+
+#[derive(Default)]
+pub(crate) struct NoteCache(RefCell<HashMap<u32, CachedNote>>);
+
+struct CachedNote {
+    stored: String,
+    bytes: Rc<[u8]>,
+}
+
+impl NoteCache {
+    pub(crate) fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    // Compare the entire stored value before skipping JSON and base64 decoding.
+    fn lookup(
+        &self,
+        index: u32,
+        view: &super::StateView,
+        key: &str,
+    ) -> Result<Option<Rc<[u8]>>, String> {
+        if let Some(note) = self.0.borrow().get(&index) {
+            if view.matches_raw(key, note.stored.as_bytes())? {
+                return Ok(Some(note.bytes.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    fn append(&self, index: u32, note: String, ring: &mut Vec<u8>) -> Result<(), VmExecutionError> {
+        let offset = ring.len();
+        ring.resize(offset + xian_matrict::NOTE_BYTES, 0);
+        let bytes = &mut ring[offset..];
+        if STANDARD
+            .decode_slice(note.as_bytes(), bytes)
+            .map_err(host_runtime_error)?
+            != bytes.len()
+        {
+            return Err(host_runtime_error("invalid ledger note"));
+        }
+        let mut entries = self.0.borrow_mut();
+        if entries.len() < MAX_NOTES {
+            // Successfully decoded standard base64 needs no JSON escapes.
+            entries.insert(
+                index,
+                CachedNote {
+                    stored: format!(r#""{note}""#),
+                    bytes: Rc::from(&*bytes),
+                },
+            );
+        }
+        Ok(())
+    }
+}
 
 type Served = Result<VmValue, VmExecutionError>;
 
@@ -77,24 +136,26 @@ impl BlockHost<'_> {
         }
         for index in refs {
             let key = format!("{POOL}.notes:{index}");
+            let cost = 2 * (NOTE_TEXT_LEN + key.len()) as u64;
+            if let Some(bytes) = self
+                .notes
+                .lookup(index, &self.view, &key)
+                .map_err(|error| self.halt(super::fault(error)))?
+            {
+                self.charges.record(cost)?;
+                ring.extend_from_slice(&bytes);
+                continue;
+            }
             let Some(VmValue::String(note)) = self.matrict_state(&key)? else {
                 return Err(host_runtime_error(
                     "unknown committed native XIAN ring member",
                 ));
             };
-            if note.len() != xian_matrict::NOTE_BYTES.div_ceil(3) * 4 {
+            if note.len() != NOTE_TEXT_LEN {
                 return Err(host_runtime_error("invalid ledger note length"));
             }
-            self.charges.record(2 * (note.len() + key.len()) as u64)?;
-            let offset = ring.len();
-            ring.resize(offset + xian_matrict::NOTE_BYTES, 0);
-            if STANDARD
-                .decode_slice(note.as_bytes(), &mut ring[offset..])
-                .map_err(host_runtime_error)?
-                != xian_matrict::NOTE_BYTES
-            {
-                return Err(host_runtime_error("invalid ledger note"));
-            }
+            self.charges.record(cost)?;
+            self.notes.append(index, note, &mut ring)?;
         }
         let VmValue::String(chain_id) = &self.tx.context.chain_id else {
             return Err(host_runtime_error("private XIAN pool requires chain ID"));
@@ -136,5 +197,55 @@ impl BlockHost<'_> {
                     .unwrap_or(VmValue::None),
             ),
         ]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_reuse_requires_identical_contents_and_is_bounded() {
+        use crate::state_view::tests::{encoded, Fixture};
+        let cache = NoteCache::default();
+        let mut ring = Vec::new();
+        for byte in [1, 1, 2] {
+            cache
+                .append(
+                    3,
+                    STANDARD.encode([byte; xian_matrict::NOTE_BYTES]),
+                    &mut ring,
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            ring,
+            [1, 1, 2]
+                .into_iter()
+                .flat_map(|b| [b; xian_matrict::NOTE_BYTES])
+                .collect::<Vec<_>>()
+        );
+        let current = encoded(&STANDARD.encode([2; xian_matrict::NOTE_BYTES]));
+        let fixture = Fixture::new(
+            "cached_note",
+            &[("key", &current), ("other", &current)],
+            &[("other", Some("changed"))],
+        );
+        let hit = cache.lookup(3, &fixture.view, "key").unwrap().unwrap();
+        assert_eq!(&*hit, &[2; xian_matrict::NOTE_BYTES]);
+        assert!(cache.lookup(3, &fixture.view, "other").unwrap().is_none());
+        assert!(cache.lookup(3, &fixture.view, "missing").unwrap().is_none());
+        assert!(cache
+            .append(3, "!".repeat(NOTE_TEXT_LEN), &mut ring)
+            .is_err());
+        let note = STANDARD.encode([0; xian_matrict::NOTE_BYTES]);
+        for i in 0..=MAX_NOTES {
+            ring.clear();
+            cache.append(i as u32, note.clone(), &mut ring).unwrap();
+            assert_eq!(ring.len(), xian_matrict::NOTE_BYTES);
+        }
+        assert_eq!(cache.0.borrow().len(), MAX_NOTES);
+        cache.clear();
+        assert!(cache.0.borrow().is_empty());
     }
 }
