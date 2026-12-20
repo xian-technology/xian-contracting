@@ -52,4 +52,4 @@ FILENAME_LEN_MAX = 255
 DEFAULT_CHI = 100_000
 TRANSACTION_BASE_CHI = 5
 
-STORAGE_HOME = Path().home().joinpath(".cometbft/xian")
+STORAGE_HOME = Path().home().joinpath(".xian/xian")

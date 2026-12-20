@@ -23,7 +23,7 @@ def test_home(tmp_path):
 
 @pytest.fixture
 def node_home(test_home):
-    home = test_home / ".cometbft"
+    home = test_home / ".xian"
     home.mkdir(parents=True)
     return home
 

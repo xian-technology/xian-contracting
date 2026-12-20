@@ -32,7 +32,7 @@ Pinned historical capture environments are documented separately in
 ## State Isolation
 
 Each test receives a private `test_home`, with `node_home` at
-`test_home/.cometbft` and default contract storage at `node_home/xian`.
+`test_home/.xian` and default contract storage at `node_home/xian`.
 The autouse fixture sets `HOME` and `contracting.constants.STORAGE_HOME`
 consistently, so a subprocess inheriting the test environment opens the same
 default storage as its parent. Tests that need independent stores should pass

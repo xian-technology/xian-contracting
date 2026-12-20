@@ -24,7 +24,7 @@ like a write:
 - reject return values of `VM_WRITE_MAX_BYTES` (128 KiB) or more
 
 Without the price, a 500k chi block could carry about 500 MB of receipts that
-every node builds, sends to CometBFT and stores (one 105 MB receipt stalled a
+every node builds, sends to the consensus node and stores (one 105 MB receipt stalled a
 localnet block for about 14 s).
 
 This should remain deterministic and versioned as part of the execution policy.

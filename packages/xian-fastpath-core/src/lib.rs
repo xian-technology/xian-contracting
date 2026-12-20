@@ -117,7 +117,7 @@ fn canonical_transaction(text: String, document: Value) -> Result<DecodedTransac
 }
 
 /// The JSON text inside the hex wire encoding. Only lowercase hex is read:
-/// CometBFT names a transaction by the hash of its wire bytes, so one signed
+/// Xian names a transaction by the hash of its wire bytes, so one signed
 /// document has exactly one spelling.
 fn wire_text(raw: &[u8]) -> Result<String> {
     let hex_text =

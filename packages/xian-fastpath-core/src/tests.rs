@@ -84,7 +84,7 @@ fn only_the_canonical_spelling_decodes() {
 
 #[test]
 fn only_lowercase_wire_hex_decodes() {
-    // CometBFT identifies a transaction by the hash of these bytes: one
+    // Xian identifies a transaction by the hash of these bytes: one
     // signed document must have exactly one wire spelling, or anyone can
     // relay a copy under another hash.
     let lower = wire(&signed(payload()));

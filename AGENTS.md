@@ -43,7 +43,7 @@
 ## Notes
 - `tests/conftest.py` gives each test a private HOME, node home, and default
   storage directory. Collection imports use a separate temporary home per
-  pytest process, so tests do not access the host's `~/.cometbft`.
+  pytest process, so tests do not access the host's `~/.xian`.
 - Review `examples/` and release helpers critically before expanding them; do not add convenience tooling that belongs in `xian-cli` or `xian-stack`.
 - If you touch metering, tracing, imports, or storage encoding, assume the change is consensus-sensitive and test accordingly.
 

@@ -343,7 +343,7 @@ def open_client(home: Path, probes):
     from contracting import constants
     from contracting.local import ContractingClient
 
-    constants.STORAGE_HOME = home / ".cometbft" / "xian"
+    constants.STORAGE_HOME = home / ".xian" / "xian"
     client = ContractingClient(signer=SIGNER)
     client.flush()
     client.submit(HELPER_SOURCE, name=HELPER)

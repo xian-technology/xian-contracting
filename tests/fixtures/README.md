@@ -5,7 +5,7 @@
 sibling checkout, which their CI already provides.
 
 Each case pins the payload, canonical signing string, Ed25519 signature, and
-complete JSON transaction. Submitted CometBFT bytes are the ASCII hex encoding
+complete JSON transaction. Submitted Xian bytes are the ASCII hex encoding
 of that JSON's UTF-8 bytes. The private key is synthetic test material.
 
 The golden strings were calculated independently using Python's sorted JSON
