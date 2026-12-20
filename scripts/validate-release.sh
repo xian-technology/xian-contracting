@@ -54,6 +54,7 @@ cargo check --locked --manifest-path packages/xian-vm-core/Cargo.toml --features
 cargo check --locked --manifest-path packages/xian-vm-core/Cargo.toml --target wasm32-unknown-unknown \
   --no-default-features --features wasm
 cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml
+cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml --no-default-features --features validator --test validator
 npm --prefix packages/xian-compiler-core/npm test
 npm --prefix packages/xian-vm-core/npm test
 

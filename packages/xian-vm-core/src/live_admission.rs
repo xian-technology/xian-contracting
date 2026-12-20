@@ -12,7 +12,7 @@ type Decision = Result<(), String>;
 
 /// An ambiguous stored value or amount is left to the application, which
 /// defines how to report irregular state and non-numeric inputs.
-pub(crate) fn check(
+pub fn check(
     payload: &Value,
     expected_authority: Option<(&[u8], &[u8])>,
     environment: &LmdbEnv,
@@ -73,7 +73,7 @@ fn read_value(state: &Txn<'_>, key: &str) -> Result<Option<VmValue>, LmdbError> 
     })
 }
 
-pub(crate) fn nonce_key(sender: &str) -> String {
+pub fn nonce_key(sender: &str) -> String {
     format!("__n.{sender}:")
 }
 
@@ -90,7 +90,7 @@ const MAX_NONCE_JUMP: u64 = 1024;
 
 /// Shared by committed-state admission and ABCI's ordered block checks.
 /// A fresh sender has the same number of choices, beginning at zero.
-pub(crate) fn validate_nonce(nonce: u64, latest: Option<u64>) -> Decision {
+pub fn validate_nonce(nonce: u64, latest: Option<u64>) -> Decision {
     let limit = match latest {
         Some(n) if nonce <= n => {
             return Err(format!(
@@ -108,7 +108,7 @@ pub(crate) fn validate_nonce(nonce: u64, latest: Option<u64>) -> Decision {
     Ok(())
 }
 
-fn check_chi(supplied: u64, min_chi: u64, max_chi: Option<u64>) -> Decision {
+pub fn check_chi(supplied: u64, min_chi: u64, max_chi: Option<u64>) -> Decision {
     let Some(limit) = max_chi else {
         return Ok(());
     };

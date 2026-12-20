@@ -160,7 +160,7 @@ fn sequence_parts(value: &VmValue) -> Option<(&[VmValue], &str, &str)> {
     }
 }
 
-fn escape_character(result: &mut String, ch: char, quote: char) {
+pub fn escape_character(result: &mut String, ch: char, quote: char) {
     match ch {
         '\\' => result.push_str("\\\\"),
         '\n' => result.push_str("\\n"),

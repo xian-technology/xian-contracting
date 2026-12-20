@@ -30,7 +30,7 @@ pub fn storage_key_error(key: &str) -> Option<String> {
 /// A store of committed entries. Errors are the backend's failure text (a
 /// host fault: the node halts).
 #[cfg(any(feature = "engine", test))]
-pub(crate) trait CommittedStore: Send + Sync {
+pub trait CommittedStore: Send + Sync {
     /// Call `read` with the bytes stored at `key` (`None`: no entry).
     fn read(&self, key: &[u8], read: &mut dyn FnMut(Option<&[u8]>)) -> Result<(), String>;
 

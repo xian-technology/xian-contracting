@@ -22,10 +22,10 @@ pub(crate) fn lock(state: &Mutex<BlockState>) -> MutexGuard<'_, BlockState> {
 }
 
 /// A stored value, or `None` for a pending deletion.
-pub(crate) type Stored = Option<Arc<[u8]>>;
+pub type Stored = Option<Arc<[u8]>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum BlockStateError {
+pub enum BlockStateError {
     ScopeOpen(&'static str),
     NoScope,
 }
@@ -55,18 +55,18 @@ struct Journal {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BlockState {
+pub struct BlockState {
     writes: BTreeMap<String, Stored>,
     scope: Option<Journal>,
 }
 
 impl BlockState {
     /// `None` when the overlay does not hold `key`; otherwise its entry.
-    pub(crate) fn lookup(&self, key: &str) -> Option<&Stored> {
+    pub fn lookup(&self, key: &str) -> Option<&Stored> {
         self.writes.get(key)
     }
 
-    pub(crate) fn write(&mut self, key: &str, value: Stored) {
+    pub fn write(&mut self, key: &str, value: Stored) {
         if let Some(journal) = self.scope.as_mut() {
             if journal.touched.insert(key.to_owned()) {
                 journal
@@ -78,7 +78,7 @@ impl BlockState {
     }
 
     /// Entries whose key starts with `prefix`, in key order.
-    pub(crate) fn items<'a>(
+    pub fn items<'a>(
         &'a self,
         prefix: &'a str,
     ) -> impl Iterator<Item = (&'a String, &'a Stored)> + 'a {
@@ -115,7 +115,7 @@ impl BlockState {
     /// Persist the pending entries (in key order) with `persist`; the overlay
     /// is cleared only when it succeeds, so a failed commit leaves the block
     /// intact for a retry.
-    pub(crate) fn commit<E>(
+    pub fn commit<E>(
         &mut self,
         persist: impl FnOnce(&BTreeMap<String, Stored>) -> std::result::Result<(), E>,
     ) -> Result<std::result::Result<(), E>> {

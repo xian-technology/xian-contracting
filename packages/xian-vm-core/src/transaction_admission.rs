@@ -11,11 +11,11 @@ use xian_fastpath_core::{
 };
 
 /// The decoded transaction document if `raw` is admitted for `chain_id`.
-pub(crate) fn admit_transaction(raw: &[u8], chain_id: &str) -> Result<Value, AdmissionError> {
+pub fn admit_transaction(raw: &[u8], chain_id: &str) -> Result<Value, AdmissionError> {
     admit_decoded(decode_transaction(raw)?, chain_id)
 }
 
-pub(crate) fn admit_transaction_with_chi_limit(
+pub fn admit_transaction_with_chi_limit(
     raw: &[u8],
     chain_id: &str,
     max_chi: u64,
@@ -31,7 +31,7 @@ fn admit_decoded(decoded: DecodedTransaction, chain_id: &str) -> Result<Value, A
     Ok(decoded.document)
 }
 
-pub(crate) fn compact_candidate<'a>(
+pub fn compact_candidate<'a>(
     raw: &'a [u8],
     chain_id: &str,
 ) -> Result<xian_fastpath_core::compact_account::CompactAccount<'a>, AdmissionError> {
@@ -45,7 +45,7 @@ pub(crate) fn compact_candidate<'a>(
 
 /// Structural decoding only. The caller must verify account proofs against
 /// committed state before admitting, executing or caching a decision.
-pub(crate) fn account_candidate(raw: &[u8], chain_id: &str) -> Result<Value, AdmissionError> {
+pub fn account_candidate(raw: &[u8], chain_id: &str) -> Result<Value, AdmissionError> {
     use xian_fastpath_core::compact_account;
     if raw.starts_with(compact_account::TAG) {
         return compact_candidate(raw, chain_id).map(|compact| compact.into_document());

@@ -163,6 +163,9 @@ jobs:
       - name: Run VM core Rust tests
         run: cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml
 
+      - name: Verify the native validator host without Python bindings
+        run: cargo test --locked --manifest-path packages/xian-vm-core/Cargo.toml --no-default-features --features validator --test validator
+
       - name: Run native support tests
         run: uv run pytest -q tests/unit/test_native_host_independence.py tests/integration/test_chi_deduction.py
 

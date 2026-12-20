@@ -4,13 +4,13 @@
 use crate::VmValue;
 use num_traits::ToPrimitive;
 
-pub(crate) const POLICY_KEY: &str = "_accounts.policy";
+pub const POLICY_KEY: &str = "_accounts.policy";
 
-pub(crate) fn record_key(owner: &str) -> String {
+pub fn record_key(owner: &str) -> String {
     format!("_accounts.records:{owner}")
 }
 
-pub(crate) fn allows_classical(policy: Option<&VmValue>) -> bool {
+pub fn allows_classical(policy: Option<&VmValue>) -> bool {
     let Some(value) = policy else { return true };
     policy_version(value) == Some(1)
 }

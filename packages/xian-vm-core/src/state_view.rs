@@ -10,24 +10,24 @@ use std::sync::{Arc, Mutex};
 use std::vec::IntoIter;
 
 #[derive(Clone)]
-pub(crate) struct StateView {
+pub struct StateView {
     store: Arc<dyn CommittedStore>,
     overlay: Arc<Mutex<BlockState>>,
 }
 
 impl StateView {
-    pub(crate) fn new(store: Arc<dyn CommittedStore>, overlay: Arc<Mutex<BlockState>>) -> Self {
+    pub fn new(store: Arc<dyn CommittedStore>, overlay: Arc<Mutex<BlockState>>) -> Self {
         Self { store, overlay }
     }
 
-    pub(crate) fn overlay(&self) -> &Arc<Mutex<BlockState>> {
+    pub fn overlay(&self) -> &Arc<Mutex<BlockState>> {
         &self.overlay
     }
 
     /// The value at `key` as `Driver.get` returns it: `None` when it is
     /// missing or pending deletion. A read or decode failure is a host fault,
     /// described by the error.
-    pub(crate) fn get(&self, key: &str) -> Result<Option<VmValue>, String> {
+    pub fn get(&self, key: &str) -> Result<Option<VmValue>, String> {
         let pending = lock(&self.overlay).lookup(key).cloned();
         let stored = match pending {
             Some(entry) => entry.as_deref().map(decode_stored_value),
@@ -61,7 +61,7 @@ impl StateView {
 
     /// Presence alone controls account enrollment, including malformed stored
     /// records. Avoid copying or decoding several kilobytes to answer it.
-    pub(crate) fn contains(&self, key: &str) -> Result<bool, String> {
+    pub fn contains(&self, key: &str) -> Result<bool, String> {
         if let Some(pending) = lock(&self.overlay).lookup(key) {
             return Ok(pending.is_some());
         }
@@ -77,7 +77,7 @@ impl StateView {
     /// the scan reaches them: the metered visitor may stop after one entry
     /// even if earlier transactions wrote a large overlay under this prefix.
     /// A read or decode failure is a host fault, described by the error.
-    pub(crate) fn visit_prefix(
+    pub fn visit_prefix(
         &self,
         prefix: &str,
         visit: &mut dyn FnMut(String, VmValue) -> bool,

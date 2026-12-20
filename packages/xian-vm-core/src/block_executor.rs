@@ -76,18 +76,18 @@ const NOT_OWNER: &str = "Caller is not the owner!";
 
 /// The chain fee policy of the block (`xian.fee_policy.TxFeePolicy`).
 #[derive(Clone, Debug)]
-pub(crate) struct BlockPolicy {
+pub struct BlockPolicy {
     /// Chain policies meter execution; system transactions (epoch
     /// rebalance, evidence penalties) run unmetered: the VM meter is off and
     /// a failure is not charged.
-    pub(crate) meter_execution: bool,
-    pub(crate) charge_fees: bool,
-    pub(crate) distribute_fee_rewards: bool,
+    pub meter_execution: bool,
+    pub charge_fees: bool,
+    pub distribute_fee_rewards: bool,
     /// The zk runtime feature when chain state does not set it (the
     /// features installed on the node's driver).
-    pub(crate) zk_enabled_without_state: bool,
+    pub zk_enabled_without_state: bool,
     /// Keys contract effects may not write (the execution policy).
-    pub(crate) protected_keys: Vec<String>,
+    pub protected_keys: Vec<String>,
 }
 
 /// How a transaction's fee is settled.
@@ -122,28 +122,28 @@ impl FeeMode {
 pub(crate) use crate::transaction_inputs::PreparedTx;
 
 /// What the receipt of an executed transaction is built from.
-pub(crate) struct TxOutcome {
-    pub(crate) status: i32,
+pub struct TxOutcome {
+    pub status: i32,
     /// The return value, or the failure text.
-    pub(crate) result: VmValue,
-    pub(crate) exception: Option<VmException>,
+    pub result: VmValue,
+    pub exception: Option<VmException>,
     /// The staged writes in key order.
-    pub(crate) writes: Vec<(String, VmValue)>,
-    pub(crate) events: Vec<VmEvent>,
-    pub(crate) chi_used: BigInt,
+    pub writes: Vec<(String, VmValue)>,
+    pub events: Vec<VmEvent>,
+    pub chi_used: BigInt,
     /// `None` when rewards were not computed.
-    pub(crate) rewards: Option<TxRewards>,
+    pub rewards: Option<TxRewards>,
     /// The chi rate the fee was priced at (`None`: no fees charged).
-    pub(crate) chi_rate: Option<BigInt>,
+    pub chi_rate: Option<BigInt>,
     /// How many writes `execute_vm_transaction` reports for the transaction:
     /// a success's writes and fee refund before reward deltas; none for a
     /// failure, whose fee is metered after it.
-    pub(crate) output_writes: usize,
+    pub output_writes: usize,
     /// The raw cost per contract (VM and host), in contract order.
-    pub(crate) contract_costs: Vec<(String, BigInt)>,
+    pub contract_costs: Vec<(String, BigInt)>,
     /// Whether the transaction failed because its contract cannot run in
     /// current chain state (`ContractPreparationError`).
-    pub(crate) unprepared: bool,
+    pub unprepared: bool,
 }
 
 /// The state a transaction's rewards read: each validator's stake (self
@@ -310,7 +310,7 @@ impl Execution {
     }
 }
 
-pub(crate) struct BlockExecutor {
+pub struct BlockExecutor {
     view: StateView,
     policy: BlockPolicy,
     fee_mode: FeeMode,
@@ -320,7 +320,7 @@ pub(crate) struct BlockExecutor {
 
 impl BlockExecutor {
     /// The executor of a block's transactions: fees are reserved.
-    pub(crate) fn new(view: StateView, policy: BlockPolicy) -> Self {
+    pub fn new(view: StateView, policy: BlockPolicy) -> Self {
         Self::settling(view, policy, FeeMode::Reserved)
     }
 
@@ -336,7 +336,7 @@ impl BlockExecutor {
     }
 
     /// Start a run: the node may have changed state since the last.
-    pub(crate) fn begin_run(&self) {
+    pub fn begin_run(&self) {
         self.modules.clear();
         self.notes.clear();
     }
@@ -379,7 +379,7 @@ impl BlockExecutor {
     }
 
     /// The transaction, executed and staged.
-    pub(crate) fn execute(&self, tx: &PreparedTx) -> Settled<TxOutcome> {
+    pub fn execute(&self, tx: &PreparedTx) -> Settled<TxOutcome> {
         let rate = self.chi_rate()?;
         // Admission takes only 64-hex senders: the key is always storable.
         let balance_key = format!("currency.balances:{}", tx.sender);

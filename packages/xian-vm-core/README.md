@@ -33,6 +33,19 @@ each ledger entry, reuses bytes only for an exact match at the same index
 and verifies every proof. No verification result is cached.
 [Record format and authorization](../xian-matrict/PROTOCOL.md)
 
+## Native validator host
+
+Enable the opt-in `validator` Cargo feature to use `xian_vm_core::validator`
+from a native Rust application. It enables the shared engine and LMDB
+without pulling in Python. This interface is for matching source checkouts.
+The host supplies live policy and authorization checks, block order and the
+commit boundary. The engine executes prepared transactions against the host's
+overlay. The application must discard an interrupted run before retrying.
+
+Run the external Rust host tests with
+`cargo test --locked --no-default-features --features validator --test validator`.
+They exercise nonce staging, root rollback and a signed, metered contract call.
+
 ## Numeric profiles
 
 The chain selects a profile for artifact admission and execution. Every module

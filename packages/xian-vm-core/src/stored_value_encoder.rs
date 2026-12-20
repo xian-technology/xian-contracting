@@ -23,13 +23,13 @@ fn refused(reason: impl Into<String>) -> VmExecutionError {
 }
 
 /// The stored-value bytes of `value`.
-pub(crate) fn encode_stored_value(value: &VmValue) -> Result<Vec<u8>> {
+pub fn encode_stored_value(value: &VmValue) -> Result<Vec<u8>> {
     let mut writer = Writer::default();
     writer.value(value, 0)?;
     Ok(writer.out.into_bytes())
 }
 
-#[cfg(feature = "python-extension")]
+#[cfg(any(feature = "python-extension", feature = "validator"))]
 pub(crate) fn write_scalar(out: &mut String, value: &VmValue) -> Result<()> {
     let mut writer = Writer {
         out: std::mem::take(out),
@@ -221,7 +221,7 @@ pub(crate) fn write_string(out: &mut String, text: &str) {
 }
 
 /// The set codec's JSON envelope, written like the rest of the value.
-fn write_json(out: &mut String, value: &Value) {
+pub fn write_json(out: &mut String, value: &Value) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),

@@ -26,7 +26,7 @@ use xian_fastpath_core::{canonical_json, decode_transaction};
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
 /// One transaction's inputs, as the Python node converted them.
-pub(crate) struct PreparedTx {
+pub struct PreparedTx {
     pub(crate) sender: String,
     pub(crate) contract: String,
     pub(crate) function: String,
@@ -43,17 +43,17 @@ pub(crate) struct PreparedTx {
 
 /// What every transaction of a block shares (`current_block_meta`).
 #[derive(Clone, Debug)]
-pub(crate) struct BlockMeta {
+pub struct BlockMeta {
     /// The block time in nanoseconds since the epoch.
-    pub(crate) nanos: i64,
-    pub(crate) height: VmValue,
-    pub(crate) hash: VmValue,
-    pub(crate) chain_id: VmValue,
+    pub nanos: i64,
+    pub height: VmValue,
+    pub hash: VmValue,
+    pub chain_id: VmValue,
 }
 
 /// The transaction `raw` as the block executor runs it, or `None` for bytes
 /// admission refuses.
-pub(crate) fn prepared_tx(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
+pub fn prepared_tx(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
     use xian_fastpath_core::compact_account;
     if raw.starts_with(compact_account::TAG) {
         let compact = compact_account::decode(raw).ok()?;
@@ -71,12 +71,8 @@ pub(crate) fn prepared_tx(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
 
 /// A structural cache hit for these exact bytes avoids a second JSON parse.
 /// The legacy metered size counts ASCII escapes, the compact size counts the wire.
-#[cfg(feature = "python-extension")]
-pub(crate) fn prepared_cached_tx(
-    raw: &[u8],
-    document: &Value,
-    meta: &BlockMeta,
-) -> Option<PreparedTx> {
+#[cfg(any(feature = "python-extension", feature = "validator"))]
+pub fn prepared_cached_tx(raw: &[u8], document: &Value, meta: &BlockMeta) -> Option<PreparedTx> {
     let size = if raw.starts_with(xian_fastpath_core::compact_account::TAG) {
         raw.len()
     } else {
@@ -290,7 +286,13 @@ fn ascii_json_size(text: &str) -> usize {
 mod tests;
 
 impl PreparedTx {
-    pub(crate) fn with_minimum(mut self, minimum: u64) -> Result<Self, &'static str> {
+    /// The account whose nonce should be staged after admission.
+    #[cfg(feature = "validator")]
+    pub fn sender(&self) -> &str {
+        &self.sender
+    }
+
+    pub fn with_minimum(mut self, minimum: u64) -> Result<Self, &'static str> {
         if minimum > 0 && self.chi_budget < BigInt::from(minimum) {
             return Err("Transaction chi_supplied is below the minimum");
         }

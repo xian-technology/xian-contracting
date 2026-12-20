@@ -102,7 +102,7 @@ pub(crate) type Credits = Vec<(String, VmDecimal)>;
 pub(crate) type RewardBuckets = [(RewardKind, Credits); 4];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TxRewards {
+pub struct TxRewards {
     /// `None` when no reward was paid.
     pub(crate) rewards: Option<RewardBuckets>,
     /// Balance deltas by storage key.

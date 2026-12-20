@@ -45,9 +45,9 @@ mod memory_store;
 mod metering;
 #[cfg(any(feature = "engine", test))]
 mod module_cache;
-#[cfg(any(feature = "engine", test))]
+#[cfg(any(feature = "python-extension", feature = "wasm", test))]
 mod panic_guard;
-#[cfg(feature = "python-extension")]
+#[cfg(any(feature = "python-extension", feature = "validator"))]
 mod receipt_wire;
 #[cfg(any(feature = "wasm", test))]
 mod sandbox;
@@ -65,12 +65,14 @@ mod storage_scan;
 mod stored_value;
 #[cfg(any(feature = "engine", test))]
 mod stored_value_encoder;
-#[cfg(any(feature = "python-extension", test))]
+#[cfg(any(feature = "python-extension", feature = "validator", test))]
 mod transaction_admission;
 #[cfg(any(feature = "engine", test))]
 mod transaction_inputs;
 #[cfg(any(feature = "engine", test))]
 mod tx_rewards;
+#[cfg(feature = "validator")]
+pub mod validator;
 mod values;
 mod work_meter;
 
@@ -89,7 +91,7 @@ pub use values::*;
 
 #[cfg(feature = "python-extension")]
 mod block_state_python;
-#[cfg(feature = "python-extension")]
+#[cfg(any(feature = "python-extension", feature = "validator"))]
 mod live_admission;
 #[cfg(feature = "python-extension")]
 mod lmdb_python;

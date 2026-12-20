@@ -12,7 +12,7 @@ use num_traits::{Signed, Zero};
 /// Why the Rust path stops on a transaction: a host fault (unreadable
 /// state, or chain state the node refuses to run on): the node halts.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Stop {
+pub enum Stop {
     Fault(String),
 }
 

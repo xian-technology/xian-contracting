@@ -38,24 +38,20 @@ impl HashedKeys {
 /// A tree with at most one prepared block. Its undo log holds only changed
 /// keys and previous leaf hashes, never the values or the block overlay.
 #[derive(Default)]
-pub(crate) struct StagedRoot {
+pub struct StagedRoot {
     pub(crate) tree: StateRootTree,
     undo: Vec<(String, Option<Hash>)>,
 }
 
 impl StagedRoot {
-    pub(crate) fn new(tree: StateRootTree) -> Self {
+    pub fn new(tree: StateRootTree) -> Self {
         Self {
             tree,
             undo: Vec::new(),
         }
     }
 
-    pub(crate) fn prepare(
-        &mut self,
-        overlay: &BlockState,
-        hashed: &HashedKeys,
-    ) -> Result<Hash, String> {
+    pub fn prepare(&mut self, overlay: &BlockState, hashed: &HashedKeys) -> Result<Hash, String> {
         self.rollback();
         // Commit persists even unhashed keys. Validate all keys in storage
         // order before changing the first leaf.
@@ -89,11 +85,11 @@ impl StagedRoot {
         }
     }
 
-    pub(crate) fn commit(&mut self) {
+    pub fn commit(&mut self) {
         self.undo.clear();
     }
 
-    pub(crate) fn rollback(&mut self) {
+    pub fn rollback(&mut self) {
         while let Some((key, previous)) = self.undo.pop() {
             self.apply(&key, previous);
         }
@@ -101,7 +97,7 @@ impl StagedRoot {
 }
 
 #[derive(Debug)]
-pub(crate) enum StorageRootError {
+pub enum StorageRootError {
     /// The store failed (its failure text).
     Store(String),
     /// A stored key that is not UTF-8 text (the node only writes text keys).
@@ -109,7 +105,7 @@ pub(crate) enum StorageRootError {
 }
 
 /// The tree of every hashed entry committed in `store`, from one snapshot.
-pub(crate) fn storage_state_root(
+pub fn storage_state_root(
     store: &dyn CommittedStore,
     hashed: &HashedKeys,
 ) -> Result<StateRootTree, StorageRootError> {

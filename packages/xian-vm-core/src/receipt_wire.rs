@@ -4,7 +4,7 @@ use crate::stored_value_encoder::{write_scalar, write_string};
 use crate::tx_rewards::{Credits, RewardRecord, TxRewards};
 use crate::{VmExecutionError, VmValue};
 
-pub(crate) fn encode_receipt(
+pub fn encode_receipt(
     hash: &str,
     outcome: &TxOutcome,
     failure: Option<&str>,
@@ -79,7 +79,7 @@ fn value(out: &mut String, item: &VmValue) -> Result<(), VmExecutionError> {
     Ok(())
 }
 
-fn bytes_repr(bytes: &[u8]) -> String {
+pub fn bytes_repr(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
 
     let quote = if bytes.contains(&b'\'') && !bytes.contains(&b'"') {

@@ -27,6 +27,8 @@ lmdb = ["dep:cc"]
 # The transaction engine (block executor, host, state view); the bindings
 # below enable it.
 engine = []
+# Direct access to the block engine for native validator hosts.
+validator = ["engine", "lmdb"]
 python-extension = [
     "engine",
     "lmdb",
