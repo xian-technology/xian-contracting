@@ -336,6 +336,23 @@ The crate ships a small PyO3/maturin surface for integration work:
   least-recently-used entries against both limits and can be disabled with a
   zero limit. `stats()` reports hits, misses, evictions, entries and the
   conservative byte charge for retained wire bytes and native documents.
+- `select_proposal(raws, batch, byte_limit, compact_prefix)` and
+  `admit_batch(raws, batch, on_error, on_success)` use a fresh admission
+  context for each pass. The host resolves current authority and fee rules.
+  Selection tracks byte and chi budgets and orders contiguous compact spends.
+  Ordered validation stops at the first rejection when `on_success` is absent.
+  During finalization it reports deterministic refusals and propagates host
+  faults.
+- `BlockSession(driver)` coordinates one block at a time. `begin` orders
+  evidence, clock services and admission, and captures admitted nonces.
+  Run the executor to completion before calling `receipts`. This stages
+  nonces even for failed calls. `finalize` runs penalty and epoch services
+  and asks the host to prepare updates and the root before detaching the
+  overlay. `commit` persists the marker with that overlay, then commits the
+  staged root. A failed atomic write keeps the overlay hidden for retry.
+  On interrupted execution, wait for the worker and call `rollback` before
+  using the driver again. The host supplies the chain-specific services,
+  owns serialization of requests and controls publication.
 - `BlockExecutor`: a block's transactions from their wire bytes, with fees,
   rewards and receipts. Fees and rewards use `ContractingDecimal` arithmetic
   (`settlement.rs`, `tx_rewards.rs`): paid mode charges execution chi plus half
@@ -349,6 +366,10 @@ The crate ships a small PyO3/maturin surface for integration work:
   releases each successful result and reward breakdown after encoding it.
   The Python projection still carries writes and events for ABCI. Failures
   retain their structured details for the host's error formatter.
+  `add_batch` accepts already admitted document and wire pairs and queues
+  them together. It may reuse a cached document for the exact wire bytes.
+  Execution context, fee minimums and transition charges are rebuilt for
+  the current block.
 - `execute_tx(environment, overlay, ...)`: one call by the block executor's
   rules over any `BlockState` (pass `overlay.snapshot()` to drop the
   effects); the simulator, contract views, genesis deploys and the local

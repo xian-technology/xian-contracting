@@ -73,9 +73,13 @@ fn read_value(state: &Txn<'_>, key: &str) -> Result<Option<VmValue>, LmdbError> 
     })
 }
 
+pub(crate) fn nonce_key(sender: &str) -> String {
+    format!("__n.{sender}:")
+}
+
 fn check_nonce(state: &Txn<'_>, sender: &str, nonce: u64) -> Result<Option<Decision>, LmdbError> {
     // This is the committed key written by ABCI NonceStorage.key.
-    Ok(match read_value(state, &format!("__n.{sender}:"))? {
+    Ok(match read_value(state, &nonce_key(sender))? {
         Some(VmValue::None) => Some(validate_nonce(nonce, None)),
         Some(VmValue::Int(latest)) => latest.to_u64().map(|n| validate_nonce(nonce, Some(n))),
         _ => None,

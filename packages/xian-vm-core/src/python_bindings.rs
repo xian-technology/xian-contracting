@@ -1,6 +1,8 @@
 use crate::interpreter::numeric_v2;
 #[path = "block_executor_python.rs"]
 mod block_executor_python;
+#[path = "block_session_python.rs"]
+mod block_session_python;
 #[path = "random_python.rs"]
 mod random_python;
 #[path = "settlement_python.rs"]
@@ -548,6 +550,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::block_state_python::register(module)?;
     settlement_python::register(module)?;
     block_executor_python::register(module)?;
+    module.add_class::<block_session_python::BlockSession>()?;
     single_tx_python::register(module)?;
     random_python::register(module)?;
     transaction_admission_python::register(module)?;
