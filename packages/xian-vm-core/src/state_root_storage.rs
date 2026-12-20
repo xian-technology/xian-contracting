@@ -3,8 +3,9 @@
 //! leaf commits to the stored bytes themselves (see `state_root.rs`).
 // The browser build runs single transactions: block-only parts are unused there.
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
-use crate::committed_store::CommittedStore;
-use crate::state_root::{leaf_hash, StateRootTree, TreeBuilder};
+use crate::block_state::BlockState;
+use crate::committed_store::{storage_key_error, CommittedStore};
+use crate::state_root::{leaf_hash, Hash, StateRootTree, TreeBuilder};
 
 /// A stored JSON `null`: the key reads as absent, as the driver reads it.
 const ABSENT: &[u8] = b"null";
@@ -31,6 +32,71 @@ impl HashedKeys {
                 .node_prefixes
                 .iter()
                 .any(|prefix| key.starts_with(prefix.as_str()))
+    }
+}
+
+/// A tree with at most one prepared block. Its undo log holds only changed
+/// keys and previous leaf hashes, never the values or the block overlay.
+#[derive(Default)]
+pub(crate) struct StagedRoot {
+    pub(crate) tree: StateRootTree,
+    undo: Vec<(String, Option<Hash>)>,
+}
+
+impl StagedRoot {
+    pub(crate) fn new(tree: StateRootTree) -> Self {
+        Self {
+            tree,
+            undo: Vec::new(),
+        }
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        overlay: &BlockState,
+        hashed: &HashedKeys,
+    ) -> Result<Hash, String> {
+        self.rollback();
+        // Commit persists even unhashed keys. Validate all keys in storage
+        // order before changing the first leaf.
+        if let Some(message) = overlay
+            .items("")
+            .find_map(|(key, _)| storage_key_error(key))
+        {
+            return Err(message);
+        }
+        // BlockState contains only the final write per key.
+        for (key, stored) in overlay.items("").filter(|(key, _)| hashed.contains(key)) {
+            let next = stored
+                .as_deref()
+                .filter(|value| *value != ABSENT)
+                .map(|value| leaf_hash(key, value));
+            let previous = self.tree.leaf_hash(key);
+            if previous != next {
+                self.undo.push((key.clone(), previous));
+                self.apply(key, next);
+            }
+        }
+        Ok(self.tree.root_hash())
+    }
+
+    fn apply(&mut self, key: &str, leaf: Option<Hash>) {
+        match leaf {
+            Some(hash) => self.tree.set(key, hash),
+            None => {
+                self.tree.remove(key);
+            }
+        }
+    }
+
+    pub(crate) fn commit(&mut self) {
+        self.undo.clear();
+    }
+
+    pub(crate) fn rollback(&mut self) {
+        while let Some((key, previous)) = self.undo.pop() {
+            self.apply(&key, previous);
+        }
     }
 }
 
@@ -161,6 +227,60 @@ mod tests {
         );
         let in_memory = storage_state_root(&memory, &hashed_keys()).unwrap();
         assert_eq!(in_memory.root_hash(), expected.root_hash());
+    }
+
+    #[test]
+    fn replacement_checks_even_unhashed_keys_in_storage_order() {
+        let keys = hashed_keys();
+        let mut root = StagedRoot::default();
+        let initial = root.tree.root_hash();
+        let mut writes = BlockState::default();
+        writes.write("absent", None);
+        writes.write("A", Some(Arc::from(&b"1"[..])));
+        assert_ne!(root.prepare(&writes, &keys).unwrap(), initial);
+        writes.write(&"z".repeat(513), None);
+        let local = format!("__{}", "é".repeat(255));
+        writes.write(&local, None);
+        assert_eq!(
+            root.prepare(&writes, &keys).err(),
+            storage_key_error(&local)
+        );
+        assert_eq!(root.tree.root_hash(), initial);
+    }
+
+    #[test]
+    fn overlay_roots_match_snapshots_across_retry_and_commit() {
+        let keys = hashed_keys();
+        let db = storage("staged", &[(b"a", b"0"), (b"b", b"1"), (b"c", b"2")]);
+        let mut root = StagedRoot::new(storage_state_root(&db, &keys).unwrap());
+        let initial = root.tree.root_hash();
+        let mut writes = BlockState::default();
+        writes.write("a", Some(Arc::from(&b"new"[..])));
+        writes.write("b", None);
+        writes.write("c", Some(Arc::from(&b"null"[..])));
+        writes.write("__n:alice", Some(Arc::from(&b"4"[..])));
+        writes.write("__local", Some(Arc::from(&b"5"[..])));
+        let prepared = root.prepare(&writes, &keys).unwrap();
+        assert_ne!(prepared, initial);
+        assert_eq!(storage_state_root(&db, &keys).unwrap().root_hash(), initial);
+        root.rollback();
+        assert_eq!(root.tree.root_hash(), initial);
+        assert_eq!(root.prepare(&writes, &keys).unwrap(), prepared);
+        db.write(|txn| {
+            txn.put(b"a", b"new")?;
+            txn.delete(b"b")?;
+            txn.put(b"c", b"null")?;
+            txn.put(b"__n:alice", b"4")?;
+            txn.put(b"__local", b"5")
+        })
+        .unwrap();
+        root.commit();
+        root.rollback();
+        assert_eq!(root.tree.root_hash(), prepared);
+        assert_eq!(
+            storage_state_root(&db, &keys).unwrap().root_hash(),
+            prepared
+        );
     }
 
     #[test]
