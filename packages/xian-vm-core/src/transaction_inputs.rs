@@ -91,7 +91,7 @@ fn prepare_document(document: &Value, size: usize, meta: &BlockMeta) -> Option<P
 
 /// ABCI has authenticated the lifecycle proofs and the policy fee. Derive the
 /// recipient and replacement record from the same signed bytes as the proofs.
-pub(crate) fn prepared_transition(raw: &[u8], meta: &BlockMeta, chi: u64) -> Option<PreparedTx> {
+pub fn prepared_transition(raw: &[u8], meta: &BlockMeta, chi: u64) -> Option<PreparedTx> {
     let decoded = decode_transaction(raw).ok()?;
     let doc = &decoded.document;
     let VmValue::String(chain_id) = &meta.chain_id else {

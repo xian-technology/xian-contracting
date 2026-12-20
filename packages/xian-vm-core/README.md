@@ -42,9 +42,18 @@ The host supplies live policy and authorization checks, block order and the
 commit boundary. The engine executes prepared transactions against the host's
 overlay. The application must discard an interrupted run before retrying.
 
+For hybrid transactions, the host reads the committed record and policy,
+checks the frame, role and epoch, and passes both signatures over the same
+transcript to `verify_account_components`. After authorization use
+`prepared_cached_tx` for ordinary transactions. Only call
+`prepared_transition` for an authenticated lifecycle operation, using the
+signed wire bytes and the committed transition cost. Both paths use
+`with_minimum` for the chain fee floor.
+
 Run the external Rust host tests with
 `cargo test --locked --no-default-features --features validator --test validator`.
-They exercise nonce staging, root rollback and a signed, metered contract call.
+They exercise nonce staging, root rollback, both signature components, compact
+call preparation and the lifecycle record and fee outcome.
 
 ## Numeric profiles
 

@@ -5,9 +5,12 @@
 //! structural account decoding do not authorize execution. Check authority,
 //! nonce and fee requirements against the correct parent before preparing a
 //! transaction. In particular, only use `prepared_cached_tx` with the admitted
-//! document for those exact bytes.
+//! document for those exact bytes. Only call `prepared_transition` after
+//! authenticating the lifecycle operation and all required possession proofs
+//! for the current registry policy. The component verifier expects the
+//! concatenated signatures after the host has checked the frame and epoch.
 
-pub use crate::account_policy::{allows_classical, record_key, POLICY_KEY};
+pub use crate::account_policy::{allows_classical, policy_version, record_key, POLICY_KEY};
 pub use crate::block_executor::{BlockExecutor, BlockPolicy, TxOutcome};
 pub use crate::block_state::{BlockState, BlockStateError, Stored};
 pub use crate::committed_store::CommittedStore;
@@ -15,6 +18,7 @@ pub use crate::live_admission::{check as check_live, check_chi, nonce_key, valid
 pub use crate::receipt_wire::{bytes_repr, encode_receipt};
 pub use crate::rendering::escape_character;
 pub use crate::settlement::Stop;
+pub use crate::signature_components::account as verify_account_components;
 pub use crate::state_root_storage::{storage_state_root, HashedKeys, StagedRoot, StorageRootError};
 pub use crate::state_view::StateView;
 pub use crate::stored_value::decode_stored_value;
@@ -22,5 +26,7 @@ pub use crate::stored_value_encoder::{encode_stored_value, write_json};
 pub use crate::transaction_admission::{
     account_candidate, admit_transaction, admit_transaction_with_chi_limit, compact_candidate,
 };
-pub use crate::transaction_inputs::{prepared_cached_tx, prepared_tx, BlockMeta, PreparedTx};
+pub use crate::transaction_inputs::{
+    prepared_cached_tx, prepared_transition, prepared_tx, BlockMeta, PreparedTx,
+};
 pub use crate::tx_rewards::TxRewards;

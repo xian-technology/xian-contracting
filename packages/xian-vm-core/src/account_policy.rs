@@ -17,7 +17,7 @@ pub fn allows_classical(policy: Option<&VmValue>) -> bool {
 
 /// Recognize the two exact policy encodings. Unknown or malformed state
 /// grants neither legacy authority nor a reusable strict-account proof.
-pub(crate) fn policy_version(value: &VmValue) -> Option<u64> {
+pub fn policy_version(value: &VmValue) -> Option<u64> {
     let VmValue::Dict(entries) = value else {
         return None;
     };

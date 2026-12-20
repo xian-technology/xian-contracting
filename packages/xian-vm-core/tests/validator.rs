@@ -7,9 +7,9 @@ use xian_fastpath_core::canonical_json;
 use xian_vm_core::lmdb_env::{LmdbEnv, OpenOptions};
 use xian_vm_core::state_root::empty_root;
 use xian_vm_core::validator::{
-    admit_transaction, decode_stored_value, encode_receipt, encode_stored_value, nonce_key,
-    prepared_cached_tx, BlockExecutor, BlockMeta, BlockPolicy, BlockState, HashedKeys, StagedRoot,
-    StateView,
+    account_candidate, admit_transaction, decode_stored_value, encode_receipt, encode_stored_value,
+    nonce_key, prepared_cached_tx, prepared_transition, record_key, BlockExecutor, BlockMeta,
+    BlockPolicy, BlockState, HashedKeys, StagedRoot, StateView,
 };
 use xian_vm_core::VmValue;
 
@@ -50,7 +50,11 @@ fn signed_call() -> Vec<u8> {
 }
 
 fn seeded_view(balance: &str) -> (StateView, std::path::PathBuf) {
-    let path = std::env::temp_dir().join(format!("xian-validator-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "xian-validator-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     std::fs::create_dir(&path).unwrap();
     let store = LmdbEnv::open(
         &path,
@@ -79,30 +83,54 @@ fn seeded_view(balance: &str) -> (StateView, std::path::PathBuf) {
     (StateView::new(Arc::new(store), Default::default()), path)
 }
 
-#[test]
-fn the_host_can_charge_and_encode_an_admitted_call() {
-    let raw = signed_call();
-    let document = admit_transaction(&raw, "local").unwrap();
-    let meta = BlockMeta {
+fn meta() -> BlockMeta {
+    BlockMeta {
         nanos: 1_700_000_000_000_000_000,
         height: VmValue::Int(1.into()),
         hash: VmValue::String("ab".repeat(32)),
         chain_id: VmValue::String("local".into()),
-    };
-    let tx = prepared_cached_tx(&raw, &document, &meta)
+    }
+}
+
+fn paid_policy() -> BlockPolicy {
+    BlockPolicy {
+        meter_execution: true,
+        charge_fees: true,
+        distribute_fee_rewards: false,
+        zk_enabled_without_state: false,
+        protected_keys: Vec::new(),
+    }
+}
+
+#[test]
+fn the_host_can_charge_and_encode_an_admitted_call() {
+    let raw = signed_call();
+    let document = admit_transaction(&raw, "local").unwrap();
+    assert_paid(&raw, &document);
+}
+
+#[test]
+fn compact_spend_preserves_the_admitted_call() {
+    // At this boundary the node already checked the frame and proofs.
+    let payload = admit_transaction(&signed_call(), "local").unwrap()["payload"].clone();
+    let mut raw = b"XIAN\x01XIAN-ACCOUNT-AUTH\0\x01\x01".to_vec();
+    raw.resize(5 + 3401, 0);
+    raw.extend_from_slice(canonical_json(&payload).unwrap().as_bytes());
+    let document = account_candidate(&raw, "local").unwrap();
+    assert!(prepared_transition(&raw, &meta(), 100).is_none());
+    assert_paid(&raw, &document);
+}
+
+fn assert_paid(raw: &[u8], document: &Value) {
+    let meta = meta();
+    let tx = prepared_cached_tx(raw, document, &meta)
         .unwrap()
         .with_minimum(500)
         .unwrap();
     assert_eq!(tx.sender(), document["payload"]["sender"]);
     let balance = format!("currency.balances:{}", tx.sender());
     let (view, path) = seeded_view(&balance);
-    let policy = BlockPolicy {
-        meter_execution: true,
-        charge_fees: true,
-        distribute_fee_rewards: false,
-        zk_enabled_without_state: false,
-        protected_keys: Vec::new(),
-    };
+    let policy = paid_policy();
     let outcome = BlockExecutor::new(view.clone(), policy)
         .execute(&tx)
         .unwrap();
@@ -121,4 +149,89 @@ fn the_host_can_charge_and_encode_an_admitted_call() {
     assert_eq!(receipt["state"][0]["value"], json!({"__fixed__":"9.25"}));
     drop(view);
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn shared_component_verifier_requires_both_signatures() {
+    use libcrux_ml_dsa::ml_dsa_65;
+    use xian_vm_core::validator::verify_account_components;
+
+    let ed = SigningKey::from_bytes(&[13; 32]);
+    let pq = ml_dsa_65::generate_key_pair([14; 32]);
+    let message = b"local host component test";
+    let signature = ml_dsa_65::sign(&pq.signing_key, message, b"", [15; 32]).unwrap();
+    let mut proofs = ed.sign(message).to_bytes().to_vec();
+    proofs.extend_from_slice(signature.as_ref());
+    let check = |proofs: &[u8]| {
+        verify_account_components(
+            ed.verifying_key().as_bytes(),
+            pq.verification_key.as_ref(),
+            message,
+            proofs,
+        )
+    };
+    assert!(check(&proofs));
+    for index in [0, 64] {
+        let mut damaged = proofs.clone();
+        damaged[index] ^= 1;
+        assert!(!check(&damaged));
+    }
+}
+
+#[test]
+fn strict_transition_uses_the_dedicated_preparation_path() {
+    use xian_vm_core::validator::policy_version;
+    let policy = decode_stored_value(br#"{"version":2,"transition_chi":100}"#).unwrap();
+    assert_eq!(policy_version(&policy), Some(2));
+    let raw = transition_wire();
+    let doc = account_candidate(&raw, "local").unwrap();
+    assert!(prepared_cached_tx(&raw, &doc, &meta()).is_none());
+    assert!(prepared_transition(&raw, &meta(), 0).is_none());
+    assert!(prepared_transition(&raw, &meta(), 101).is_none());
+    let tx = prepared_transition(&raw, &meta(), 100).unwrap();
+    assert_eq!(tx.sender(), doc["payload"]["sender"]);
+    let key = record_key(tx.sender());
+    let balance = format!("currency.balances:{}", tx.sender());
+    let (view, path) = seeded_view(&balance);
+    let outcome = BlockExecutor::new(view.clone(), paid_policy())
+        .execute(&tx)
+        .unwrap();
+    assert_eq!(outcome.status, 0);
+    assert_eq!(outcome.chi_used, 100.into());
+    let record = view.get(&key).unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&encode_stored_value(&record).unwrap()).unwrap(),
+        doc["payload"]["kwargs"]["record"]
+    );
+    let remaining = decode_stored_value(br#"{"__fixed__":"9.9"}"#).unwrap();
+    assert_eq!(view.get(&balance).unwrap(), Some(remaining));
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn an_unfunded_transition_never_stages_the_new_authority() {
+    let tx = prepared_transition(&transition_wire(), &meta(), 100).unwrap();
+    let (view, path) = seeded_view("currency.balances:someone_else");
+    let outcome = BlockExecutor::new(view.clone(), paid_policy())
+        .execute(&tx)
+        .unwrap();
+    assert_eq!(outcome.status, 1);
+    assert_eq!(view.get(&record_key(tx.sender())).unwrap(), None);
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+// The VM receives an already authenticated operation. Keep its opaque record
+// and proof fields short here. The node owns key validation and role framing.
+fn transition_wire() -> Vec<u8> {
+    let doc = json!({
+        "metadata": {"tx_format": "xian_account_v1", "auth": {"signature": "proof"}},
+        "payload": {
+            "sender": "ab".repeat(32), "nonce": 0, "chain_id": "local",
+            "contract": "_accounts", "function": "rotate", "chi_supplied": 100,
+            "kwargs": {"record": {"epoch": 1, "version": 1}},
+        }
+    });
+    hex::encode(canonical_json(&doc).unwrap()).into_bytes()
 }
