@@ -158,20 +158,40 @@ fn amount_to_check(payload: &Value) -> Option<Option<Balance>> {
     }
 }
 
+/// Check the fee alone against a committed balance. As in check_enough_chi,
+/// the comparison is exact even if the product is too wide to store.
+#[cfg(feature = "validator")]
+pub fn check_reservation(
+    balance: Option<&VmValue>,
+    rate: VmValue,
+    supplied: u64,
+) -> Option<Decision> {
+    let balance = Balance::of(balance).ok()?;
+    let rate = valid_chi_rate(rate)?;
+    let supplied = BigInt::from(supplied);
+    Some(reservation(covered(&balance, &rate, &supplied, false)?))
+}
+
+fn reservation(enough: bool) -> Decision {
+    if enough {
+        Ok(())
+    } else {
+        Err("Transaction sender's balance cannot cover the chi_supplied fee reservation".into())
+    }
+}
+
 fn check_payment(
     balance: Balance,
     rate: &BigInt,
     supplied: &BigInt,
     transfer: Option<Balance>,
 ) -> Option<Decision> {
-    if !can_pay(&balance, rate, supplied)? {
-        return Some(Err(
-            "Transaction sender's balance cannot cover the chi_supplied fee reservation".into(),
-        ));
+    if let Err(reason) = reservation(covered(&balance, rate, supplied, true)?) {
+        return Some(Err(reason));
     }
     if let Some(amount) = transfer {
         let remaining = subtract(balance, amount)?;
-        if !can_pay(&remaining, rate, supplied)? {
+        if !covered(&remaining, rate, supplied, true)? {
             return Some(Err(
                 "currency.transfer amount plus the chi_supplied fee reservation exceeds the sender's balance"
                     .into(),
@@ -193,12 +213,23 @@ fn transfer_amount(value: &Value) -> Option<Balance> {
     Balance::of(Some(&decoded)).ok()
 }
 
-fn can_pay(balance: &Balance, rate: &BigInt, supplied: &BigInt) -> Option<bool> {
+fn covered(
+    balance: &Balance,
+    rate: &BigInt,
+    supplied: &BigInt,
+    defer_overflow: bool,
+) -> Option<bool> {
     match balance {
         Balance::Int(balance) => Some(balance * rate >= *supplied),
         Balance::Fixed(balance) => {
-            let priced = VmDecimal::from_scaled(&balance.scaled * rate).ok()?;
-            Some(priced.scaled >= supplied * decimal_scale_factor())
+            let product = &balance.scaled * rate;
+            // Keep the Python cache's existing fallback contract.
+            let priced = if defer_overflow {
+                VmDecimal::from_scaled(product).ok()?.scaled
+            } else {
+                product
+            };
+            Some(priced >= supplied * decimal_scale_factor())
         }
     }
 }
@@ -212,4 +243,32 @@ fn subtract(balance: Balance, amount: Balance) -> Option<Balance> {
         (balance, Balance::Fixed(amount)) => balance.minus(&amount),
     };
     remaining.ok().map(Balance::Fixed)
+}
+
+#[cfg(all(test, feature = "validator"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_reservations_compare_wide_products_exactly_and_keep_cache_fallback() {
+        let rate = VmValue::Int(1000.into());
+        for (text, sufficient) in [
+            ("1e60", true),
+            ("-1e60", false),
+            ("0.25", true),
+            ("0.249999999999999999999999999999", false),
+        ] {
+            let balance = VmValue::Decimal(VmDecimal::from_str_literal(text).unwrap());
+            let decision = check_reservation(Some(&balance), rate.clone(), 250).unwrap();
+            assert_eq!(decision.is_ok(), sufficient);
+            let cached =
+                check_affordability(&Value::Null, Some(balance), Some(rate.clone()), 250, false);
+            if text.ends_with("e60") {
+                assert!(cached.is_none());
+            } else {
+                assert_eq!(cached, Some(decision));
+            }
+        }
+        assert!(check_reservation(None, rate, 250).unwrap().is_err());
+    }
 }

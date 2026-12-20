@@ -1,10 +1,11 @@
 //! Batch admission owns only a single pass. Re-read policy, authority and
 //! the committed nonces on every pass, including after a cache hit.
 use crate::live_admission::validate_nonce;
+use crate::proposal_order::ProposalOrder;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{IntoPyDict, PyBytes, PyDict};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 #[derive(FromPyObject)]
 struct Batch<'py> {
@@ -27,22 +28,6 @@ impl Batch<'_> {
 
     fn charge(&self, tx: &Bound<'_, PyAny>, size: usize) -> PyResult<u64> {
         self.cost.call1((tx, size))?.extract()
-    }
-}
-
-type Nonces = HashMap<String, Option<u64>>;
-
-fn nonce_slot<'a>(
-    batch: &Batch<'_>,
-    latest: &'a mut Nonces,
-    sender: &str,
-) -> PyResult<&'a mut Option<u64>> {
-    match latest.entry(sender.to_owned()) {
-        std::collections::hash_map::Entry::Occupied(slot) => Ok(slot.into_mut()),
-        std::collections::hash_map::Entry::Vacant(slot) => {
-            let committed = batch.get_nonce.call1((sender,))?.extract()?;
-            Ok(slot.insert(committed))
-        }
     }
 }
 
@@ -153,82 +138,8 @@ fn report(
 type Raw = Py<PyBytes>;
 
 #[derive(Default)]
-struct Proposal {
-    latest: Nonces,
-    // Sort adjacent compact spends only. A different sender or any
-    // non-compact transaction closes the current run before its nonce check.
-    sender: Option<String>,
-    spends: BTreeMap<u64, Raw>,
-    selected: Vec<Raw>,
-}
-
-impl Proposal {
-    fn flush(&mut self) {
-        if let Some(sender) = self.sender.take() {
-            let highest = self.spends.last_key_value().map(|(nonce, _)| *nonce);
-            self.latest.insert(sender, highest);
-            self.selected
-                .extend(std::mem::take(&mut self.spends).into_values());
-        }
-    }
-
-    fn try_include(
-        &mut self,
-        batch: &Batch<'_>,
-        tx: &Bound<'_, PyAny>,
-        raw: Bound<'_, PyBytes>,
-        compact: bool,
-    ) -> PyResult<bool> {
-        match self.include(batch, tx, raw, compact) {
-            Err(e) if e.is_instance(tx.py(), &batch.refusal) => Ok(false),
-            result => result,
-        }
-    }
-
-    fn include(
-        &mut self,
-        batch: &Batch<'_>,
-        tx: &Bound<'_, PyAny>,
-        raw: Bound<'_, PyBytes>,
-        compact: bool,
-    ) -> PyResult<bool> {
-        let (sender, nonce) = identity(tx)?;
-        if !compact || self.sender.as_ref() != Some(&sender) {
-            self.flush();
-        }
-        let latest = nonce_slot(batch, &mut self.latest, &sender)?;
-        if !compact {
-            if validate_nonce(nonce, *latest).is_err() {
-                return Ok(false);
-            }
-            *latest = Some(nonce);
-            self.selected.push(raw.unbind());
-        } else {
-            let committed = *latest;
-            if !self.can_insert(committed, nonce) {
-                return Ok(false);
-            }
-            self.sender = Some(sender);
-            self.spends.insert(nonce, raw.unbind());
-        }
-        Ok(true)
-    }
-
-    fn can_insert(&self, latest: Option<u64>, nonce: u64) -> bool {
-        if let Some((&highest, _)) = self.spends.last_key_value() {
-            if nonce <= highest {
-                // Inserting between validated endpoints only shortens jumps.
-                return latest.is_none_or(|n| nonce > n) && !self.spends.contains_key(&nonce);
-            }
-            return validate_nonce(nonce, Some(highest)).is_ok();
-        }
-        validate_nonce(nonce, latest).is_ok()
-    }
-}
-
-#[derive(Default)]
 struct Packing {
-    order: Proposal,
+    order: ProposalOrder<Raw>,
     bytes_left: i64,
     chi_left: Option<u64>,
 }
@@ -242,6 +153,25 @@ impl Packing {
         self.bytes_left -= size as i64;
         if let Some(budget) = self.chi_left.as_mut() {
             *budget -= cost;
+        }
+    }
+
+    fn try_include(
+        &mut self,
+        batch: &Batch<'_>,
+        tx: &Bound<'_, PyAny>,
+        raw: Bound<'_, PyBytes>,
+        compact: bool,
+    ) -> PyResult<bool> {
+        let result = identity(tx).and_then(|(sender, nonce)| {
+            self.order
+                .try_include(&sender, nonce, compact, raw.unbind(), |sender| {
+                    batch.get_nonce.call1((sender,))?.extract()
+                })
+        });
+        match result {
+            Err(e) if e.is_instance(tx.py(), &batch.refusal) => Ok(false),
+            result => result,
         }
     }
 
@@ -262,7 +192,7 @@ impl Packing {
             Err(e) => return Err(e),
         };
         let compact = raw.as_bytes().starts_with(compact_prefix);
-        if !self.order.try_include(batch, &tx, raw, compact)? {
+        if !self.try_include(batch, &tx, raw, compact)? {
             return Ok("skipped_nonce");
         }
         batch.accept.call1((&tx,))?;
@@ -313,9 +243,8 @@ fn select_proposal(
             counts.push((reason, 1));
         }
     }
-    packing.order.flush();
     Ok((
-        packing.order.selected,
+        packing.order.finish(),
         counts.into_py_dict(raws.py())?.unbind(),
     ))
 }

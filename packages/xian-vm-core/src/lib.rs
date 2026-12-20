@@ -95,6 +95,8 @@ mod block_state_python;
 mod live_admission;
 #[cfg(feature = "python-extension")]
 mod lmdb_python;
+#[cfg(any(feature = "python-extension", feature = "validator"))]
+mod proposal_order;
 #[cfg(feature = "python-extension")]
 mod python_bindings;
 #[cfg(feature = "python-extension")]

@@ -14,7 +14,10 @@ pub use crate::account_policy::{allows_classical, policy_version, record_key, PO
 pub use crate::block_executor::{BlockExecutor, BlockPolicy, TxOutcome};
 pub use crate::block_state::{BlockState, BlockStateError, Stored};
 pub use crate::committed_store::CommittedStore;
-pub use crate::live_admission::{check as check_live, check_chi, nonce_key, validate_nonce};
+pub use crate::live_admission::{
+    check as check_live, check_chi, check_reservation, nonce_key, validate_nonce,
+};
+pub use crate::proposal_order::ProposalOrder;
 pub use crate::receipt_wire::{bytes_repr, encode_receipt};
 pub use crate::rendering::escape_character;
 pub use crate::settlement::Stop;
