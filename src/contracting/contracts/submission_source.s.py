@@ -73,18 +73,34 @@ def submit_contract(
     )
 
 
+def require_reward_account(account: str):
+    # Match currency.validate_account even in a standalone VM without currency.
+    assert isinstance(account, str) and account != "", (
+        "New developer must be a non-empty string!"
+    )
+    assert ":" not in account and "." not in account, (
+        "Developer contains a reserved storage separator."
+    )
+    assert len(account.encode("utf-8")) <= 511 - len("currency.balances:"), (
+        "Developer exceeds the balance key limit."
+    )
+    key = account.strip()
+    if len(key) == 64 and account != key.lower():
+        for character in key:
+            if character not in "0123456789abcdefABCDEF":
+                return
+        assert False, "Hex developer must be a canonical lowercase 64-hex key."
+
+
 @export
 def change_developer(contract: str, new_developer: str):
     assert isinstance(contract, str) and contract != "", (
         "Contract must be a non-empty string!"
     )
-    assert isinstance(new_developer, str) and new_developer != "", (
-        "New developer must be a non-empty string!"
-    )
 
     current_developer = Contract.get_info(contract)["developer"]
     assert ctx.caller == current_developer, "Sender is not current developer!"
-
+    require_reward_account(new_developer)
     Contract.set_developer(contract, new_developer)
 
 

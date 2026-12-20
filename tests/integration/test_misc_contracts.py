@@ -420,6 +420,17 @@ class TestDeveloperSubmission(TestCase):
         with self.assertRaises(AssertionError):
             submission.change_developer(contract="con_some_test_contract", new_developer="woohoo")
 
+    def test_change_developer_rejects_invalid_balance_keys(self):
+        submission = self.c.get_contract_proxy("submission")
+        invalid = ("", 42, "a" * 494, "é" * 247, "a:b", "a.b", "A" * 64, " " + "a" * 64)
+        for index, recipient in enumerate(invalid):
+            with self.subTest(index=index):
+                name = f"con_target_{index}"
+                self.c.submit(some_test_contract, name=name)
+                with self.assertRaises(AssertionError):
+                    submission.change_developer(contract=name, new_developer=recipient)
+                self.assertEqual(self.c.get_var(name, "__developer__"), "stu")
+
     def test_change_owner_updates_runtime_owner(self):
         self.c.submit(
             some_test_contract,
