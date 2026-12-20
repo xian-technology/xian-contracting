@@ -1,4 +1,6 @@
 //! `decode_and_validate_transaction`: static admission for the node.
+#[path = "transaction_admission_python/batch.rs"]
+mod batch;
 use crate::transaction_admission::{admit_transaction, admit_transaction_with_chi_limit};
 use crate::{block_state::lock, block_state_python::PyBlockState, lmdb_python::PyLmdbEnvironment};
 use lru::LruCache;
@@ -32,7 +34,7 @@ struct CachedTransaction {
 /// Successful admissions scoped to one application and its fixed chain ID.
 /// Cache misses use the same native rules as uncached admission.
 #[pyclass(module = "xian_vm_core")]
-struct TransactionAdmissionCache {
+pub(super) struct TransactionAdmissionCache {
     #[pyo3(get)]
     chain_id: String,
     max_entries: usize,
@@ -211,6 +213,14 @@ impl TransactionAdmissionCache {
 }
 
 impl TransactionAdmissionCache {
+    /// Reuse only the exact wire document for execution input preparation.
+    /// No admission decision, policy, authority or block context travels with it.
+    pub(super) fn peek_document(&self, raw: &[u8]) -> Option<&Value> {
+        match &self.transactions.peek(raw)?.admitted {
+            Admitted::Legacy(document) | Admitted::Account { document, .. } => Some(document),
+        }
+    }
+
     fn retain_account(
         &mut self,
         raw: &[u8],
@@ -448,6 +458,7 @@ fn number_to_py(py: Python<'_>, number: &serde_json::Number) -> PyResult<Py<PyAn
 }
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    batch::register(module)?;
     module.add_function(wrap_pyfunction!(decode_and_validate_transaction, module)?)?;
     module.add_function(wrap_pyfunction!(decode_transaction_for_proposal, module)?)?;
     module.add_function(wrap_pyfunction!(decode_account_candidate, module)?)?;
