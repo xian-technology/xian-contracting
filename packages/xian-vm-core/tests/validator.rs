@@ -321,3 +321,164 @@ fn patch_files_detect_json_byte_encodings_without_changing_lmdb() {
     assert!(parse_wire_json(&[0xff, 0xfe, 0, 0xd8]).is_err());
     assert!(parse_wire_json(&[0, 0, 0xfe, 0xff, 0, 0, 0xd8, 0]).is_err());
 }
+
+fn query() -> xian_vm_core::validator::QueryCall {
+    use xian_vm_core::validator::{call_kwargs, QueryCall};
+    QueryCall {
+        sender: "alice".into(),
+        contract: "con_copy_metering".into(),
+        function: "index".into(),
+        kwargs: call_kwargs(&json!({"n":64,"k":1})).unwrap(),
+        input_hash: "fe".repeat(32),
+    }
+}
+
+#[test]
+fn query_estimates_match_execute_tx_without_staging_fees() {
+    use xian_vm_core::validator::Estimate;
+    let key = "currency.balances:alice";
+    let (view, path) = seeded_view(key);
+    let mut policy = paid_policy();
+    policy.distribute_fee_rewards = true;
+    // Reference results from Python execute_tx on this module and state.
+    for (budget, minimum, status, used, balance) in [
+        (2000, 500, 0, 750, "9.25"),
+        (2000, 0, 0, 513, "9.487"),
+        (1, 0, 1, 500, "9.5"),
+    ] {
+        let terms = Estimate {
+            supplied: 1000,
+            budget,
+            minimum,
+            size_bytes: 130,
+        };
+        let outcome = query()
+            .execute(&view, &meta(), policy.clone(), Some(terms))
+            .unwrap();
+        assert_eq!(outcome.status, status);
+        assert_eq!(outcome.chi_used, used.into());
+        assert_eq!(
+            outcome.writes,
+            [(
+                key.into(),
+                decode_stored_value(json!({"__fixed__":balance}).to_string().as_bytes()).unwrap()
+            )]
+        );
+        assert!(outcome.rewards.is_none());
+        assert!(!outcome.unprepared);
+        assert!(view.overlay().lock().unwrap().items("").next().is_none());
+        assert_eq!(view.get(key).unwrap(), Some(VmValue::Int(10.into())));
+    }
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn query_views_read_the_callers_overlay_but_never_stage_changes() {
+    let (view, path) = seeded_view("currency.balances:alice");
+    let policy = BlockPolicy {
+        meter_execution: false,
+        charge_fees: false,
+        ..paid_policy()
+    };
+    let run = || {
+        query()
+            .execute(&view, &meta(), policy.clone(), None)
+            .unwrap()
+    };
+    let outcome = run();
+    assert_eq!(outcome.status, 0);
+    assert_eq!(outcome.result, VmValue::Int(0.into()));
+    assert_eq!(outcome.chi_used, 5.into());
+    assert!(outcome.writes.is_empty() && outcome.events.is_empty());
+    let ir = "con_copy_metering.__xian_ir_v1__";
+    view.overlay().lock().unwrap().write(ir, None);
+    assert_eq!(run().status, 1);
+    assert_eq!(view.get(ir).unwrap(), None);
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn query_events_use_the_same_sorted_abci_encoding_as_receipts() {
+    use xian_vm_core::{
+        validator::{event_value, write_abci_json},
+        VmEvent,
+    };
+    let event = VmEvent {
+        contract: "con_test".into(),
+        event: "Transfer".into(),
+        signer: VmValue::String("alice".into()),
+        caller: VmValue::None,
+        data_indexed: vec![],
+        data: vec![
+            ("z".into(), VmValue::Int(1.into())),
+            ("a".into(), VmValue::Bytes("é".as_bytes().to_vec())),
+        ],
+    };
+    let mut json = String::new();
+    write_abci_json(&mut json, &event_value(&event)).unwrap();
+    assert_eq!(
+        json,
+        r#"{"caller":null,"contract":"con_test","data":{"a":"\u00e9","z":1},"data_indexed":{},"event":"Transfer","signer":"alice"}"#
+    );
+}
+
+#[test]
+fn query_hash_and_caller_reach_the_contract_and_its_writes_are_isolated() {
+    use xian_compiler_core::{compile_contract_source, CompileOptions};
+    use xian_vm_core::validator::QueryCall;
+
+    let source = "state = Variable()
+@export
+def sample():
+    random.seed()
+    value = random.getrandbits(29)
+    state.set(value)
+    return [ctx.signer, ctx.caller, ctx.this, value]
+";
+    let compiled = compile_contract_source(
+        "con_sample",
+        source,
+        &CompileOptions {
+            vm_profile: "xian_vm_v2".into(),
+        },
+    )
+    .unwrap();
+    let (view, path) = seeded_view("currency.balances:alice");
+    let bytes = encode_stored_value(&VmValue::String(compiled.vm_ir_json)).unwrap();
+    view.overlay()
+        .lock()
+        .unwrap()
+        .write("con_sample.__xian_ir_v1__", Some(bytes.into()));
+    let policy = BlockPolicy {
+        meter_execution: false,
+        charge_fees: false,
+        ..paid_policy()
+    };
+    // Captured from Python execute_tx with the same metadata and input hashes.
+    for (seed, expected) in [("fe", 157727466), ("fa", 281034992)] {
+        let call = QueryCall {
+            sender: "alice".into(),
+            contract: "con_sample".into(),
+            function: "sample".into(),
+            kwargs: vec![],
+            input_hash: seed.repeat(32),
+        };
+        let outcome = call.execute(&view, &meta(), policy.clone(), None).unwrap();
+        assert_eq!(outcome.status, 0);
+        let mut result = String::new();
+        xian_vm_core::validator::write_abci_json(&mut result, &outcome.result).unwrap();
+        assert_eq!(
+            result,
+            json!(["alice", "alice", "con_sample", expected]).to_string()
+        );
+        assert_eq!(
+            outcome.writes,
+            [("con_sample.state".into(), VmValue::Int(expected.into()))]
+        );
+        assert_eq!(view.get("con_sample.state").unwrap(), None);
+    }
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}

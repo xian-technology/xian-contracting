@@ -57,10 +57,19 @@ nesting limit. Validate actual state values with `decode_stored_value`
 after canonicalizing them. Storage remains UTF-8. Use `is_truthy` for
 stored flags and `valid_chi_rate` for changes to `CHI_RATE_KEY`.
 
+For contract views and simulation, use `QueryCall::execute` with the
+host's input hash and block metadata. Use an unmetered, fee-free policy
+and `None` for views. For each simulation round pass an `Estimate` with
+the proposed supply, the simulation budget, the fee floor and the metered
+transaction size. Each call forks the overlay, returns its writes and
+events, and leaves the original state unchanged. Keep the same committed
+store for every round by pinning a snapshot or serializing the query with
+commits. A query never distributes fee rewards.
+
 Run the external Rust host tests with
 `cargo test --locked --no-default-features --features validator --test validator`.
 They exercise nonce staging, root rollback, both signature components, compact
-call preparation and the lifecycle record and fee outcome.
+call preparation, lifecycle fees, isolated views and simulation estimates.
 
 ## Numeric profiles
 

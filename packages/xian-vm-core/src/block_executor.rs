@@ -957,7 +957,7 @@ fn refunded_balance(
 }
 
 /// An event as the receipt's event dictionary.
-pub(crate) fn event_value(event: &VmEvent) -> VmValue {
+pub fn event_value(event: &VmEvent) -> VmValue {
     let pairs = |pairs: &[(String, VmValue)]| {
         VmValue::Dict(
             pairs

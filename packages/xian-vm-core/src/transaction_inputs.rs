@@ -128,19 +128,20 @@ fn prepare(
     meta: &BlockMeta,
     transition_chi: Option<u64>,
 ) -> Option<PreparedTx> {
-    let call = Call::read(payload)?;
-    let context = context(meta, &call, signature)?;
-    Some(PreparedTx {
+    let text = |key: &str| payload.get(key)?.as_str().map(str::to_owned);
+    let call = ExternalCall {
+        sender: text("sender")?,
+        contract: text("contract")?,
+        function: text("function")?,
+        kwargs: call_kwargs(payload.get("kwargs")?)?,
+        input_hash: input_hash(meta.nanos, signature),
+    };
+    call.prepare(
+        meta,
+        integer(payload.get("chi_supplied")?)?,
         size_bytes,
         transition_chi,
-        sender: call.sender,
-        contract: call.contract,
-        function: call.function,
-        kwargs: call.kwargs,
-        minimum_chi: 0,
-        chi_budget: call.chi_budget,
-        context,
-    })
+    )
 }
 
 /// The payload and signature of a document holding exactly the two.
@@ -161,24 +162,47 @@ fn sections(document: &Value) -> Option<(&Map<String, Value>, &str)> {
     Some((payload, signature))
 }
 
-/// The call a payload makes.
-struct Call {
-    sender: String,
-    contract: String,
-    function: String,
-    kwargs: Vec<(String, VmValue)>,
-    chi_budget: BigInt,
+/// An external entry point and the host's input hash for this execution.
+#[derive(Clone)]
+pub struct ExternalCall {
+    pub sender: String,
+    pub contract: String,
+    pub function: String,
+    pub kwargs: Vec<(String, VmValue)>,
+    pub input_hash: String,
 }
 
-impl Call {
-    fn read(payload: &Map<String, Value>) -> Option<Self> {
-        let text = |key: &str| payload.get(key)?.as_str().map(str::to_owned);
-        Some(Self {
-            sender: text("sender")?,
-            contract: text("contract")?,
-            function: text("function")?,
-            kwargs: call_kwargs(payload.get("kwargs")?)?,
-            chi_budget: integer(payload.get("chi_supplied")?)?,
+impl ExternalCall {
+    pub(crate) fn prepare(
+        self,
+        meta: &BlockMeta,
+        chi_budget: BigInt,
+        size_bytes: usize,
+        transition_chi: Option<u64>,
+    ) -> Option<PreparedTx> {
+        let context = VmExecutionContext {
+            this: Some(self.contract.clone()),
+            caller: Some(self.sender.clone()),
+            signer: Some(self.sender.clone()),
+            owner: None,
+            entry: Some((self.contract.clone(), self.function.clone())),
+            submission_name: submission_name(&self.contract, &self.kwargs),
+            now: block_time(meta.nanos)?,
+            block_num: meta.height.clone(),
+            block_hash: meta.hash.clone(),
+            chain_id: meta.chain_id.clone(),
+            input_hash: VmValue::String(self.input_hash),
+        };
+        Some(PreparedTx {
+            size_bytes,
+            transition_chi,
+            sender: self.sender,
+            contract: self.contract,
+            function: self.function,
+            kwargs: self.kwargs,
+            minimum_chi: 0,
+            chi_budget,
+            context,
         })
     }
 }
@@ -193,7 +217,7 @@ fn integer(value: &Value) -> Option<BigInt> {
 }
 
 /// The keyword arguments as the VM receives them, in their JSON key order.
-pub(crate) fn call_kwargs(kwargs: &Value) -> Option<Vec<(String, VmValue)>> {
+pub fn call_kwargs(kwargs: &Value) -> Option<Vec<(String, VmValue)>> {
     // A lone string record is already scalar text. It cannot contain a
     // typed envelope, so avoid serializing and parsing the entire record again.
     if let Some(Value::String(record)) = kwargs
@@ -214,22 +238,6 @@ pub(crate) fn call_kwargs(kwargs: &Value) -> Option<Vec<(String, VmValue)>> {
             _ => None,
         })
         .collect()
-}
-
-fn context(meta: &BlockMeta, call: &Call, signature: &str) -> Option<VmExecutionContext> {
-    Some(VmExecutionContext {
-        this: Some(call.contract.clone()),
-        caller: Some(call.sender.clone()),
-        signer: Some(call.sender.clone()),
-        owner: None,
-        entry: Some((call.contract.clone(), call.function.clone())),
-        submission_name: submission_name(&call.contract, &call.kwargs),
-        now: block_time(meta.nanos)?,
-        block_num: meta.height.clone(),
-        block_hash: meta.hash.clone(),
-        chain_id: meta.chain_id.clone(),
-        input_hash: VmValue::String(input_hash(meta.nanos, signature)),
-    })
 }
 
 /// The `name` argument of a call to the submission contract, when it is
@@ -272,7 +280,7 @@ fn input_hash(nanos: i64, signature: &str) -> String {
 /// The length of the canonical text with Python's ASCII escaping: a
 /// character outside `' '..='~'` takes `\uXXXX` (two of them beyond the
 /// basic plane). The canonical text has no raw control characters.
-fn ascii_json_size(text: &str) -> usize {
+pub fn ascii_json_size(text: &str) -> usize {
     text.chars()
         .map(|character| match u32::from(character) {
             0..=0x7e => 1,

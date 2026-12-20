@@ -11,14 +11,14 @@
 //! concatenated signatures after the host has checked the frame and epoch.
 
 pub use crate::account_policy::{allows_classical, policy_version, record_key, POLICY_KEY};
-pub use crate::block_executor::{BlockExecutor, BlockPolicy, TxOutcome};
+pub use crate::block_executor::{event_value, BlockExecutor, BlockPolicy, TxOutcome};
 pub use crate::block_state::{BlockState, BlockStateError, Stored};
 pub use crate::committed_store::CommittedStore;
 pub use crate::live_admission::{
     check as check_live, check_chi, check_reservation, nonce_key, validate_nonce,
 };
 pub use crate::proposal_order::ProposalOrder;
-pub use crate::receipt_wire::{bytes_repr, encode_receipt};
+pub use crate::receipt_wire::{bytes_repr, encode_receipt, value as write_abci_json};
 pub use crate::rendering::escape_character;
 pub use crate::settlement::Stop;
 pub use crate::signature_components::account as verify_account_components;
@@ -30,9 +30,13 @@ pub use crate::transaction_admission::{
     account_candidate, admit_transaction, admit_transaction_with_chi_limit, compact_candidate,
 };
 pub use crate::transaction_inputs::{
-    prepared_cached_tx, prepared_transition, prepared_tx, BlockMeta, PreparedTx,
+    ascii_json_size, call_kwargs, prepared_cached_tx, prepared_transition, prepared_tx, BlockMeta,
+    ExternalCall as QueryCall, PreparedTx,
 };
 pub use crate::tx_rewards::{valid_chi_rate, TxRewards, CHI_RATE_KEY};
+
+mod query;
+pub use query::Estimate;
 
 /// Evaluate a stored flag with the same truth rules as VM execution.
 pub fn is_truthy(value: &crate::VmValue) -> bool {

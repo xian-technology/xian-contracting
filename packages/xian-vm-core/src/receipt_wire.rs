@@ -53,7 +53,7 @@ pub fn encode_receipt(
     Ok(out.into_bytes())
 }
 
-fn value(out: &mut String, item: &VmValue) -> Result<(), VmExecutionError> {
+pub fn value(out: &mut String, item: &VmValue) -> Result<(), VmExecutionError> {
     match item {
         VmValue::Reference(reference) => reference.with_value(|item| value(out, item))?,
         VmValue::Bytes(bytes) => match std::str::from_utf8(bytes) {

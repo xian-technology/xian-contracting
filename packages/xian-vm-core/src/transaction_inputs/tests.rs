@@ -57,6 +57,7 @@ fn a_transaction_reads_into_its_execution_inputs() {
     );
     assert_eq!(tx.function, "call");
     assert_eq!(tx.chi_budget, BigInt::from(250));
+    assert_eq!(tx.minimum_chi, 0);
     let names: Vec<&str> = tx.kwargs.iter().map(|(key, _)| key.as_str()).collect();
     assert_eq!(names, ["amount", "n", "to"]);
     assert_eq!(tx.kwargs[1].1, VmValue::Int(BigInt::from(2)));

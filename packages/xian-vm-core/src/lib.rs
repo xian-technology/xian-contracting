@@ -45,7 +45,12 @@ mod memory_store;
 mod metering;
 #[cfg(any(feature = "engine", test))]
 mod module_cache;
-#[cfg(any(feature = "python-extension", feature = "wasm", test))]
+#[cfg(any(
+    feature = "python-extension",
+    feature = "validator",
+    feature = "wasm",
+    test
+))]
 mod panic_guard;
 #[cfg(any(feature = "python-extension", feature = "validator"))]
 mod receipt_wire;

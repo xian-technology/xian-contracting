@@ -20,6 +20,15 @@ impl StateView {
         Self { store, overlay }
     }
 
+    /// Fork pending effects only. The caller pins or serializes access to
+    /// the committed store for the duration of a query.
+    #[cfg(feature = "validator")]
+    pub(crate) fn fork(&self) -> Result<Self, String> {
+        let overlay = self.overlay.lock().map_err(|error| error.to_string())?;
+        let copy = overlay.snapshot().map_err(|error| error.to_string())?;
+        Ok(Self::new(self.store.clone(), Arc::new(Mutex::new(copy))))
+    }
+
     pub fn overlay(&self) -> &Arc<Mutex<BlockState>> {
         &self.overlay
     }

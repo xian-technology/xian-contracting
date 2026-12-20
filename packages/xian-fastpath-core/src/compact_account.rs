@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 pub const TAG: &[u8] = b"XIAN\x01";
 pub const MAX_PAYLOAD_BYTES: usize = 131_072;
-const FRAME_BYTES: usize = 3401;
+pub const FRAME_BYTES: usize = 3401;
 const FRAME_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
 
 pub struct CompactAccount<'a> {
@@ -24,8 +24,8 @@ impl CompactAccount<'_> {
     }
 }
 
-const PAY_MAGIC: &[u8] = b"XMP1\x02";
-const PAY_BYTES: usize = 97_241;
+pub const PAY_MAGIC: &[u8] = b"XMP1\x02";
+pub const PAY_BYTES: usize = 97_241;
 
 // The fixed-size record precedes a small canonical JSON header. A payment
 // has exactly one wire representation. Restore its signed argument for
