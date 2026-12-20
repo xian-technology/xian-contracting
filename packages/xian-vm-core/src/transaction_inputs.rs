@@ -66,17 +66,31 @@ pub(crate) fn prepared_tx(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
         );
     }
     let decoded = decode_transaction(raw).ok()?;
-    if decoded.document["payload"]["contract"] == "_accounts" {
+    prepare_document(&decoded.document, ascii_json_size(&decoded.text), meta)
+}
+
+/// A structural cache hit for these exact bytes avoids a second JSON parse.
+/// The legacy metered size counts ASCII escapes, the compact size counts the wire.
+#[cfg(feature = "python-extension")]
+pub(crate) fn prepared_cached_tx(
+    raw: &[u8],
+    document: &Value,
+    meta: &BlockMeta,
+) -> Option<PreparedTx> {
+    let size = if raw.starts_with(xian_fastpath_core::compact_account::TAG) {
+        raw.len()
+    } else {
+        ascii_json_size(std::str::from_utf8(&hex::decode(raw).ok()?).ok()?)
+    };
+    prepare_document(document, size, meta)
+}
+
+fn prepare_document(document: &Value, size: usize, meta: &BlockMeta) -> Option<PreparedTx> {
+    if document["payload"]["contract"] == "_accounts" {
         return None;
     }
-    let (payload, signature) = sections(&decoded.document)?;
-    prepare(
-        payload,
-        signature,
-        ascii_json_size(&decoded.text),
-        meta,
-        None,
-    )
+    let (payload, signature) = sections(document)?;
+    prepare(payload, signature, size, meta, None)
 }
 
 /// ABCI has authenticated the lifecycle proofs and the policy fee. Derive the

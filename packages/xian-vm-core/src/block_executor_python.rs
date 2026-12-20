@@ -1,6 +1,7 @@
 //! Python access to the Rust block executor: the node adds a block's
 //! transactions and runs them all.
 use super::settlement_python::rewards_to_py;
+use super::transaction_admission_python::TransactionAdmissionCache;
 use super::transaction_inputs_python::block_meta_from_py;
 use super::{bigint_to_py, event_to_py, exception_to_py, vm_to_py};
 use crate::block_executor::{BlockExecutor, BlockPolicy, PreparedTx, TxOutcome};
@@ -8,7 +9,8 @@ use crate::block_state_python::PyBlockState;
 use crate::lmdb_python::{LmdbStorageError, PyLmdbEnvironment};
 use crate::receipt_wire::encode_receipt;
 use crate::state_view::StateView;
-use crate::transaction_inputs::{prepared_transition, prepared_tx, BlockMeta};
+use crate::transaction_inputs::{prepared_cached_tx, prepared_transition, prepared_tx, BlockMeta};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 use std::time::Instant;
@@ -154,6 +156,39 @@ fn elapsed_ns(start: Option<Instant>) -> u128 {
     start.map_or(0, |start| start.elapsed().as_nanos())
 }
 
+fn ordinary_input(
+    raw: &[u8],
+    meta: &BlockMeta,
+    cache: Option<&Bound<'_, TransactionAdmissionCache>>,
+) -> PyResult<PreparedTx> {
+    // Admission may be using the same cache on the event loop. Never wait for
+    // it, affect eviction order, or hold a borrow across execution.
+    let cache = cache.and_then(|cache| cache.try_borrow().ok());
+    match cache.as_ref().and_then(|cache| cache.peek_document(raw)) {
+        Some(document) => prepared_cached_tx(raw, document, meta),
+        None => prepared_tx(raw, meta),
+    }
+    .ok_or_else(|| PyValueError::new_err("not an admitted transaction"))
+}
+
+fn transition_input(raw: &[u8], meta: &BlockMeta, chi: u64) -> PyResult<PreparedTx> {
+    prepared_transition(raw, meta, chi)
+        .ok_or_else(|| PyValueError::new_err("not an authorized account transition"))
+}
+
+fn is_transition(tx: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if !tx
+        .get_item("payload")?
+        .get_item("contract")?
+        .eq("_accounts")?
+    {
+        return Ok(false);
+    }
+    tx.get_item("metadata")?
+        .call_method1("get", ("tx_format",))?
+        .eq(xian_fastpath_core::ACCOUNT_TX_FORMAT)
+}
+
 #[pymethods]
 impl PyBlockExecutor {
     #[new]
@@ -201,12 +236,10 @@ impl PyBlockExecutor {
     /// refuse raise `ValueError`.
     #[pyo3(signature=(raw, *, minimum_chi=0))]
     fn add(&mut self, raw: &[u8], minimum_chi: u64) -> PyResult<()> {
-        let tx = prepared_tx(raw, &self.block_meta).ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("not an admitted transaction")
-        })?;
+        let tx = ordinary_input(raw, &self.block_meta, None)?;
         self.txs.push(
             tx.with_minimum(minimum_chi)
-                .map_err(pyo3::exceptions::PyValueError::new_err)?,
+                .map_err(PyValueError::new_err)?,
         );
         Ok(())
     }
@@ -220,13 +253,41 @@ impl PyBlockExecutor {
         transition_chi: u64,
         minimum_chi: u64,
     ) -> PyResult<()> {
-        let tx = prepared_transition(raw, &self.block_meta, transition_chi).ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("not an authorized account transition")
-        })?;
+        let tx = transition_input(raw, &self.block_meta, transition_chi)?;
         self.txs.push(
             tx.with_minimum(minimum_chi)
-                .map_err(pyo3::exceptions::PyValueError::new_err)?,
+                .map_err(PyValueError::new_err)?,
         );
+        Ok(())
+    }
+
+    /// Queue the already authenticated (document, wire) pairs atomically.
+    /// Read live transition cost once if needed. No cache hit authorizes a
+    /// transition or bypasses validation of its authenticated wire.
+    #[pyo3(signature=(admitted, *, transition_chi, minimums=None, admission_cache=None))]
+    fn add_batch(
+        &mut self,
+        admitted: &Bound<'_, PyAny>,
+        transition_chi: &Bound<'_, PyAny>,
+        minimums: Option<(u64, u64)>,
+        admission_cache: Option<&Bound<'_, TransactionAdmissionCache>>,
+    ) -> PyResult<()> {
+        if matches!(minimums, Some((_, 0))) {
+            return Err(PyValueError::new_err("bytes_per_chi must be positive"));
+        }
+        let mut batch = Vec::new();
+        let mut cost = None;
+        for pair in admitted.try_iter()? {
+            let pair = pair?;
+            let (document, raw): (Bound<'_, PyDict>, &[u8]) = pair.extract()?;
+            let tx =
+                self.batch_input(&document, raw, transition_chi, &mut cost, admission_cache)?;
+            let minimum = minimums.map_or(0, |(floor, per_chi)| {
+                floor.max((raw.len() as u64).div_ceil(per_chi))
+            });
+            batch.push(tx.with_minimum(minimum).map_err(PyValueError::new_err)?);
+        }
+        self.txs.extend(batch);
         Ok(())
     }
 
@@ -299,6 +360,24 @@ fn worker_paths(py: Python<'_>) -> Option<(String, String)> {
 }
 
 impl PyBlockExecutor {
+    fn batch_input(
+        &self,
+        document: &Bound<'_, PyDict>,
+        raw: &[u8],
+        transition_chi: &Bound<'_, PyAny>,
+        cost: &mut Option<u64>,
+        cache: Option<&Bound<'_, TransactionAdmissionCache>>,
+    ) -> PyResult<PreparedTx> {
+        if !is_transition(document)? {
+            return ordinary_input(raw, &self.block_meta, cache);
+        }
+        let chi = match *cost {
+            Some(chi) => chi,
+            None => *cost.insert(transition_chi.call0()?.extract()?),
+        };
+        transition_input(raw, &self.block_meta, chi)
+    }
+
     fn execute<const PROFILE: bool>(&self) -> PyResult<(Vec<TxOutcome>, u128)> {
         let start = PROFILE.then(Instant::now);
         self.executor.begin_run();
