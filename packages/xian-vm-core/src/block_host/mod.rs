@@ -191,7 +191,7 @@ impl<'a> BlockHost<'a> {
             let Ok(more) = merge.stored(key, || Ok::<_, Infallible>(value));
             more
         });
-        merge.finish();
+        let Ok(()) = merge.finish();
         scanned.map_err(|error| self.halt(fault(error)))
     }
 }

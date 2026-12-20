@@ -52,7 +52,7 @@ impl HostWrites {
         prefix: &str,
         visit: &'v mut dyn FnMut(String, VmValue) -> bool,
     ) -> OverlayMerge<'v> {
-        OverlayMerge::new(self.under(prefix), visit)
+        OverlayMerge::new(self.under(prefix), |_, value| Ok(value), visit)
     }
 
     /// The execution's writes and events with the staged ones:
@@ -119,7 +119,7 @@ mod tests {
                 break;
             }
         }
-        merge.finish();
+        let Ok(()) = merge.finish();
         seen
     }
 

@@ -73,16 +73,24 @@ impl StateView {
 
     /// The entries under `prefix` as `Driver.iter_items` yields them, in key
     /// order: the overlay's pending entries over the committed entries, a
-    /// pending deletion hiding the stored entry. Pending values are decoded
-    /// first, stored ones as the scan reaches them, all from one snapshot;
-    /// `visit` returns false to stop the scan.
+    /// pending deletion hiding the stored entry. Only decode entries as
+    /// the scan reaches them: the metered visitor may stop after one entry
+    /// even if earlier transactions wrote a large overlay under this prefix.
     /// A read or decode failure is a host fault, described by the error.
     pub(crate) fn visit_prefix(
         &self,
         prefix: &str,
         visit: &mut dyn FnMut(String, VmValue) -> bool,
     ) -> Result<(), String> {
-        let mut merge = OverlayMerge::new(self.pending_under(prefix)?, visit);
+        let pending = lock(&self.overlay)
+            .items(prefix)
+            .map(|(key, entry)| (key.clone(), entry.clone()))
+            .collect();
+        let mut merge = OverlayMerge::new(
+            pending,
+            |key, bytes: Arc<[u8]>| decode_entry(key, &bytes),
+            visit,
+        );
         self.store
             .scan_from(prefix.as_bytes(), &mut |key, stored| {
                 if !key.starts_with(prefix.as_bytes()) {
@@ -90,65 +98,55 @@ impl StateView {
                 }
                 let key =
                     std::str::from_utf8(key).map_err(|error| format!("stored key: {error}"))?;
-                merge.stored(key, || {
-                    decode_stored_value(stored)
-                        .map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
-                })
+                merge.stored(key, || decode_entry(key, stored))
             })
             .map_err(|error| format!("scanning {prefix:?}: {error}"))?;
-        merge.finish();
-        Ok(())
+        merge.finish()
     }
+}
 
-    /// The overlay's entries under `prefix`, decoded (`None`: a pending
-    /// deletion).
-    fn pending_under(&self, prefix: &str) -> Result<Vec<(String, Option<VmValue>)>, String> {
-        let overlay = lock(&self.overlay);
-        overlay
-            .items(prefix)
-            .map(|(key, entry)| {
-                let value = entry.as_deref().map(decode_stored_value).transpose();
-                value
-                    .map(|value| (key.clone(), value))
-                    .map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
-            })
-            .collect()
-    }
+fn decode_entry(key: &str, stored: &[u8]) -> Result<VmValue, String> {
+    decode_stored_value(stored).map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
 }
 
 /// A scan's pending entries merged into the stored entries it reaches, as
 /// `contracting.storage.ordered.iter_overlay_items` merges them: a pending
 /// entry replaces the stored one with its key, a pending deletion (`None`)
 /// hides it, and live entries go to the visitor until it asks to stop.
-pub(crate) struct OverlayMerge<'v> {
-    pending: Peekable<IntoIter<(String, Option<VmValue>)>>,
+pub(crate) struct OverlayMerge<'v, T = VmValue, E = std::convert::Infallible> {
+    pending: Peekable<IntoIter<(String, Option<T>)>>,
+    decode: fn(&str, T) -> Result<VmValue, E>,
     visit: &'v mut dyn FnMut(String, VmValue) -> bool,
     stopped: bool,
 }
 
-impl<'v> OverlayMerge<'v> {
+impl<'v, T, E> OverlayMerge<'v, T, E> {
     /// `pending` in key order.
     pub(crate) fn new(
-        pending: Vec<(String, Option<VmValue>)>,
+        pending: Vec<(String, Option<T>)>,
+        decode: fn(&str, T) -> Result<VmValue, E>,
         visit: &'v mut dyn FnMut(String, VmValue) -> bool,
     ) -> Self {
         Self {
             pending: pending.into_iter().peekable(),
+            decode,
             visit,
             stopped: false,
         }
     }
 
-    fn entry(&mut self, key: String, value: Option<VmValue>) {
-        if let (false, Some(value)) = (self.stopped, value) {
+    fn pending_entry(&mut self, key: String, value: Option<T>) -> Result<(), E> {
+        if let Some(value) = value {
+            let value = (self.decode)(&key, value)?;
             self.stopped = !(self.visit)(key, value);
         }
+        Ok(())
     }
 
     /// The stored entry at `key`, after the pending entries ordered before
     /// it; its value is read only when the visitor gets it. False once the
     /// visitor stopped.
-    pub(crate) fn stored<K, E>(
+    pub(crate) fn stored<K>(
         &mut self,
         key: K,
         value: impl FnOnce() -> Result<VmValue, E>,
@@ -162,19 +160,26 @@ impl<'v> OverlayMerge<'v> {
             .next_if(|(pending_key, _)| pending_key.as_str() <= key.as_ref())
         {
             replaced = pending_key == key.as_ref();
-            self.entry(pending_key, pending);
+            self.pending_entry(pending_key, pending)?;
+            if self.stopped {
+                return Ok(false);
+            }
         }
-        if !replaced && !self.stopped {
-            self.entry(key.into(), Some(value()?));
+        if !replaced {
+            self.stopped = !(self.visit)(key.into(), value()?);
         }
         Ok(!self.stopped)
     }
 
     /// The pending entries after the last stored one.
-    pub(crate) fn finish(mut self) {
-        while let Some((key, value)) = self.pending.next() {
-            self.entry(key, value);
+    pub(crate) fn finish(mut self) -> Result<(), E> {
+        while !self.stopped {
+            let Some((key, value)) = self.pending.next() else {
+                break;
+            };
+            self.pending_entry(key, value)?;
         }
+        Ok(())
     }
 }
 
@@ -404,6 +409,30 @@ pub(crate) mod tests {
             // Stopping on a pending entry before a stored key ends the scan.
             let seen = fixture.scan("h:", 3).unwrap();
             assert_eq!(seen.last().unwrap().0, "h:c");
+        }
+    }
+
+    #[test]
+    fn stopped_scans_do_not_decode_later_pending_entries() {
+        // Use invalid bytes as a sentinel for work performed after a stop.
+        // Test a pending tail both before a stored key and after the last one.
+        for backend in BACKENDS {
+            let fixture = Fixture::over(
+                backend,
+                "pending-stop",
+                &[("h:z", b"1")],
+                &[("h:a", Some("a")), ("i:a", Some("a"))],
+            );
+            for prefix in ["h:", "i:"] {
+                let key = format!("{prefix}b");
+                lock(fixture.view.overlay()).write(&key, Some(Arc::from(&b"invalid"[..])));
+                assert_eq!(
+                    fixture.scan(prefix, 1).unwrap(),
+                    vec![(format!("{prefix}a"), text("a"))]
+                );
+                let error = fixture.scan(prefix, 2).unwrap_err();
+                assert!(error.contains(&key), "{error}");
+            }
         }
     }
 
