@@ -8,6 +8,12 @@ on:
     branches:
       - "*"
 
+# The historical Decimal corpus requires libmpdec 4. The runner's system
+# build can use libmpdec 2, which loads a fallback during restricted execution.
+env:
+  UV_MANAGED_PYTHON: "1"
+  UV_PYTHON: "3.14.11"
+
 jobs:
   validate:
     runs-on: ubuntu-latest
