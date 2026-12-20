@@ -4,11 +4,16 @@ from collections.abc import MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from contracting import constants
 from contracting.execution.tracer import (
     create_tracer,
 )
+
+# On libmpdec 2.x the z flag lazily imports the Python decimal formatter.
+# Initialize it before contract imports are restricted.
+format(Decimal(0), "z.2f")
 
 DEFAULT_BASE_STATE = {
     "this": None,
