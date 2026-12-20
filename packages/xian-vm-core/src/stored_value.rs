@@ -30,6 +30,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::str::FromStr;
 
+#[cfg(feature = "validator")]
+pub(crate) mod wire;
+
 type Result<T> = std::result::Result<T, VmExecutionError>;
 
 const SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -53,7 +56,7 @@ pub fn decode_stored_value(data: &[u8]) -> Result<VmValue> {
     let text = std::str::from_utf8(data).map_err(|_| corrupt("stored value is not UTF-8"))?;
     let document = Parser::new(text).document()?;
     validate_traversal(&document)?;
-    Decoder::default().value(&document)
+    Decoder::<true>::default().value(&document)
 }
 
 /// A JSON string; `scalar` is false when it holds a lone surrogate escape
@@ -405,11 +408,11 @@ fn validate_traversal(document: &Json) -> Result<()> {
 
 /// Aggregate set normalization work across one stored value.
 #[derive(Default)]
-struct Decoder {
+struct Decoder<const DECODE_TAGS: bool> {
     normalization: NormalizationWork<true>,
 }
 
-impl Decoder {
+impl<const DECODE_TAGS: bool> Decoder<DECODE_TAGS> {
     fn value(&mut self, node: &Json) -> Result<VmValue> {
         Ok(match node {
             Json::Null => VmValue::None,
@@ -427,9 +430,10 @@ impl Decoder {
     }
 
     fn object(&mut self, entries: &[(Text, Json)]) -> Result<VmValue> {
-        if entries
-            .iter()
-            .any(|(key, _)| key.scalar && is_reserved_tag(&key.text))
+        if DECODE_TAGS
+            && entries
+                .iter()
+                .any(|(key, _)| key.scalar && is_reserved_tag(&key.text))
         {
             let [(tag, payload)] = entries else {
                 return Err(corrupt("runtime wrapper must contain a single key"));

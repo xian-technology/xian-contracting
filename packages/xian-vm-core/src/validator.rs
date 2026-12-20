@@ -21,7 +21,7 @@ pub use crate::settlement::Stop;
 pub use crate::signature_components::account as verify_account_components;
 pub use crate::state_root_storage::{storage_state_root, HashedKeys, StagedRoot, StorageRootError};
 pub use crate::state_view::StateView;
-pub use crate::stored_value::decode_stored_value;
+pub use crate::stored_value::{decode_stored_value, wire::parse_wire_json};
 pub use crate::stored_value_encoder::{encode_stored_value, write_json};
 pub use crate::transaction_admission::{
     account_candidate, admit_transaction, admit_transaction_with_chi_limit, compact_candidate,
@@ -29,4 +29,9 @@ pub use crate::transaction_admission::{
 pub use crate::transaction_inputs::{
     prepared_cached_tx, prepared_transition, prepared_tx, BlockMeta, PreparedTx,
 };
-pub use crate::tx_rewards::TxRewards;
+pub use crate::tx_rewards::{valid_chi_rate, TxRewards, CHI_RATE_KEY};
+
+/// Evaluate a stored flag with the same truth rules as VM execution.
+pub fn is_truthy(value: &crate::VmValue) -> bool {
+    value.truthy()
+}

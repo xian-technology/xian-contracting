@@ -50,6 +50,13 @@ transcript to `verify_account_components`. After authorization use
 signed wire bytes and the committed transition cost. Both paths use
 `with_minimum` for the chain fee floor.
 
+For governed patch files, `parse_wire_json` checks V2 JSON numbers and
+preserves object order and tagged values for hashing. It accepts UTF-8,
+UTF-16 and UTF-32 files with Unicode scalar text and uses the VM JSON
+nesting limit. Validate actual state values with `decode_stored_value`
+after canonicalizing them. Storage remains UTF-8. Use `is_truthy` for
+stored flags and `valid_chi_rate` for changes to `CHI_RATE_KEY`.
+
 Run the external Rust host tests with
 `cargo test --locked --no-default-features --features validator --test validator`.
 They exercise nonce staging, root rollback, both signature components, compact

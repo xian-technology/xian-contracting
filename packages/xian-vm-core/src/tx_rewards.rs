@@ -528,7 +528,7 @@ fn developer_weights(
 }
 
 /// The state key of the chain's chi rate (chi per native token).
-pub(crate) const CHI_RATE_KEY: &str = "chi_cost.S:value";
+pub const CHI_RATE_KEY: &str = "chi_cost.S:value";
 
 /// The chain chi rate: a positive integer (whose `ContractingDecimal` is
 /// representable). The node refuses to run on any other rate, as admission
@@ -545,7 +545,7 @@ pub(crate) fn chain_chi_rate(value: Option<VmValue>) -> Settled<BigInt> {
 }
 
 /// `value` as a chi rate, if it is one.
-pub(crate) fn valid_chi_rate(value: VmValue) -> Option<BigInt> {
+pub fn valid_chi_rate(value: VmValue) -> Option<BigInt> {
     match value {
         VmValue::Int(rate) if rate.is_positive() && fixed_int(&rate).is_ok() => Some(rate),
         _ => None,

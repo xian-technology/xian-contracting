@@ -235,3 +235,89 @@ fn transition_wire() -> Vec<u8> {
     });
     hex::encode(canonical_json(&doc).unwrap()).into_bytes()
 }
+
+#[test]
+fn patch_readers_preserve_wire_tags_until_decoding_values() {
+    use xian_vm_core::validator::parse_wire_json;
+    let input = br#"{
+        "x":0, "\u0061":"\ud83c\udf31",
+        "x":[-9007199254740991,9007199254740991,true,null,{"__fixed__":"1.0"}]
+    }"#;
+    let string = |text: &str| VmValue::String(text.to_owned());
+    let expected = VmValue::Dict(vec![
+        (
+            string("x"),
+            VmValue::List(vec![
+                VmValue::Int((-9007199254740991_i64).into()),
+                VmValue::Int(9007199254740991_i64.into()),
+                VmValue::Bool(true),
+                VmValue::None,
+                VmValue::Dict(vec![(string("__fixed__"), string("1.0"))]),
+            ]),
+        ),
+        (string("a"), string("🌱")),
+    ]);
+    assert_eq!(parse_wire_json(input).unwrap(), expected);
+    let with_bom = [b"\xef\xbb\xbf".as_slice(), input].concat();
+    assert_eq!(parse_wire_json(&with_bom).unwrap(), expected);
+    assert!(decode_stored_value(&with_bom).is_err());
+    let nested = format!("{}0{}", "[".repeat(132), "]".repeat(132));
+    assert!(parse_wire_json(nested.as_bytes()).is_ok());
+    assert!(decode_stored_value(nested.as_bytes()).is_err());
+}
+
+#[test]
+fn patch_readers_check_integer_spelling_even_in_overwritten_fields() {
+    use xian_vm_core::validator::parse_wire_json;
+    for token in [
+        "-0",
+        "00",
+        "1.0",
+        "1e0",
+        "NaN",
+        "-Infinity",
+        "9007199254740992",
+        "-9007199254740992",
+    ] {
+        let input = format!(r#"{{"x":[{token}],"x":0}}"#);
+        assert!(parse_wire_json(input.as_bytes()).is_err(), "{input}");
+    }
+    assert!(parse_wire_json(b"\xff").is_err());
+    assert!(parse_wire_json(br#""\ud800""#).is_err());
+    assert!(parse_wire_json(br#"{"\ud800":null}"#).is_err());
+}
+
+#[test]
+fn patch_policy_uses_vm_truth_and_rate_rules() {
+    use xian_vm_core::validator::{is_truthy, valid_chi_rate, CHI_RATE_KEY};
+    assert_eq!(CHI_RATE_KEY, "chi_cost.S:value");
+    assert!(!is_truthy(&VmValue::List(vec![])));
+    assert!(is_truthy(&VmValue::String("0".into())));
+    assert_eq!(valid_chi_rate(VmValue::Int(1.into())), Some(1.into()));
+    assert_eq!(valid_chi_rate(VmValue::Bool(true)), None);
+    assert_eq!(valid_chi_rate(VmValue::Int(0.into())), None);
+}
+
+#[test]
+fn patch_files_detect_json_byte_encodings_without_changing_lmdb() {
+    use xian_vm_core::validator::parse_wire_json;
+    let check = |bytes: Vec<u8>| {
+        assert_eq!(
+            parse_wire_json(&bytes).unwrap(),
+            VmValue::String("𐀀".into())
+        );
+        assert!(parse_wire_json(&bytes[1..]).is_err());
+        assert!(decode_stored_value(&bytes).is_err());
+    };
+    for prefix in ["", "\u{feff}"] {
+        let input = format!("{prefix}\"𐀀\"");
+        for encode in [u16::to_be_bytes, u16::to_le_bytes] {
+            check(input.encode_utf16().flat_map(encode).collect());
+        }
+        for encode in [u32::to_be_bytes, u32::to_le_bytes] {
+            check(input.chars().map(u32::from).flat_map(encode).collect());
+        }
+    }
+    assert!(parse_wire_json(&[0xff, 0xfe, 0, 0xd8]).is_err());
+    assert!(parse_wire_json(&[0, 0, 0xfe, 0xff, 0, 0, 0xd8, 0]).is_err());
+}
