@@ -180,6 +180,16 @@ class AbstractContract:
         return output["result"]
 
 
+def _client_profile(vm_profile, driver):
+    if vm_profile is None:
+        vm_profile = DEFAULT_VM_PROFILE if driver is None else driver.vm_profile
+    if vm_profile != XIAN_VM_V2_PROFILE:
+        raise ValueError("ContractingClient only supports xian_vm_v2")
+    if driver is not None and driver.vm_profile != vm_profile:
+        raise ValueError("client and storage driver profiles must match")
+    return vm_profile
+
+
 class ContractingClient:
     def __init__(
         self,
@@ -191,15 +201,7 @@ class ContractingClient:
         environment: dict | None = None,
         vm_profile: str | None = None,
     ):
-        self.vm_profile = (
-            vm_profile
-            if vm_profile is not None
-            else (driver.vm_profile if driver is not None else DEFAULT_VM_PROFILE)
-        )
-        if self.vm_profile != XIAN_VM_V2_PROFILE:
-            raise ValueError("ContractingClient only supports xian_vm_v2")
-        if driver is not None and driver.vm_profile != self.vm_profile:
-            raise ValueError("client and storage driver profiles must match")
+        self.vm_profile = _client_profile(vm_profile, driver)
         self._owns_driver = driver is None
         driver = (
             driver
@@ -212,6 +214,17 @@ class ContractingClient:
         self.submission_filename = submission_filename
         self.environment = environment if environment is not None else {}
         try:
+            # The node marks its store before initializing submission and
+            # opens it explicitly. An implicit local flush would erase it.
+            if (
+                self._owns_driver
+                and storage_home is None
+                and driver.get("__execution_policy") is not None
+            ):
+                raise ValueError(
+                    "The default store contains node state. "
+                    "Pass a separate storage_home for local contract tests."
+                )
             self._initialize_submission()
         except BaseException:
             self.close()

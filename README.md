@@ -65,7 +65,10 @@ with TemporaryDirectory() as home:
 definition. `ContractingClient` supports only `xian_vm_v2`, the execution
 profile selected by fresh-chain validators. It rejects an explicit V1 profile
 or a supplied V1 driver with `ValueError`.
-Use a fresh V2 storage directory for local tests.
+Use a fresh V2 storage directory for local tests. With no `storage_home`
+or `driver`, the client refuses to open a default store marked with the
+node's execution policy. Keep test paths separate from node data because
+`flush()` clears the entire selected store.
 
 Local clients use the canonical compiler and do not accept a `compiler=`
 override. Use `compile_contract_source` or `build_contract_artifacts` from
