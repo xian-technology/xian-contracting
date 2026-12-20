@@ -140,3 +140,15 @@ def test_disabled_or_too_small_cache_admits_without_retaining(max_entries, max_b
         "entries": 0,
         "retained_bytes": 0,
     }
+
+
+@pytest.mark.parametrize("latest, first, last", [(None, 0, 1023), (0, 1, 1024), (7, 8, 1031)])
+def test_nonce_jump_window(latest, first, last):
+    for nonce in (first, last):
+        xian_vm_core.validate_nonce(nonce, latest)
+    for nonce in (last + 1, 2**53 - 1):
+        with pytest.raises(ValueError, match="nonce"):
+            xian_vm_core.validate_nonce(nonce, latest)
+    if latest is not None:
+        with pytest.raises(ValueError, match="greater than"):
+            xian_vm_core.validate_nonce(latest, latest)

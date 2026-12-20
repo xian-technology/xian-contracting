@@ -5,6 +5,7 @@ use crate::stored_value::decode_stored_value;
 use crate::tx_rewards::{valid_chi_rate, CHI_RATE_KEY};
 use crate::values::{decimal_scale_factor, VmDecimal, VmValue};
 use num_bigint::BigInt;
+use num_traits::ToPrimitive;
 use serde_json::Value;
 
 type Decision = Result<(), String>;
@@ -75,18 +76,32 @@ fn read_value(state: &Txn<'_>, key: &str) -> Result<Option<VmValue>, LmdbError> 
 fn check_nonce(state: &Txn<'_>, sender: &str, nonce: u64) -> Result<Option<Decision>, LmdbError> {
     // This is the committed key written by ABCI NonceStorage.key.
     Ok(match read_value(state, &format!("__n.{sender}:"))? {
-        Some(VmValue::None) => Some(Ok(())),
-        Some(VmValue::Int(latest)) => {
-            if BigInt::from(nonce) > latest {
-                Some(Ok(()))
-            } else {
-                Some(Err(format!(
-                    "Transaction nonce is invalid. Must be greater than {latest}, got {nonce}"
-                )))
-            }
-        }
+        Some(VmValue::None) => Some(validate_nonce(nonce, None)),
+        Some(VmValue::Int(latest)) => latest.to_u64().map(|n| validate_nonce(nonce, Some(n))),
         _ => None,
     })
+}
+
+const MAX_NONCE_JUMP: u64 = 1024;
+
+/// Shared by committed-state admission and ABCI's ordered block checks.
+/// A fresh sender has the same number of choices, beginning at zero.
+pub(crate) fn validate_nonce(nonce: u64, latest: Option<u64>) -> Decision {
+    let limit = match latest {
+        Some(n) if nonce <= n => {
+            return Err(format!(
+                "Transaction nonce is invalid. Must be greater than {n}, got {nonce}"
+            ));
+        }
+        Some(n) => n.saturating_add(MAX_NONCE_JUMP),
+        None => MAX_NONCE_JUMP - 1,
+    };
+    if nonce > limit {
+        return Err(format!(
+            "Transaction nonce is invalid. Must be at most {limit}, got {nonce}"
+        ));
+    }
+    Ok(())
 }
 
 fn check_chi(supplied: u64, min_chi: u64, max_chi: Option<u64>) -> Decision {

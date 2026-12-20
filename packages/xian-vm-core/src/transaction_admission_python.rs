@@ -351,6 +351,12 @@ fn admission_error(refusal: AdmissionError) -> PyErr {
     PyValueError::new_err(refusal.to_string())
 }
 
+/// Check a decoded sender nonce against the last committed or included nonce.
+#[pyfunction]
+fn validate_nonce(nonce: u64, latest: Option<u64>) -> PyResult<()> {
+    crate::live_admission::validate_nonce(nonce, latest).map_err(PyValueError::new_err)
+}
+
 /// The decoded transaction document (plain JSON types) if `raw` is admitted
 /// for `chain_id`; `ValueError` with the refusal text otherwise.
 #[pyfunction]
@@ -446,6 +452,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(decode_transaction_for_proposal, module)?)?;
     module.add_function(wrap_pyfunction!(decode_account_candidate, module)?)?;
     module.add_function(wrap_pyfunction!(verify_account_components, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_nonce, module)?)?;
     module.add_class::<TransactionAdmissionCache>()?;
     Ok(())
 }
