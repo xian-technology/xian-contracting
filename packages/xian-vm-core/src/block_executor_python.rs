@@ -53,11 +53,7 @@ fn list_to_py<T>(
     Ok(list.into_any().unbind())
 }
 
-fn outcome_to_py(
-    py: Python<'_>,
-    outcome: &TxOutcome,
-    include_details: bool,
-) -> PyResult<Py<PyAny>> {
+fn outcome_to_py(py: Python<'_>, outcome: &TxOutcome) -> PyResult<Py<PyAny>> {
     let writes = list_to_py(py, &outcome.writes, |(key, value)| {
         Ok((key, vm_to_py(py, value)?)
             .into_pyobject(py)?
@@ -69,26 +65,14 @@ fn outcome_to_py(
     })?;
     let fields: Vec<Py<PyAny>> = vec![
         outcome.status.into_pyobject(py)?.into_any().unbind(),
-        if include_details {
-            vm_to_py(py, &outcome.result)?
-        } else {
-            py.None()
-        },
-        if include_details {
-            exception_to_py(py, outcome.exception.as_ref())?
-        } else {
-            py.None()
-        },
+        vm_to_py(py, &outcome.result)?,
+        exception_to_py(py, outcome.exception.as_ref())?,
         writes,
         events,
         bigint_to_py(py, &outcome.chi_used)?,
-        if include_details {
-            optional_to_py(py, outcome.rewards.as_ref(), |rewards| {
-                rewards_to_py(py, rewards)
-            })?
-        } else {
-            py.None()
-        },
+        optional_to_py(py, outcome.rewards.as_ref(), |rewards| {
+            rewards_to_py(py, rewards)
+        })?,
         optional_to_py(py, outcome.chi_rate.as_ref(), |rate| bigint_to_py(py, rate))?,
         outcome.output_writes.into_pyobject(py)?.into_any().unbind(),
     ];
@@ -98,7 +82,7 @@ fn outcome_to_py(
 fn outcomes_to_py(py: Python<'_>, outcomes: &[TxOutcome]) -> PyResult<Vec<Py<PyAny>>> {
     outcomes
         .iter()
-        .map(|outcome| outcome_to_py(py, outcome, true))
+        .map(|outcome| outcome_to_py(py, outcome))
         .collect()
 }
 
@@ -121,11 +105,19 @@ struct NativeReceipt {
 }
 
 impl NativeReceipt {
-    fn new(hash: String, outcome: TxOutcome) -> PyResult<Self> {
+    fn new(hash: String, mut outcome: TxOutcome, include_details: bool) -> PyResult<Self> {
         let wire = (outcome.status == 0)
             .then(|| encode_receipt(&hash, &outcome, None))
             .transpose()
             .map_err(receipt_error)?;
+        // Compact ABCI receipts use the success result and rewards only in
+        // the wire bytes. Drop each payload as soon as it is encoded instead
+        // of retaining both copies for the block. Failures still need Python.
+        if wire.is_some() && !include_details {
+            outcome.result = crate::VmValue::None;
+            outcome.exception = None;
+            outcome.rewards = None;
+        }
         Ok(Self {
             hash,
             outcome,
@@ -136,11 +128,9 @@ impl NativeReceipt {
     fn into_python(
         self,
         py: Python<'_>,
-        include_details: bool,
         failure_text: &Bound<'_, PyAny>,
     ) -> PyResult<PythonReceipt> {
-        let details = include_details || self.outcome.status != 0;
-        let fields = outcome_to_py(py, &self.outcome, details)?;
+        let fields = outcome_to_py(py, &self.outcome)?;
         let wire = match self.wire {
             Some(wire) => wire,
             None => {
@@ -364,7 +354,7 @@ impl PyBlockExecutor {
             let receipts = hashes
                 .into_iter()
                 .zip(outcomes)
-                .map(|(hash, outcome)| NativeReceipt::new(hash, outcome))
+                .map(|(hash, outcome)| NativeReceipt::new(hash, outcome, include_details))
                 .collect::<PyResult<Vec<_>>>()?;
             Ok::<_, PyErr>((Unshared(receipts), execution_ns, elapsed_ns(start)))
         })?;
@@ -372,7 +362,7 @@ impl PyBlockExecutor {
         let projected = receipts
             .into_inner()
             .into_iter()
-            .map(|receipt| receipt.into_python(py, include_details, failure_text))
+            .map(|receipt| receipt.into_python(py, failure_text))
             .collect::<PyResult<Vec<_>>>()?;
         Ok((projected, execution_ns, encoding_ns, elapsed_ns(start)))
     }

@@ -343,7 +343,12 @@ The crate ships a small PyO3/maturin surface for integration work:
   use execution chi alone, are truncated, and never exceed that execution fee.
   Unused-chi charges, the burn share and dust are burned. Invalid paid ratios
   (negative or totaling more than one) pay no rewards. Free mode creates no
-  fee debit or fee-derived reward
+  fee debit or fee-derived reward.
+  `run_receipts` and `run_receipts_profiled` produce the same ordered
+  receipt bytes in both detail modes. With `include_details=False`, the VM
+  releases each successful result and reward breakdown after encoding it.
+  The Python projection still carries writes and events for ABCI. Failures
+  retain their structured details for the host's error formatter.
 - `execute_tx(environment, overlay, ...)`: one call by the block executor's
   rules over any `BlockState` (pass `overlay.snapshot()` to drop the
   effects); the simulator, contract views, genesis deploys and the local
