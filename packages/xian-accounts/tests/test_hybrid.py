@@ -203,3 +203,25 @@ def test_pay_codec_preserves_canonical_utf8_and_rejects_bad_headers():
         hybrid.compact_body(message.replace(b"WE1QMQ", b"WE1QMQ!"))
     with pytest.raises(ValueError, match="noncanonical private payment"):
         hybrid.compact_body(message.replace(b'":', b'": ', 1))
+
+
+def test_contract_proof_payload_binds_the_verifying_contract():
+    owner = "ab" * 32
+    assert (
+        hybrid.contract_proof_payload("con_token", owner, "permit:é")
+        == b"\x09con_token" + bytes.fromhex(owner) + "permit:é".encode()
+    )
+    first = hybrid.contract_proof_payload("con_a", owner, "m")
+    assert first != hybrid.contract_proof_payload("con_b", owner, "m")
+    # Without the length prefix both would read "con_" + "a" * 33 + "m".
+    letters = "61" * 32
+    joined = hybrid.contract_proof_payload("con_a", letters, "m")
+    split = hybrid.contract_proof_payload("con_", letters, "am")
+    assert joined[1:] == split[1:] and joined != split
+    for contract in ["a", "x" * 255]:
+        assert hybrid.contract_proof_payload(contract, owner, "")[0] == len(contract)
+    for contract in ["", "x" * 256, None]:
+        with pytest.raises(ValueError, match="invalid contract name"):
+            hybrid.contract_proof_payload(contract, owner, "m")
+    with pytest.raises(ValueError):
+        hybrid.contract_proof_payload("con_a", owner.upper(), "m")

@@ -12,7 +12,13 @@ impl VmInstance {
         host: &mut dyn VmHost,
         target: Option<VmContractTarget>,
     ) -> Result<VmValue, VmExecutionError> {
-        if let Some(result) = crypto_resources::dispatch(syscall_id, &args, &kwargs, host) {
+        if let Some(result) = crypto_resources::dispatch(
+            syscall_id,
+            &args,
+            &kwargs,
+            self.context.this.as_deref(),
+            host,
+        ) {
             return result;
         }
         if matches!(
@@ -92,7 +98,13 @@ impl VmInstance {
                 .expect("interface callable catalog entry");
             return self.call_host_callable(callable, args, kwargs, host);
         }
-        if let Some(result) = crypto_resources::dispatch(syscall_id, &args, &kwargs, host) {
+        if let Some(result) = crypto_resources::dispatch(
+            syscall_id,
+            &args,
+            &kwargs,
+            self.context.this.as_deref(),
+            host,
+        ) {
             return result;
         }
         if syscall_id == "event.indexed" {

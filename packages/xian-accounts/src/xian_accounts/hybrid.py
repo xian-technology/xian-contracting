@@ -3,6 +3,11 @@
 See xian-meta/docs/ACCOUNT_REGISTRY_PROTOCOL.md. These domains deliberately do
 not accept experimental signatures. Importing this module needs no PQ backend;
 using hybrid cryptography requires the pinned ``hybrid`` extra.
+
+This is the signer side. Nodes and the VM verify with
+``xian_vm_core.verify_account_proof``; ``verify`` here is the signer's
+self-check and the reference the shared vectors
+(xian-contracting/tests/fixtures/account_proofs.json) pin both against.
 """
 
 import base64
@@ -28,7 +33,7 @@ AUTH_DOMAIN = b"XIAN-ACCOUNT-AUTH\0"
 FRAME_TAG = AUTH_DOMAIN + b"\x01\x01"
 HEADER_BYTES = len(FRAME_TAG) + 8
 AUTH_BYTES = HEADER_BYTES + 64 + PQ_SIGNATURE_BYTES
-ROLES = frozenset({"transaction", "authority", "new_active", "new_recovery"})
+ROLES = frozenset({"transaction", "authority", "new_active", "new_recovery", "contract_proof"})
 
 
 def backend():
@@ -210,6 +215,15 @@ def compact_transaction(payload: bytes, signature: bytes) -> bytes:
     ):
         raise ValueError("invalid hybrid signature frame")
     return COMPACT_TAG + signature + compact_body(payload)
+
+
+def contract_proof_payload(contract: str, owner: str, message: str) -> bytes:
+    """What ``crypto.verify_account(owner, message, signature)`` in ``contract``
+    checks, signed by the owner's active pair with role ``contract_proof``."""
+    name = contract.encode("utf-8") if type(contract) is str else b""
+    if not 1 <= len(name) <= 255:
+        raise ValueError("invalid contract name")
+    return bytes([len(name)]) + name + hex_bytes(owner, 32) + message.encode("utf-8")
 
 
 def enrollment_transcript(payload: bytes) -> bytes:

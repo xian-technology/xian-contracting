@@ -71,7 +71,7 @@ def test_rejected_batch_cannot_queue_a_prefix_or_authorize_a_transition(tmp_path
 
 def _wire(payload, compact):
     from nacl.signing import SigningKey
-    from xian_vm_core import verify_account_components
+    from xian_vm_core import verify_account_proof
 
     def encoded(value):
         return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
@@ -85,7 +85,7 @@ def _wire(payload, compact):
         public, secret = hybrid.backend().generate_keypair()
         keys = hybrid.PublicKeys(bytes(key.verify_key), public)
         proof = hybrid.sign(keys, 0, message, ed_seed=bytes(key), pq_secret=secret)
-        assert hybrid.verify(keys, 0, message, proof, verifier=verify_account_components)
+        assert verify_account_proof(keys.ed25519, keys.ml_dsa_65, 0, "transaction", message, proof)
         return hybrid.compact_transaction(message, proof)
     metadata = {"signature": key.sign(message).signature.hex()}
     return encoded({"payload": payload, "metadata": metadata}).hex().encode()

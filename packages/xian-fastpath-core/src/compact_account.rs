@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 pub const TAG: &[u8] = b"XIAN\x01";
 pub const MAX_PAYLOAD_BYTES: usize = 131_072;
 pub const FRAME_BYTES: usize = 3401;
-const FRAME_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
+/// The hybrid account frame: this tag, a u64 epoch and both signatures.
+pub const FRAME_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
 
 pub struct CompactAccount<'a> {
     pub payload: Value,

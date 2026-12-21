@@ -3,6 +3,7 @@ use super::{VmExecutionError, VmHost, VmValue};
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use sha3::Sha3_256;
+use xian_fastpath_core::compact_account::FRAME_BYTES as ACCOUNT_FRAME_BYTES;
 
 type Result<T> = std::result::Result<T, VmExecutionError>;
 pub(super) const TEXT_LIMIT: usize = 1024 * 1024;
@@ -21,10 +22,12 @@ enum Input {
     Legacy,
 }
 
+/// `this` is the executing contract, the one a contract proof is bound to.
 pub(super) fn dispatch(
     id: &str,
     args: &[VmValue],
     kwargs: &[(String, VmValue)],
+    this: Option<&str>,
     host: &mut dyn VmHost,
 ) -> Option<Result<VmValue>> {
     use Algorithm::*;
@@ -42,7 +45,7 @@ pub(super) fn dispatch(
         return Some(hash_call(algorithm, input, args, kwargs, host));
     }
     match id {
-        "crypto.account_verify" => Some(verify_account(args, kwargs, host)),
+        "crypto.account_verify" => Some(verify_account(args, kwargs, this, host)),
         "crypto.ed25519_verify" => Some(verify_call(args, kwargs, host)),
         "crypto.ml_dsa_65_verify" => Some(verify_ml_dsa_65(args, kwargs, host)),
         "crypto.key_is_valid" => Some(key_is_valid(args, kwargs)),
@@ -295,6 +298,7 @@ fn key_is_valid(args: &[VmValue], kwargs: &[(String, VmValue)]) -> Result<VmValu
 fn verify_account(
     args: &[VmValue],
     kwargs: &[(String, VmValue)],
+    this: Option<&str>,
     host: &mut dyn VmHost,
 ) -> Result<VmValue> {
     let ([owner, message, signature], []) = (args, kwargs) else {
@@ -302,6 +306,8 @@ fn verify_account(
             "crypto.verify_account() expects three positional arguments",
         ));
     };
+    let this =
+        this.ok_or_else(|| VmExecutionError::new("crypto.verify_account() needs a contract"))?;
     with_string(owner, |owner| {
         with_string(message, |msg| {
             with_string(signature, |sig| {
@@ -313,16 +319,13 @@ fn verify_account(
                     return Ok(VmValue::Bool(false));
                 }
                 let valid = host.account_record(owner)?.is_some_and(|record| {
-                    account_proof(&record, &handle, msg.as_bytes(), sig).unwrap_or(false)
+                    account_proof(&record, this, &handle, msg.as_bytes(), sig).unwrap_or(false)
                 });
                 Ok(VmValue::Bool(valid))
             })
         })
     })
 }
-
-const ACCOUNT_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
-const ACCOUNT_FRAME_BYTES: usize = ACCOUNT_TAG.len() + 8 + 64 + 3309;
 
 fn account_field<'a>(value: &'a VmValue, name: &str, size: usize) -> Option<&'a VmValue> {
     let VmValue::Dict(entries) = value else {
@@ -337,57 +340,57 @@ fn account_field<'a>(value: &'a VmValue, name: &str, size: usize) -> Option<&'a 
 }
 
 // The registry validates both key pairs on admission. Only the active pair
-// and current epoch enter this transcript (xian_accounts.hybrid.signing_transcript).
+// and current epoch verify a contract proof, bound to the calling contract.
 fn account_proof(
     record: &VmValue,
+    contract: &str,
     owner: &[u8; 32],
     message: &[u8],
     signature: &str,
 ) -> Option<bool> {
-    use num_traits::ToPrimitive;
-    let VmValue::Int(version) = account_field(record, "version", 4)? else {
-        return None;
-    };
-    let VmValue::Int(epoch) = account_field(record, "epoch", 4)? else {
-        return None;
-    };
-    let epoch = epoch.to_u64()?.to_be_bytes();
-    let active = account_field(record, "active", 4)?;
-    account_field(record, "recovery", 4)?;
-    let VmValue::String(ed) = account_field(active, "ed25519", 2)? else {
-        return None;
-    };
-    let VmValue::String(pq) = account_field(active, "ml_dsa_65", 2)? else {
-        return None;
-    };
-    let (mut ed_bytes, mut pq_bytes, mut proof) = ([0; 32], [0; 1952], [0; ACCOUNT_FRAME_BYTES]);
-    if version.to_u64()? != 1
-        || !decode_lower_hex(ed, &mut ed_bytes)
-        || !decode_lower_hex(pq, &mut pq_bytes)
-        || !decode_lower_hex(signature, &mut proof)
-    {
+    use crate::signature_components::{contract_proof_payload, verify_account_proof, AccountRole};
+    let (epoch, ed, pq) = active_pair(record)?;
+    let mut frame = [0; ACCOUNT_FRAME_BYTES];
+    if !decode_lower_hex(signature, &mut frame) {
         return None;
     }
-    let components = proof.strip_prefix(ACCOUNT_TAG)?.strip_prefix(&epoch)?;
-    let domain = b"XIAN-CONTRACT-PROOF\0\x01";
-    let size = (domain.len() + owner.len() + message.len()) as u32;
-    let transcript = [
-        b"XIAN-ACCOUNT-TX\0\x01\x01\x0btransaction".as_slice(),
-        &epoch,
-        &ed_bytes,
-        &pq_bytes,
-        &size.to_be_bytes(),
-        domain,
-        owner,
-        message,
-    ]
-    .concat();
-    Some(crate::signature_components::account(
-        &ed_bytes,
-        &pq_bytes,
-        &transcript,
-        components,
+    let payload = contract_proof_payload(contract, owner, message)?;
+    Some(verify_account_proof(
+        &ed,
+        &pq,
+        epoch,
+        AccountRole::ContractProof,
+        &payload,
+        &frame,
     ))
+}
+
+/// The epoch and active pair of a version 1 registry record.
+fn active_pair(record: &VmValue) -> Option<(u64, [u8; 32], [u8; 1952])> {
+    let active = account_field(record, "active", 4)?;
+    account_field(record, "recovery", 4)?;
+    (record_integer(record, "version")? == 1).then_some(())?;
+    Some((
+        record_integer(record, "epoch")?,
+        key_bytes(active, "ed25519")?,
+        key_bytes(active, "ml_dsa_65")?,
+    ))
+}
+
+fn record_integer(record: &VmValue, name: &str) -> Option<u64> {
+    use num_traits::ToPrimitive;
+    let VmValue::Int(value) = account_field(record, name, 4)? else {
+        return None;
+    };
+    value.to_u64()
+}
+
+fn key_bytes<const N: usize>(keys: &VmValue, name: &str) -> Option<[u8; N]> {
+    let VmValue::String(text) = account_field(keys, name, 2)? else {
+        return None;
+    };
+    let mut bytes = [0; N];
+    decode_lower_hex(text, &mut bytes).then_some(bytes)
 }
 
 #[cfg(test)]
@@ -413,7 +416,7 @@ mod tests {
         }
     }
     fn run(id: &str, text: &str, meter: &mut Meter) -> Result<VmValue> {
-        dispatch(id, &[VmValue::String(text.into())], &[], meter).unwrap()
+        dispatch(id, &[VmValue::String(text.into())], &[], None, meter).unwrap()
     }
     fn instance() -> VmInstance {
         let module = parse_module_ir(
@@ -454,7 +457,9 @@ mod tests {
             let heap = crate::heap::VmHeap::default();
             let value = heap.capture(VmValue::String("ab".repeat(5))).unwrap();
             let mut meter = Meter::default();
-            dispatch(id, &[value], &[], &mut meter).unwrap().unwrap();
+            dispatch(id, &[value], &[], None, &mut meter)
+                .unwrap()
+                .unwrap();
             assert_eq!(meter.charges, [10 * rate], "{id}");
         }
         let mut meter = Meter::default();
@@ -529,7 +534,7 @@ mod tests {
                 ("é".repeat(TEXT_LIMIT / 2), true),
                 ("é".repeat(TEXT_LIMIT / 2) + "a", false),
             ] {
-                let result = dispatch(id, &[VmValue::String(value)], &[], &mut host).unwrap();
+                let result = dispatch(id, &[VmValue::String(value)], &[], None, &mut host).unwrap();
                 assert_eq!(result.is_ok(), allowed, "{id}: {result:?}");
             }
         }
@@ -544,7 +549,7 @@ mod tests {
                 ("ab".repeat(TEXT_LIMIT) + "00", false),
             ] {
                 assert_eq!(
-                    dispatch(id, &[VmValue::String(value)], &[], &mut host)
+                    dispatch(id, &[VmValue::String(value)], &[], None, &mut host)
                         .unwrap()
                         .is_ok(),
                     allowed,
@@ -556,6 +561,7 @@ mod tests {
             "hash.sha256_legacy",
             &[VmValue::String(" ".repeat(HEX_LIMIT))],
             &[],
+            None,
             &mut host
         )
         .unwrap()
@@ -564,6 +570,7 @@ mod tests {
             "hash.sha256_legacy",
             &[VmValue::String("a".repeat(TEXT_LIMIT) + "z")],
             &[],
+            None,
             &mut host,
         )
         .unwrap()
@@ -599,15 +606,17 @@ mod tests {
             refuse: true,
             ..Meter::default()
         };
-        assert!(dispatch("crypto.ed25519_verify", &args, &[], &mut meter)
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("Out of chi"));
+        assert!(
+            dispatch("crypto.ed25519_verify", &args, &[], None, &mut meter)
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("Out of chi")
+        );
         assert_eq!(meter.charges, [95_000 + 8 + 8]);
         meter.refuse = false;
         assert_eq!(
-            dispatch("crypto.ed25519_verify", &args, &[], &mut meter)
+            dispatch("crypto.ed25519_verify", &args, &[], None, &mut meter)
                 .unwrap()
                 .unwrap(),
             VmValue::Bool(false)
@@ -617,11 +626,13 @@ mod tests {
             VmValue::String("".into()),
             VmValue::String("00".into()),
         ];
-        assert!(dispatch("crypto.ed25519_verify", &args, &[], &mut meter)
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("invalid verify key length"));
+        assert!(
+            dispatch("crypto.ed25519_verify", &args, &[], None, &mut meter)
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("invalid verify key length")
+        );
     }
 
     #[test]
@@ -637,11 +648,13 @@ mod tests {
                 VmValue::String(signature),
             ];
             let mut meter = Meter::default();
-            assert!(dispatch("crypto.ed25519_verify", &args, &[], &mut meter)
-                .unwrap()
-                .unwrap_err()
-                .to_string()
-                .contains("resource limit"));
+            assert!(
+                dispatch("crypto.ed25519_verify", &args, &[], None, &mut meter)
+                    .unwrap()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("resource limit")
+            );
             assert!(meter.charges.is_empty());
         }
         let mut meter = Meter {
@@ -662,6 +675,78 @@ mod tests {
             run("crypto.key_is_valid", &"a".repeat(64), &mut meter).unwrap(),
             VmValue::Bool(true)
         );
+    }
+
+    /// A registry holding one record, as the block host reads it.
+    struct Registry(VmValue);
+    impl VmHost for Registry {
+        fn charge_execution_cost(&mut self, _cost: u64) -> Result<()> {
+            Ok(())
+        }
+        fn account_record(&mut self, _owner: &str) -> Result<Option<VmValue>> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    // tests/fixtures/account_proofs.json: the contract proof cases.
+    #[test]
+    fn contract_proofs_match_the_shared_vectors() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/account_proofs.json"
+        );
+        let vectors: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let proof = &vectors["contract_proof"];
+        let frames = &vectors["frames"];
+        let mut checked = 0;
+        for case in vectors["cases"].as_array().unwrap() {
+            if case["role"] != "contract_proof" || case.get("contract").is_none() {
+                continue;
+            }
+            let mut frame =
+                hex::decode(frames[case["frame"].as_str().unwrap()].as_str().unwrap()).unwrap();
+            if let Some(flip) = case["flip"].as_i64() {
+                let index = if flip < 0 {
+                    frame.len() as i64 + flip
+                } else {
+                    flip
+                };
+                frame[index as usize] ^= 1;
+            }
+            let record = crate::stored_value::decode_stored_value(
+                serde_json::json!({"version": 1, "epoch": case["epoch"].as_str().unwrap().parse::<u64>().unwrap(),
+                    "active": vectors["keys"], "recovery": vectors["keys"]})
+                .to_string()
+                .as_bytes(),
+            )
+            .unwrap();
+            let args = [&proof["owner"], &proof["message"]]
+                .map(|value| VmValue::String(value.as_str().unwrap().into()));
+            let args = [
+                args[0].clone(),
+                args[1].clone(),
+                VmValue::String(hex::encode(frame)),
+            ];
+            let this = case["contract"].as_str();
+            let verified = dispatch(
+                "crypto.account_verify",
+                &args,
+                &[],
+                this,
+                &mut Registry(record),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                verified,
+                VmValue::Bool(case["valid"].as_bool().unwrap()),
+                "{}",
+                case["name"]
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 6);
     }
 
     #[test]

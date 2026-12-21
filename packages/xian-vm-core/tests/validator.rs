@@ -151,29 +151,44 @@ fn assert_paid(raw: &[u8], document: &Value) {
 }
 
 #[test]
-fn shared_component_verifier_requires_both_signatures() {
+fn account_proof_requires_both_signatures_frame_epoch_and_role() {
     use libcrux_ml_dsa::ml_dsa_65;
-    use xian_vm_core::validator::verify_account_components;
+    use xian_vm_core::validator::{verify_account_proof, AccountRole};
 
     let ed = SigningKey::from_bytes(&[13; 32]);
     let pq = ml_dsa_65::generate_key_pair([14; 32]);
-    let message = b"local host component test";
-    let signature = ml_dsa_65::sign(&pq.signing_key, message, b"", [15; 32]).unwrap();
-    let mut proofs = ed.sign(message).to_bytes().to_vec();
-    proofs.extend_from_slice(signature.as_ref());
-    let check = |proofs: &[u8]| {
-        verify_account_components(
-            ed.verifying_key().as_bytes(),
-            pq.verification_key.as_ref(),
-            message,
-            proofs,
-        )
+    let payload = b"local host proof test";
+    let (ed_key, pq_key) = (
+        ed.verifying_key().to_bytes(),
+        pq.verification_key.as_ref().try_into().unwrap(),
+    );
+    let message = [
+        b"XIAN-ACCOUNT-TX\0\x01\x01\x0btransaction".as_slice(),
+        &5u64.to_be_bytes(),
+        &ed_key,
+        pq.verification_key.as_ref(),
+        &(payload.len() as u32).to_be_bytes(),
+        payload,
+    ]
+    .concat();
+    let signature = ml_dsa_65::sign(&pq.signing_key, &message, b"", [15; 32]).unwrap();
+    let frame = [
+        b"XIAN-ACCOUNT-AUTH\0\x01\x01".as_slice(),
+        &5u64.to_be_bytes(),
+        &ed.sign(&message).to_bytes(),
+        signature.as_ref(),
+    ]
+    .concat();
+    let check = |epoch, role, frame: &[u8]| {
+        verify_account_proof(&ed_key, pq_key, epoch, role, payload, frame)
     };
-    assert!(check(&proofs));
-    for index in [0, 64] {
-        let mut damaged = proofs.clone();
+    assert!(check(5, AccountRole::Transaction, &frame));
+    assert!(!check(6, AccountRole::Transaction, &frame));
+    assert!(!check(5, AccountRole::Authority, &frame));
+    for index in [0, 20, 28, 28 + 64, frame.len() - 1] {
+        let mut damaged = frame.clone();
         damaged[index] ^= 1;
-        assert!(!check(&damaged));
+        assert!(!check(5, AccountRole::Transaction, &damaged));
     }
 }
 

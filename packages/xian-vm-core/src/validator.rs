@@ -7,8 +7,7 @@
 //! transaction. In particular, only use `prepared_cached_tx` with the admitted
 //! document for those exact bytes. Only call `prepared_transition` after
 //! authenticating the lifecycle operation and all required possession proofs
-//! for the current registry policy. The component verifier expects the
-//! concatenated signatures after the host has checked the frame and epoch.
+//! for the current registry policy with `verify_account_proof`.
 
 pub use crate::account_policy::{allows_classical, policy_version, record_key, POLICY_KEY};
 pub use crate::block_executor::{event_value, BlockExecutor, BlockPolicy, TxOutcome};
@@ -22,7 +21,7 @@ pub use crate::proposal_order::{Gap, ProposalOrder};
 pub use crate::receipt_wire::{bytes_repr, encode_receipt, value as write_abci_json};
 pub use crate::rendering::escape_character;
 pub use crate::settlement::Stop;
-pub use crate::signature_components::account as verify_account_components;
+pub use crate::signature_components::{verify_account_proof, AccountRole};
 pub use crate::state_root_storage::{storage_state_root, HashedKeys, StagedRoot, StorageRootError};
 pub use crate::state_view::StateView;
 pub use crate::stored_value::{decode_stored_value, wire::parse_wire_json};

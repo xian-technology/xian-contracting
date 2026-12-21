@@ -404,16 +404,26 @@ fn decode_and_validate_transaction(
     json_to_py(py, &document)
 }
 
-/// Verify both signature components over the same transcript. The caller
-/// selects the keys from authenticated chain state and validates frame/epoch.
+/// Verify a hybrid account frame by one key pair at `epoch` for `role` over
+/// `payload`. The caller reads the keys and epoch from committed state.
 #[pyfunction]
-fn verify_account_components(
+fn verify_account_proof(
     ed_public: &[u8],
     pq_public: &[u8],
-    message: &[u8],
-    proofs: &[u8],
-) -> bool {
-    crate::signature_components::account(ed_public, pq_public, message, proofs)
+    epoch: u64,
+    role: &str,
+    payload: &[u8],
+    frame: &[u8],
+) -> PyResult<bool> {
+    use crate::signature_components::AccountRole;
+    let role = AccountRole::parse(role)
+        .ok_or_else(|| PyValueError::new_err("invalid signing role"))?;
+    let (Ok(ed), Ok(pq)) = (ed_public.try_into(), pq_public.try_into()) else {
+        return Ok(false);
+    };
+    Ok(crate::signature_components::verify_account_proof(
+        ed, pq, epoch, role, payload, frame,
+    ))
 }
 
 /// Decode canonical account bytes. This never authenticates a sender or grants admission.
@@ -487,7 +497,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(decode_and_validate_transaction, module)?)?;
     module.add_function(wrap_pyfunction!(decode_transaction_for_proposal, module)?)?;
     module.add_function(wrap_pyfunction!(decode_account_candidate, module)?)?;
-    module.add_function(wrap_pyfunction!(verify_account_components, module)?)?;
+    module.add_function(wrap_pyfunction!(verify_account_proof, module)?)?;
     module.add_function(wrap_pyfunction!(validate_nonce, module)?)?;
     module.add_function(wrap_pyfunction!(validated_chi_minimums, module)?)?;
     module.add_function(wrap_pyfunction!(required_chi, module)?)?;

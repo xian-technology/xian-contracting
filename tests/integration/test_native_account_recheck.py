@@ -17,7 +17,7 @@ NONCE = ("__n." + SENDER + ":").encode()
 @pytest.fixture(scope="module")
 def admitted():
     from nacl.signing import SigningKey
-    from xian_vm_core import verify_account_components
+    from xian_vm_core import verify_account_proof
 
     hybrid = pytest.importorskip("xian_accounts.hybrid")
     pytest.importorskip("pqcrypto")
@@ -44,7 +44,7 @@ def admitted():
         }
         message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         proof = hybrid.sign(keys, 0, message, ed_seed=seed, pq_secret=pq_secret)
-        assert hybrid.verify(keys, 0, message, proof, verifier=verify_account_components)
+        assert verify_account_proof(keys.ed25519, keys.ml_dsa_65, 0, "transaction", message, proof)
         return hybrid.compact_transaction(message, proof)
 
     return wire, witness

@@ -42,9 +42,9 @@ The host supplies live policy and authorization checks, block order and the
 commit boundary. The engine executes prepared transactions against the host's
 overlay. The application must discard an interrupted run before retrying.
 
-For hybrid transactions, the host reads the committed record and policy,
-checks the frame, role and epoch, and passes both signatures over the same
-transcript to `verify_account_components`. After authorization use
+For hybrid transactions, the host reads the committed record and policy and
+passes the keys, epoch, role, signed payload and frame to
+`verify_account_proof`. After authorization use
 `prepared_cached_tx` for ordinary transactions. Only call
 `prepared_transition` for an authenticated lifecycle operation, using the
 signed wire bytes and the committed transition cost. Both paths use
@@ -494,9 +494,12 @@ These timestamps are operator metadata; they are never part of VM outputs.
 view under account policy v1 or v2. The lowercase 64-hex owner identifies
 the record. Its active key pair and epoch authenticate the 3,401-byte hybrid
 frame supplied in lowercase hex. Missing authority or a mismatched proof
-returns `False`. The signed payload is `XIAN-CONTRACT-PROOF`, bytes 00 01,
-the decoded owner and the UTF-8 message (up to 65,536 bytes). The caller
-must bind the chain, contract, purpose, terms, deadline and nonce. The host
+returns `False`. The proof uses the signing role `contract_proof`. Its
+payload is one byte with the length of the verifying contract's name
+(`ctx.this`), that name, the decoded owner and the UTF-8 message (up to
+65,536 bytes). A proof for one contract fails in every other contract and in
+every other role. The caller must bind the chain, purpose, terms, deadline
+and nonce. The host
 reserves 645,000 raw units plus 8 per message byte before decoding the proof.
 
 ### Account authorization in execution revision 16
@@ -504,9 +507,11 @@ reserves 645,000 raw units plus 8 per message byte before decoding the proof.
 `decode_account_candidate(raw, chain_id)` checks the canonical V2 wire
 grammar and returns a candidate. ABCI verifies the account proofs against
 the current registry and policy before calling the block executor.
-`verify_account_components` uses strict Ed25519 and pure ML-DSA-65 with the
-empty context. The node passes it the validated record's keys, the role-bound
-signing transcript, and the two fixed-size signatures. Both must verify. Ordinary
+`verify_account_proof(ed_public, pq_public, epoch, role, payload, frame)` is the
+one account proof verifier of the node and the VM. It checks the frame tag and
+epoch, builds the role-bound signing transcript and verifies strict Ed25519 and
+pure ML-DSA-65 with the empty context. Both must verify. The shared vectors in
+`tests/fixtures/account_proofs.json` pin the transcript and every refusal. Ordinary
 hybrid calls retain their sender and use the full framed signature for
 `__input_hash` and meter the complete wire form. Strict-policy ordinary spends use
 five tag/version bytes (`5849414e01` in hex), 3,401 raw signature bytes and

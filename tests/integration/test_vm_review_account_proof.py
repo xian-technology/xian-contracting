@@ -1,8 +1,9 @@
 """crypto.verify_account against a registered hybrid account (vm review 2026-12-21).
 
-The contract proof is a hybrid signature by the record's active pair and epoch
-over ``XIAN-CONTRACT-PROOF\\0\\x01 | owner | message``. Each case changes one
-input a forger or replayer controls.
+The contract proof is a hybrid signature by the record's active pair and epoch,
+role ``contract_proof``, over ``u8 length | contract | owner | message`` where
+the contract is the one calling ``crypto.verify_account`` (``ctx.this``). Each
+case changes one input a forger or replayer controls.
 """
 
 import pytest
@@ -14,11 +15,18 @@ pytest.importorskip("pqcrypto.sign.ml_dsa_65")
 
 from xian_accounts import hybrid  # noqa: E402
 
-DOMAIN = b"XIAN-CONTRACT-PROOF\0\x01"
+DRAFT_DOMAIN = b"XIAN-CONTRACT-PROOF\0\x01"
 SOURCE = (
     "@export\n"
     "def check(owner: str, msg: str, signature: str):\n"
     "    return crypto.verify_account(owner, msg, signature)\n"
+)
+# Calls con_proof, so con_proof is the verifying contract.
+OUTER = (
+    "import con_proof\n"
+    "@export\n"
+    "def check(owner: str, msg: str, signature: str):\n"
+    "    return con_proof.check(owner, msg, signature)\n"
 )
 
 
@@ -43,29 +51,41 @@ def account():
     return owner, record, signers
 
 
-def proof(account, msg, *, owner=None, epoch=3, signer="active", role="transaction", domain=DOMAIN):
+def proof(
+    account,
+    msg,
+    *,
+    owner=None,
+    epoch=3,
+    signer="active",
+    role="contract_proof",
+    contract="con_proof",
+    payload=None,
+):
     record_owner, _, signers = account
     keys, seed, pq = signers[signer]
-    payload = domain + bytes.fromhex(owner or record_owner) + msg.encode()
+    if payload is None:
+        payload = hybrid.contract_proof_payload(contract, owner or record_owner, msg)
     return hybrid.sign(keys, epoch, payload, ed_seed=seed, pq_secret=pq, role=role).hex()
 
 
-def call(tmp_path, account, owner, msg, signature, *, policy=True):
+def call(tmp_path, account, owner, msg, signature, *, policy=True, entry="con_proof"):
     from tests.vm_calls import execute_contract
 
     record_owner, record, _ = account
     with Driver(storage_home=tmp_path) as driver:
         driver.set_contract_from_source("con_proof", SOURCE, owner=None)
+        driver.set_contract_from_source("con_outer", OUTER, owner=None)
         if policy:
             driver.set("_accounts.policy", {"version": 2, "transition_chi": 4096})
         driver.set("_accounts.records:" + record_owner, record.to_dict())
         driver.commit()
         result = execute_contract(
             driver=driver,
-            contract_name="con_proof",
+            contract_name=entry,
             function_name="check",
             kwargs={"owner": owner, "msg": msg, "signature": signature},
-            context={"caller": "bob", "signer": "bob", "this": "con_proof"},
+            context={"caller": "bob", "signer": "bob", "this": entry},
             meter=True,
             chi_budget_raw=2_000_000,
         )
@@ -86,7 +106,9 @@ def test_a_proof_by_the_active_pair_verifies(tmp_path, account):
         "epoch",
         "recovery",
         "authority",
-        "no_domain",
+        "transaction",
+        "other_contract",
+        "draft",
         "uppercase",
         "policy",
     ],
@@ -104,8 +126,20 @@ def test_a_changed_input_does_not_verify(tmp_path, account, change):
         signature = proof(account, msg, signer="recovery")
     elif change == "authority":
         signature = proof(account, msg, role="authority")
-    elif change == "no_domain":
-        signature = proof(account, msg, domain=b"")
+    elif change == "transaction":
+        signature = proof(account, msg, role="transaction")
+    elif change == "other_contract":
+        signature = proof(account, msg, contract="con_outer")
+    elif change == "draft":
+        draft = DRAFT_DOMAIN + bytes.fromhex(owner) + msg.encode()
+        signature = proof(account, msg, role="transaction", payload=draft)
     elif change == "uppercase":
         signature = signature.upper()
     assert call(tmp_path, account, owner, msg, signature, policy=change != "policy") is False
+
+
+def test_the_verifying_contract_is_the_one_calling_verify_account(tmp_path, account):
+    owner, msg = account[0], "permit:1"
+    for contract, expected in [("con_proof", True), ("con_outer", False)]:
+        signature = proof(account, msg, contract=contract)
+        assert call(tmp_path, account, owner, msg, signature, entry="con_outer") is expected

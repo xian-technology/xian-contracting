@@ -839,7 +839,7 @@ pub(super) fn hash_sha3_256_text(
     args: Vec<VmValue>,
     kwargs: Vec<(String, VmValue)>,
 ) -> Result<VmValue, VmExecutionError> {
-    crypto_resources::dispatch("hash.sha3_256_text", &args, &kwargs, &mut NoopHost)
+    crypto_resources::dispatch("hash.sha3_256_text", &args, &kwargs, None, &mut NoopHost)
         .expect("known crypto syscall")
 }
 
@@ -848,7 +848,7 @@ pub(super) fn hash_sha3_256_hex(
     args: Vec<VmValue>,
     kwargs: Vec<(String, VmValue)>,
 ) -> Result<VmValue, VmExecutionError> {
-    crypto_resources::dispatch("hash.sha3_256_hex", &args, &kwargs, &mut NoopHost)
+    crypto_resources::dispatch("hash.sha3_256_hex", &args, &kwargs, None, &mut NoopHost)
         .expect("known crypto syscall")
 }
 
@@ -857,7 +857,7 @@ pub(super) fn crypto_ed25519_verify(
     args: Vec<VmValue>,
     kwargs: Vec<(String, VmValue)>,
 ) -> Result<VmValue, VmExecutionError> {
-    crypto_resources::dispatch("crypto.ed25519_verify", &args, &kwargs, &mut NoopHost)
+    crypto_resources::dispatch("crypto.ed25519_verify", &args, &kwargs, None, &mut NoopHost)
         .expect("known crypto syscall")
 }
 

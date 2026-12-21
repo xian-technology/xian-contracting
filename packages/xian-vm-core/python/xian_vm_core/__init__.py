@@ -33,7 +33,7 @@ from ._native import (
     validate_storage_key,
     validated_chi_minimums,
     validated_chi_rate,
-    verify_account_components,
+    verify_account_proof,
 )
 from ._native import (
     execute_tx as _execute_tx,
@@ -233,5 +233,5 @@ __all__ = [
     "validate_storage_key",
     "validated_chi_minimums",
     "validated_chi_rate",
-    "verify_account_components",
+    "verify_account_proof",
 ]
