@@ -91,6 +91,13 @@ pub const XIAN_VM_SUPPORTED_BYTECODE_VERSIONS: &[&str] = &["xvm-2"];
 pub const XIAN_VM_SUPPORTED_GAS_SCHEDULES: &[&str] = &["xvm-gas-8"];
 pub const XIAN_VM_EXECUTION_REVISION: &str = "xvm-execution-22";
 pub const XIAN_VM_SET_CODEC: &str = "xian-set-1";
+/// The node <-> VM interface revision. Bump it whenever anything a node calls
+/// in this crate is added, removed, or changes signature or semantics: the
+/// Python bindings xian-abci imports (functions, classes, methods, properties,
+/// constants) and the crate API native-app links. A node starts only on an
+/// exact match (xian-abci `execution_policy.VM_HOST_API_REVISION`; native-app
+/// links this crate statically, so its build already pins it).
+pub const XIAN_VM_HOST_API_REVISION: &str = "xvm-host-api-1";
 
 pub use interpreter::*;
 pub use metering::*;

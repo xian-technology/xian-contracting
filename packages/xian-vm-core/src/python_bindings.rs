@@ -473,6 +473,7 @@ fn runtime_info_json(vm_profile: &str) -> PyResult<String> {
         "supported_bytecode_versions": policy.bytecode,
         "supported_gas_schedules": policy.gas,
         "execution_revision": policy.revision,
+        "host_api_revision": crate::XIAN_VM_HOST_API_REVISION,
         "max_tx_chi": crate::XIAN_VM_MAX_TRANSACTION_CHI,
         "set_codec": XIAN_VM_SET_CODEC,
         "compiler_admission_revision": xian_compiler_core::XIAN_VM_V2_ADMISSION_REVISION,
