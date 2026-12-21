@@ -156,3 +156,26 @@ test("only the canonical pool can call the private XIAN verifier", () => {
   assert.equal(chain.exportState(), before);
   chain.free();
 });
+
+// usize is 32 bits in WebAssembly. Counts and widths past 2^32 must not wrap:
+// the native node reads them as 64-bit values (vm review, 21 Dec 2026).
+test("counts and widths past 2^32 behave as on the node", () => {
+  const chain = new VmChain(JSON.stringify({ environment }));
+  const cases = [
+    ["con_wide_replace", "b'aaaa'.replace(b'a', b'b', 2**32 + 1)", 0, '{"__bytes__":"62626262"}'],
+    ["con_wide_str_replace", "'aaaa'.replace('a', 'b', 2**32 + 1)", 0, '"bbbb"'],
+    ["con_wide_split", "b'a,b,c'.split(b',', 2**32 + 1)", 0, '[{"__bytes__":"61"},{"__bytes__":"62"},{"__bytes__":"63"}]'],
+    ["con_wide_str_split", "'a,b,c'.split(',', 2**32 + 1)", 0, '["a","b","c"]'],
+    ["con_wide_rsplit", "'a,b,c'.rsplit(',', 2**32 + 1)", 0, '["a","b","c"]'],
+    ["con_wide_ljust", "'a'.ljust(2**32 + 5)", 1, "string allocation limit exceeded"],
+    ["con_wide_zfill", "'5'.zfill(2**32 + 3)", 1, "string allocation limit exceeded"],
+  ];
+  for (const [contract, expression, status, expected] of cases) {
+    const probe = deployProbe(chain, contract, expression);
+    assert.equal(probe.status, 0, probe.error);
+    const outcome = call(chain, "check", {}, { contract });
+    assert.equal(outcome.status, status, `${expression}: ${outcome.error}`);
+    assert.equal(status === 0 ? outcome.result : outcome.error, expected, expression);
+  }
+  chain.free();
+});

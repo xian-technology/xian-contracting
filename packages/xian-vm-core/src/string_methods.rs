@@ -34,7 +34,7 @@ pub(in crate::interpreter) fn index_size(value: &VmValue) -> Result<i64> {
 }
 
 fn width(args: &[VmValue]) -> Result<usize> {
-    check_size(index_size(&args[0])?.max(0) as usize)
+    check_size(usize::try_from(index_size(&args[0])?.max(0)).unwrap_or(usize::MAX))
 }
 fn arity(method: &str) -> Option<(usize, usize)> {
     Some(match method {
@@ -367,12 +367,9 @@ fn rsplit(value: &str, args: &[VmValue]) -> Result<Vec<String>> {
         .filter(|value| !resolves_to!(value, VmValue::None))
         .map(VmValue::as_string)
         .transpose()?;
+    // Negative means no limit; a limit past usize (32-bit WebAssembly) saturates.
     let limit = args.get(1).map(index_size).transpose()?.unwrap_or(-1);
-    let limit = if limit < 0 {
-        usize::MAX
-    } else {
-        limit as usize
-    };
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     match separator {
         Some(separator) if separator.is_empty() => Err(error("empty separator")),
         Some(separator) => {

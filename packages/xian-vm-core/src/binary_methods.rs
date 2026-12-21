@@ -64,12 +64,8 @@ fn count(args: &[VmValue], index: usize, default: usize) -> Result<usize> {
     let Some(value) = args.get(index) else {
         return Ok(default);
     };
-    let number = signed64(value)?;
-    Ok(if number < 0 {
-        usize::MAX
-    } else {
-        number as usize
-    })
+    // Negative means no limit; a count past usize (32-bit WebAssembly) saturates.
+    Ok(usize::try_from(signed64(value)?).unwrap_or(usize::MAX))
 }
 fn index(value: Option<&VmValue>, length: usize, default: usize, past_end: bool) -> Result<usize> {
     let Some(value) = value else {
