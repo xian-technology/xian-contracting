@@ -24,6 +24,15 @@ pub const XIAN_VM_V2_ADMISSION_REVISION: &str = "xian-admission-10";
 pub const MAX_STORAGE_KEY_BYTES: usize = 511;
 pub const MAX_CONTRACT_NAME_BYTES: usize = 64;
 
+/// A name a contract can be deployed under: `[a-z][a-z0-9_]{0,63}`
+/// (`contracting.names.is_safe_contract_name`).
+pub fn is_safe_contract_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= MAX_CONTRACT_NAME_BYTES
+        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '_')
+}
+
 /// Builtins the V2 interpreter resolves directly as callable values.
 #[inline]
 pub fn is_vm_builtin_callable(name: &str) -> bool {

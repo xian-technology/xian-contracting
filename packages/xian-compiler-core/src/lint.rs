@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use xian_contract_abi::is_wire_identifier;
 
-use crate::constants::{is_vm_builtin_callable, MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES};
+use crate::constants::{
+    is_safe_contract_name, is_vm_builtin_callable, MAX_CONTRACT_NAME_BYTES, MAX_STORAGE_KEY_BYTES,
+};
 use crate::diagnostic::{CompilerDiagnostic, SourceRange};
 use crate::ir::{
     collect_function_local_bindings, collect_statement_binding_names, resolve_host_binding,
@@ -178,6 +180,7 @@ const DISALLOWED_STDLIB_IMPORTS: &[&str] = &[
 pub struct SyntaxLinter {
     // Set for xian_vm_v2, which also enables the V2-only admission rules.
     exact_numbers: bool,
+    module_name: String,
     diagnostics: Vec<CompilerDiagnostic>,
     orm_names: HashSet<String>,
     module_function_names: HashSet<String>,
@@ -259,6 +262,7 @@ fn name_is_declared(name: &str, globals: &HashSet<String>, locals: &HashSet<Stri
 impl SyntaxLinter {
     pub fn lint(mut self, module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
         self.exact_numbers = module.vm_profile == XIAN_VM_V2_PROFILE;
+        self.module_name.clone_from(&module.module_name);
         self.module_function_names = declared_function_names(&module.body)
             .map(str::to_owned)
             .collect();
@@ -747,6 +751,24 @@ impl SyntaxLinter {
             self.push(
                 "E005",
                 format!("Cannot import stdlib module '{}'", alias.name),
+                statement_span,
+            );
+        } else if !self.exact_numbers {
+            // V1 admission keeps its original import rules.
+        } else if !is_safe_contract_name(&alias.name) {
+            self.push(
+                "E026",
+                format!(
+                    "Cannot import '{}': contract names are 1 to 64 lowercase ASCII letters, \
+                     digits or underscores and start with a letter",
+                    alias.name
+                ),
+                statement_span,
+            );
+        } else if alias.name == self.module_name {
+            self.push(
+                "E027",
+                format!("Contract '{}' cannot import itself", alias.name),
                 statement_span,
             );
         }
