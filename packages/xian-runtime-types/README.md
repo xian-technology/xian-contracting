@@ -45,9 +45,17 @@ text as `canonical_fixed` and the V2 VM's `str(decimal)`: no exponent, no
 trailing fractional zeros, `0` for zero (`1000`, not `1E+3`). Format specs such
 as `f"{amount:.4f}"` apply to that plain value as V2 `format(decimal, spec)`
 does: discarded digits are truncated toward zero whatever the ambient
-`decimal` context says, and specs the VM refuses raise `ValueError`. `ContractingDecimal` and the wrapper collection classes also implement legacy
-CPython operations for archival replay. The native VM executes V2 contract
-arithmetic and determines the types returned to the client.
+`decimal` context says, and specs the VM refuses raise `ValueError`.
+
+The SDK refuses what a V2 contract refuses. `//`, `%` and `**` (and `pow()`)
+with a `ContractingDecimal` operand raise `TypeError` ("operator 'floordiv'
+requires integers"), as in a contract, where these operators take integers. A
+bool is not a number: `Datetime` and `Timedelta` refuse bool fields, a
+`Timedelta` cannot be multiplied by a bool (`TypeError`), a decimal never
+equals a bool, and ordering a decimal against a bool raises `TypeError`.
+Historical replay of pre-VM state uses the pinned older release of this
+package, not these types. The native VM executes contract arithmetic and
+determines the types returned to the client.
 
 ## Validation
 

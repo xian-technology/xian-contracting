@@ -9,7 +9,6 @@ results truncated toward zero, no ambient ``decimal`` context involved.
 
 from __future__ import annotations
 
-import math
 import re
 from decimal import ROUND_DOWN, Context, Decimal, DivisionByZero, InvalidOperation, localcontext
 
@@ -23,7 +22,6 @@ CONTEXT = Context(prec=MAX_SCALED_DIGITS, rounding=ROUND_DOWN, Emin=-100, Emax=1
 # round(x, n) never needs a unit above 10**156: the VM shares this bound with
 # 512-bit ints, and every decimal rounds to zero well before it.
 _ROUNDING_DIGITS_CAP = 156
-_HALF = SCALE // 2
 # canonical_fixed shares the VM's integer bound for integer input.
 _INTEGER_BITS = 512
 _EXPONENT_DIGITS_CAP = 30
@@ -162,47 +160,6 @@ def _truediv(left: int, right: int) -> int:
     return _truncating_div(left * SCALE, _nonzero(right))
 
 
-def _floordiv(left: int, right: int) -> int:
-    return _truncating_div(left, _nonzero(right)) * SCALE
-
-
-def _mod(left: int, right: int) -> int:
-    return left - right * _truncating_div(left, _nonzero(right))
-
-
-def _power(base: int, exponent: int) -> int:
-    """``base ** exponent`` for ``exponent >= 0``, squaring with truncating products."""
-    result = SCALE
-    while exponent:
-        if exponent & 1:
-            result = _checked(_mul(result, base))
-        exponent >>= 1
-        if exponent:
-            base = _checked(_mul(base, base))
-    return result
-
-
-def _sqrt(base: int) -> int:
-    """The square root rounded down, as the VM's ``sqrt`` helper computes it."""
-    if base < 0:
-        raise InvalidOperation()
-    return math.isqrt(base * SCALE)
-
-
-def _pow(base: int, exponent: int) -> int:
-    """Legacy ``**``: integral exponents or one half; a negative one inverts the power."""
-    if exponent == _HALF:
-        return _sqrt(base)
-    if exponent % SCALE:
-        raise InvalidOperation()
-    exponent //= SCALE
-    if exponent >= 0:
-        return _power(base, exponent)
-    if not base:
-        raise _overflow("Infinity")
-    return _truncating_div(SCALE * SCALE, _nonzero(_power(base, -exponent)))
-
-
 def _comparable(other):
     """``other`` on the scaled grid when it is a number compared exactly, else None."""
     if isinstance(other, ContractingDecimal):
@@ -214,8 +171,15 @@ def _comparable(other):
     return None
 
 
-def _comparison(compare):
+def _comparison(compare, bool_answer=None):
+    """A comparison; with a bool (not a number in the VM) equality is
+    ``bool_answer`` and ordering fails."""
+
     def method(self, other):
+        if isinstance(other, bool):
+            if bool_answer is None:
+                raise TypeError("ordering requires two numbers of compatible types")
+            return bool_answer
         right = _comparable(other)
         if right is None:
             return compare(self._d, other)
@@ -235,6 +199,17 @@ def _arithmetic(name, operation):
         method.__name__ = dunder
         method.__qualname__ = f"ContractingDecimal.{dunder}"
     return forward, reflected
+
+
+def _refused(name):
+    """A V2 contract refuses ``//``, ``%`` and ``**`` with a decimal operand."""
+
+    def refuse(self, other, modulo=None):
+        raise TypeError(f"operator '{name}' requires integers")
+
+    refuse.__name__ = f"__{name}__"
+    refuse.__qualname__ = f"ContractingDecimal.__{name}__"
+    return refuse, refuse
 
 
 def _cpython_format_spec(spec: str) -> str:
@@ -320,8 +295,8 @@ class ContractingDecimal:
         unit = 10 ** min(dropped, _ROUNDING_DIGITS_CAP)
         return type(self)._from_scaled(_round_half_even(self._scaled, unit) * unit)
 
-    __eq__ = _comparison(lambda left, right: left == right)
-    __ne__ = _comparison(lambda left, right: left != right)
+    __eq__ = _comparison(lambda left, right: left == right, bool_answer=False)
+    __ne__ = _comparison(lambda left, right: left != right, bool_answer=True)
     __lt__ = _comparison(lambda left, right: left < right)
     __le__ = _comparison(lambda left, right: left <= right)
     __gt__ = _comparison(lambda left, right: left > right)
@@ -331,9 +306,9 @@ class ContractingDecimal:
     __sub__, __rsub__ = _arithmetic("sub", _sub)
     __mul__, __rmul__ = _arithmetic("mul", _mul)
     __truediv__, __rtruediv__ = _arithmetic("truediv", _truediv)
-    __floordiv__, __rfloordiv__ = _arithmetic("floordiv", _floordiv)
-    __mod__, __rmod__ = _arithmetic("mod", _mod)
-    __pow__, __rpow__ = _arithmetic("pow", _pow)
+    __floordiv__, __rfloordiv__ = _refused("floordiv")
+    __mod__, __rmod__ = _refused("mod")
+    __pow__, __rpow__ = _refused("pow")
 
 
 def fix_precision(x) -> Decimal:

@@ -222,6 +222,11 @@ impl VmInstance {
                         )
                     };
                 let index = self.eval_expression(required_value(object, "slice")?, scope, host)?;
+                if let VmValue::StorageRef(reference) = &container {
+                    if reference.storage_type == "ForeignHash" {
+                        return Err(storage_access::foreign_hash_write_error(&reference.binding));
+                    }
+                }
                 let current = if load_value {
                     Some(self.read_subscript(container.clone(), &index, host)?)
                 } else {

@@ -84,13 +84,6 @@ def test_construction_rejects_what_is_not_a_grid_number(value, error, message):
 @pytest.mark.parametrize(
     ("left", "op", "right", "expected"),
     [
-        ("7", "//", "2", "3"),
-        ("-7", "//", "2", "-3"),
-        ("-7.5", "//", "2", "-3"),
-        ("7", "%", "-2", "1"),
-        ("-7", "%", "2", "-1"),
-        ("-7.5", "%", "2", "-1.5"),
-        ("1", "%", "0.000000000000000000000000000003", ONE_ULP),
         ("1", "/", "3", "0.333333333333333333333333333333"),
         ("-1", "/", "3", "-0.333333333333333333333333333333"),
         ("-5.1234", "*", "2.3451", "-12.01488534"),
@@ -101,17 +94,14 @@ def test_construction_rejects_what_is_not_a_grid_number(value, error, message):
 def test_arithmetic_truncates_toward_zero(left, op, right, expected):
     operations = {
         "/": lambda a, b: a / b,
-        "//": lambda a, b: a // b,
-        "%": lambda a, b: a % b,
         "*": lambda a, b: a * b,
     }
     assert operations[op](cd(left), cd(right)) == cd(expected)
 
 
-@pytest.mark.parametrize("op", [lambda a, b: a / b, lambda a, b: a // b, lambda a, b: a % b])
-def test_division_by_zero(op):
+def test_division_by_zero():
     with pytest.raises(DivisionByZero):
-        op(cd("1"), 0)
+        cd("1") / 0
 
 
 def test_results_outside_the_range_name_the_scaled_result():
@@ -126,56 +116,21 @@ def test_results_outside_the_range_name_the_scaled_result():
 
 
 @pytest.mark.parametrize(
-    ("base", "exponent", "expected"),
+    ("operation", "name"),
     [
-        ("2", 10, "1024"),
-        ("-2", 3, "-8"),
-        ("-1.5", 2, "2.25"),
-        ("2", -1, "0.5"),
-        ("3", -1, "0.333333333333333333333333333333"),
-        ("-0.5", -3, "-8"),
-        ("0", 0, "1"),
-        ("0", 5, "0"),
-        ("10", -30, ONE_ULP),
-        ("10", -31, "0"),
-        # Each product is truncated, so long chains lose the last digits.
-        ("1.1", 50, "117.390852879695316506666495990357"),
-        ("7", -7, "0.000001214265678902012402509644"),
-        ("1.000000000000000000000000000001", 10**6, "1.000000000000000000000001"),
-        ("2", cd("2.0"), "4"),
-        ("2", "-2", "0.25"),
-        ("2", "0.5", "1.414213562373095048801688724209"),
-        ("0.25", cd("0.5"), "0.5"),
-        ("0", 0.5, "0"),
+        (lambda: cd("7.5") // 2, "floordiv"),
+        (lambda: 7 // cd("2"), "floordiv"),
+        (lambda: cd("7.5") % cd("2"), "mod"),
+        (lambda: 7 % cd("2"), "mod"),
+        (lambda: cd("2") ** 2, "pow"),
+        (lambda: 2 ** cd("2"), "pow"),
+        (lambda: cd("4") ** cd("0.5"), "pow"),
+        (lambda: pow(cd("2"), 2, 3), "pow"),
     ],
 )
-def test_power_with_integral_exponents_or_one_half(base, exponent, expected):
-    assert cd(base) ** exponent == cd(expected)
-
-
-def test_power_reflected_operands():
-    assert (2 ** cd(3), "2" ** cd(2), Decimal(2) ** cd(-1)) == (cd(8), cd(4), cd("0.5"))
-
-
-@pytest.mark.parametrize(
-    ("base", "exponent", "error", "message"),
-    [
-        ("2", "1.5", InvalidOperation, "^$"),
-        ("2", "-0.5", InvalidOperation, "^$"),
-        ("-4", "0.5", InvalidOperation, "^$"),
-        ("2", True, InvalidOperation, "ConversionSyntax"),
-        ("0", -1, DecimalOverflowError, "Value Infinity exceeds"),
-        ("0.0000000000000001", -3, DivisionByZero, "^$"),
-        ("10", 61, DecimalOverflowError, "scaled integer 1" + "0" * 91 + " "),
-        ("10", -61, DecimalOverflowError, "scaled integer 1" + "0" * 91 + " "),
-        # 10**64: the square that is never needed already leaves the range.
-        ("10", 64, DecimalOverflowError, "scaled integer 1" + "0" * 94 + " "),
-        ("1.5", 10**9, DecimalOverflowError, "scaled integer 1441201271173910994302038255"),
-    ],
-)
-def test_power_failures(base, exponent, error, message):
-    with pytest.raises(error, match=message):
-        cd(base) ** exponent
+def test_floor_division_modulo_and_power_are_refused_as_in_a_contract(operation, name):
+    with pytest.raises(TypeError, match=f"operator '{name}' requires integers"):
+        operation()
 
 
 @pytest.mark.parametrize(
@@ -184,13 +139,18 @@ def test_power_failures(base, exponent, error, message):
         (cd("2.5"), (True, False, False, True)),
         (2, (False, False, True, True)),
         (2.5, (True, False, False, True)),
-        (True, (False, False, True, True)),
         (Decimal("2.5000000000000000000000000000001"), (False, True, False, False)),
     ],
 )
 def test_comparisons(other, expected):
     value = cd("2.5")
     assert (value == other, value < other, value > other, value >= other) == expected
+
+
+def test_a_bool_is_not_a_number_in_comparisons():
+    assert (cd("1") == True, cd("0") != False, True == cd("1")) == (False, True, False)  # noqa: E712
+    with pytest.raises(TypeError, match="ordering requires two numbers"):
+        cd("1") < True  # noqa: B015
 
 
 def test_comparisons_with_non_numbers():
@@ -219,8 +179,6 @@ def test_conversions_and_protocols():
     )
     with pytest.raises(TypeError, match="unhashable"):
         hash(value)
-    with pytest.raises(TypeError, match=r"ContractingDecimal.__pow__\(\) takes 2 positional"):
-        pow(value, 2, 3)
 
 
 def test_round_returns_an_int_or_a_decimal_on_the_grid():
@@ -376,12 +334,8 @@ def test_timedelta_arithmetic():
     assert span + span == Timedelta(days=2, seconds=10)
     assert span - Timedelta(days=2) == Timedelta(days=-1, seconds=5)
     assert span * Timedelta(days=-2, seconds=82739) == Timedelta(days=2, seconds=68095)
-    assert (span * 3, span * True, span * -1) == (
-        Timedelta(days=3, seconds=15),
-        span,
-        Timedelta(seconds=-86405),
-    )
-    for other in (1.5, cd(2), "x", None):
+    assert (span * 3, span * -1) == (Timedelta(days=3, seconds=15), Timedelta(seconds=-86405))
+    for other in (1.5, cd(2), "x", None, True):
         with pytest.raises(TypeError):
             span * other
     for other in (1, None):
@@ -410,6 +364,5 @@ def test_time_helpers():
 
 def test_results_do_not_depend_on_the_ambient_decimal_context():
     with decimal.localcontext(decimal.Context(prec=3, rounding=decimal.ROUND_UP)):
-        assert cd("2") ** cd("0.5") == cd("1.414213562373095048801688724209")
         assert cd("1") / cd("3") == cd("0.333333333333333333333333333333")
         assert canonical_fixed("123456.789") == "123456.789"

@@ -238,9 +238,7 @@ impl VmInstance {
             .get_mut(binding)
             .ok_or_else(|| VmExecutionError::new(format!("unknown hash binding '{binding}'")))?;
         if state.foreign_key.is_some() {
-            return Err(VmExecutionError::new(format!(
-                "cannot set foreign hash '{binding}'"
-            )));
+            return Err(foreign_hash_write_error(binding));
         }
         state
             .entries
@@ -248,4 +246,11 @@ impl VmInstance {
         state.dirty_entries.insert(storage_key);
         Ok(())
     }
+}
+
+/// Every write to a ForeignHash, plain or augmented, fails with this error.
+pub(super) fn foreign_hash_write_error(binding: &str) -> VmExecutionError {
+    VmExecutionError::new(format!(
+        "cannot set foreign hash '{binding}': foreign hashes are read-only"
+    ))
 }

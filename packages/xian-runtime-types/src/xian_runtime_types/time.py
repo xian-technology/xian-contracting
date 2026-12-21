@@ -29,6 +29,13 @@ def get_raw_seconds(weeks, days, hours, minutes, seconds):
     )
 
 
+def _numbers(*values):
+    """``values``, refusing a bool: a bool is not a number in the VM."""
+    if any(isinstance(value, bool) for value in values):
+        raise TypeError("bool is not a number")
+    return values
+
+
 def to_contract_time(py_dt):
     """The ``__time__`` wire form of a datetime, to the second."""
     if not isinstance(py_dt, (datetime, Datetime)):
@@ -73,7 +80,7 @@ class Datetime(_Ordered):
     """A calendar moment; Python's ``datetime`` validates its fields."""
 
     def __init__(self, year, month, day, hour=0, minute=0, second=0, microsecond=0):
-        moment = datetime(year, month, day, hour, minute, second, microsecond)
+        moment = datetime(*_numbers(year, month, day, hour, minute, second, microsecond))
         self._datetime = moment
         self.year = moment.year
         self.month = moment.month
@@ -124,7 +131,8 @@ class Timedelta(_Ordered):
     """A signed whole number of seconds."""
 
     def __init__(self, weeks=0, days=0, hours=0, minutes=0, seconds=0):
-        raw_seconds = get_raw_seconds(int(weeks), int(days), int(hours), int(minutes), int(seconds))
+        parts = _numbers(weeks, days, hours, minutes, seconds)
+        raw_seconds = get_raw_seconds(*(int(part) for part in parts))
         # Python's timedelta bounds the value (and words the overflow) as the VM does.
         self._timedelta = timedelta(seconds=raw_seconds)
         self._raw_seconds = raw_seconds
@@ -156,7 +164,7 @@ class Timedelta(_Ordered):
             seconds = (self._raw_seconds % SECONDS_IN_DAY) * (other._raw_seconds % SECONDS_IN_DAY)
             return Timedelta(days=days, seconds=seconds)
         if isinstance(other, int):
-            return Timedelta(seconds=self._raw_seconds * other)
+            return Timedelta(seconds=self._raw_seconds * _numbers(other)[0])
         return NotImplemented
 
     __rmul__ = __mul__

@@ -93,11 +93,11 @@ class TestMiscContracts(TestCase):
         self.assertEqual(output, "else")
 
     def test_cant_modify_H(self):
-        with self.assertRaisesRegex(RuntimeError, "subscript assignment is not supported"):
+        with self.assertRaisesRegex(RuntimeError, "foreign hashes are read-only"):
             self.foreign_thing.set_H(k="hello", v="not_there")
 
     def test_cant_add_H(self):
-        with self.assertRaisesRegex(RuntimeError, "subscript assignment is not supported"):
+        with self.assertRaisesRegex(RuntimeError, "foreign hashes are read-only"):
             self.foreign_thing.set_H(k="asdf", v="123")
 
     def test_cant_set_V(self):

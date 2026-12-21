@@ -1,6 +1,6 @@
 import decimal
 import unittest
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from unittest import TestCase
 
 from xian_runtime_types.decimal import (
@@ -53,12 +53,8 @@ class TestDecimal(TestCase):
 
     def test_gte(self):
         self.assertGreaterEqual(ContractingDecimal(10), ContractingDecimal(2))
-        self.assertGreaterEqual(
-            ContractingDecimal(10.1), ContractingDecimal(2.2)
-        )
-        self.assertGreaterEqual(
-            ContractingDecimal(2.2), ContractingDecimal(2.2)
-        )
+        self.assertGreaterEqual(ContractingDecimal(10.1), ContractingDecimal(2.2))
+        self.assertGreaterEqual(ContractingDecimal(2.2), ContractingDecimal(2.2))
 
     def test_str(self):
         f = ContractingDecimal(1.23445)
@@ -88,15 +84,9 @@ class TestDecimal(TestCase):
         )
 
     def test_arbitrarily_large_number(self):
-        a = ContractingDecimal(
-            "38327950288419716939937510.582097494459230781640628620899"
-        )
-        b = ContractingDecimal(
-            "67523846748184676694051320.005681271452635608277857713427"
-        )
-        c = ContractingDecimal(
-            "105851797036604393633988830.587778765911866389918486334326"
-        )
+        a = ContractingDecimal("38327950288419716939937510.582097494459230781640628620899")
+        b = ContractingDecimal("67523846748184676694051320.005681271452635608277857713427")
+        c = ContractingDecimal("105851797036604393633988830.587778765911866389918486334326")
 
         self.assertEqual(a + b, c)
 
@@ -119,17 +109,13 @@ class TestDecimal(TestCase):
         self.assertEqual(1 + ContractingDecimal(1), 2)
         self.assertEqual(1 + ContractingDecimal(10), 11)
 
-        self.assertEqual(
-            1.23456 + ContractingDecimal(6.54321), ContractingDecimal(7.77777)
-        )
+        self.assertEqual(1.23456 + ContractingDecimal(6.54321), ContractingDecimal(7.77777))
 
     def test_rsub(self):
         self.assertEqual(1 - ContractingDecimal(1), 0)
         self.assertEqual(1 - ContractingDecimal(10), -9)
 
-        self.assertEqual(
-            1.23456 - ContractingDecimal(6.54321), ContractingDecimal(-5.30865)
-        )
+        self.assertEqual(1.23456 - ContractingDecimal(6.54321), ContractingDecimal(-5.30865))
 
     def test_mul(self):
         self.assertEqual(ContractingDecimal(5) * ContractingDecimal(42), 210)
@@ -183,26 +169,18 @@ class TestDecimal(TestCase):
         self.assertEqual(fix_precision(e), e)
 
     def test_fix_precision_cuts_decimals_if_high_but_not_too_high(self):
-        e = Decimal(
-            "12345678901234567890123456789.123456789012345678901234567890"
-        )
-        f = Decimal(
-            "12345678901234567890123456789.12345678901234567890123456789"
-        )
+        e = Decimal("12345678901234567890123456789.123456789012345678901234567890")
+        f = Decimal("12345678901234567890123456789.12345678901234567890123456789")
 
         self.assertEqual(fix_precision(e), f)
 
     def test_fix_precision_rejects_negative_overflow(self):
-        e = Decimal(
-            "-12345678901234567890123456789012345678901234567890123456789012"
-        )
+        e = Decimal("-12345678901234567890123456789012345678901234567890123456789012")
         with self.assertRaises(DecimalOverflowError):
             fix_precision(e)
 
     def test_fix_precision_rejects_positive_overflow(self):
-        e = Decimal(
-            "12345678901234567890123456789012345678901234567890123456789012"
-        )
+        e = Decimal("12345678901234567890123456789012345678901234567890123456789012")
         with self.assertRaises(DecimalOverflowError):
             fix_precision(e)
 
@@ -236,9 +214,7 @@ class TestDecimal(TestCase):
     def test_contracting_decimal_can_round(self):
         s = "12345678901234567890123456789.123456789012345678901234567890"
         with decimal.localcontext(CONTEXT):
-            self.assertEqual(
-                round(Decimal(s), 10), round(ContractingDecimal(s), 10)
-            )
+            self.assertEqual(round(Decimal(s), 10), round(ContractingDecimal(s), 10))
 
     def test_round_follows_the_vm_rules(self):
         # The chain's round(): an int for round(x), a ContractingDecimal for
@@ -308,16 +284,6 @@ class TestDecimal(TestCase):
         with self.assertRaises(DecimalOverflowError):
             ContractingDecimal(MAX_DECIMAL) + ContractingDecimal(MIN_DECIMAL)
 
-    def test_contracting_decimal_modulo_uses_dividend_sign(self):
-        self.assertEqual(
-            ContractingDecimal("-1") % ContractingDecimal("2"),
-            ContractingDecimal("-1"),
-        )
-
-    def test_contracting_decimal_rejects_non_vm_decimal_exponent(self):
-        with self.assertRaises(InvalidOperation):
-            ContractingDecimal("9") ** ContractingDecimal("0.3")
-
     def test_contracting_decimal_text_is_plain_fixed_point_like_the_v2_vm(self):
         cases = [
             ("1000", "1000"),
@@ -360,6 +326,7 @@ class TestDecimal(TestCase):
     def test_contracting_decimal_rejects_integer_format_types(self):
         with self.assertRaises(ValueError):
             format(ContractingDecimal("1"), "d")
+
 
 if "__main__" == __name__:
     unittest.main()

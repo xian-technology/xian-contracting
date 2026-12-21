@@ -1,8 +1,8 @@
 """Off-chain ``Datetime`` and ``Timedelta`` answer as a V2 contract does.
 
 Each expression runs in a contract and with the SDK types; both must give the
-same text, or both must fail. (The SDK still treats a bool as an int where a
-contract refuses it; that legacy leniency is not covered here.)
+same text, or both must fail. A bool is not a number in either; see
+``test_runtime_types_vm_refusals.py``.
 """
 
 import types
