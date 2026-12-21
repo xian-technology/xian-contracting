@@ -7,11 +7,7 @@ import pytest
 import xian_compiler_core
 
 FIXTURE_DIR = (
-    Path(__file__).resolve().parents[2]
-    / "packages"
-    / "xian-compiler-core"
-    / "tests"
-    / "fixtures"
+    Path(__file__).resolve().parents[2] / "packages" / "xian-compiler-core" / "tests" / "fixtures"
 )
 
 
@@ -59,7 +55,9 @@ def test_python_binding_matches_shared_compiler_fixture(fixture_path: Path) -> N
                 fixture["input_source"],
                 vm_profile=fixture["vm_profile"],
             )
-        with pytest.raises(xian_compiler_core.CompilerError, match=fixture["diagnostics"][0]["code"]):
+        with pytest.raises(
+            xian_compiler_core.CompilerError, match=fixture["diagnostics"][0]["code"]
+        ):
             xian_compiler_core.compile_contract_source(
                 fixture["module_name"],
                 fixture["input_source"],
@@ -100,9 +98,7 @@ def test_python_binding_enforces_syntax_node_limit() -> None:
 
 def test_python_binding_enforces_syntax_depth_limit() -> None:
     source = (
-        "@export\ndef value():\n    return "
-        + ("not " * _limits()["max_syntax_depth"])
-        + "True\n"
+        "@export\ndef value():\n    return " + ("not " * _limits()["max_syntax_depth"]) + "True\n"
     )
     assert _diagnostic_code(source) == "xian.limit.syntax_depth"
 
@@ -150,16 +146,43 @@ def test_python_binding_has_no_lint_option(call):
 
 @pytest.mark.parametrize("member", ["verify_groth16", "verify_groth16_bn254", "has_verifying_key"])
 def test_retired_proof_verifier_is_absent_from_compiled_artifacts(member):
-    from contracting.compilation.ir import resolve_host_binding
+    from contracting.compilation.ir import HOST_BINDINGS
 
     source = f"@export\ndef probe():\n    return zk.{member}\n"
-    diagnostics = xian_compiler_core.diagnose_contract("con_retired_verifier",source,vm_profile="xian_vm_v2")
+    diagnostics = xian_compiler_core.diagnose_contract(
+        "con_retired_verifier", source, vm_profile="xian_vm_v2"
+    )
     assert "implicit zk host module has been retired" in diagnostics[0]["message"]
-    assert resolve_host_binding(f"zk.{member}") is None
+    assert f"zk.{member}" not in {spec["binding"] for spec in HOST_BINDINGS}
 
-@pytest.mark.parametrize("source", [
-    "@export\ndef probe(zk: dict):\n    return zk.get('value')\n",
-    "import con_demo as zk\n@export\ndef probe():\n    return zk.value()\n",
-])
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@export\ndef probe(zk: dict):\n    return zk.get('value')\n",
+        "import con_demo as zk\n@export\ndef probe():\n    return zk.value()\n",
+    ],
+)
 def test_explicit_user_binding_named_zk_remains_valid(source):
-    assert xian_compiler_core.diagnose_contract("con_named",source,vm_profile="xian_vm_v2")==[]
+    assert xian_compiler_core.diagnose_contract("con_named", source, vm_profile="xian_vm_v2") == []
+
+
+def test_public_module_exports_are_the_compiler_core_catalog_members() -> None:
+    from contracting.stdlib.manifest import PUBLIC_ENV_SURFACE
+
+    assert PUBLIC_ENV_SURFACE["crypto"]["exports"] == [
+        "key_is_valid",
+        "verify",
+        "verify_account",
+        "verify_ml_dsa_65",
+    ]
+    # Direct members only: `datetime.datetime.strptime` is not a module export.
+    assert PUBLIC_ENV_SURFACE["datetime"]["exports"] == [
+        "DAYS",
+        "HOURS",
+        "MINUTES",
+        "SECONDS",
+        "WEEKS",
+        "datetime",
+        "timedelta",
+    ]

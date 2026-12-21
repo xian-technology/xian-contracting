@@ -1,7 +1,6 @@
 from unittest import TestCase
 
 from contracting.compilation.compiler import ContractingCompiler
-from contracting.compilation.linter import ErrorCode
 from contracting.compilation.vm import (
     XIAN_VM_V1_PROFILE,
     VmCompatibilityChecker,
@@ -30,6 +29,11 @@ def total(items: list[int]) -> int:
         self.assertTrue(report.compatible)
         self.assertEqual(report.feature_counts["range_calls"], 1)
         self.assertEqual(report.feature_counts["len_calls"], 2)
+
+    def test_any_valid_contract_import_is_compatible(self):
+        source = "import con_check\n\n@export\ndef f():\n    return con_check.g()\n"
+
+        self.assertTrue(self.checker.check(source).compatible)
 
     def test_vm_profile_accepts_while_loops(self):
         source = """
@@ -112,7 +116,7 @@ class Bad:
         report = self.checker.check(source, profile=XIAN_VM_V1_PROFILE)
 
         self.assertFalse(report.compatible)
-        self.assertIn(ErrorCode.E006, {error.code for error in report.errors})
+        self.assertIn("class_def", {error.code for error in report.errors})
 
 
 class TestCompilerVmCompatibility(TestCase):
@@ -124,9 +128,7 @@ def render(values: list[int]):
     return dict(total=len(values))
 """
 
-        report = compiler.check_vm_compatibility(
-            source, profile=XIAN_VM_V1_PROFILE
-        )
+        report = compiler.check_vm_compatibility(source, profile=XIAN_VM_V1_PROFILE)
 
         self.assertTrue(report.compatible)
         self.assertEqual(report.feature_counts["dict_calls"], 1)

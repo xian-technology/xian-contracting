@@ -14,7 +14,6 @@ from xian_runtime_types.time import Datetime
 from xian_vm_core import BlockState, stored_value_bytes
 
 from contracting import constants
-from contracting.compilation.compiler import ContractingCompiler
 from contracting.compilation.vm import DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, XIAN_VM_V2_PROFILE
 from contracting.names import assert_safe_contract_name
 from contracting.storage.keys import (  # noqa: F401 - re-exported storage key names
@@ -382,29 +381,13 @@ class Driver:
         developer=None,
         deployer=None,
         initiator=None,
-        lint=True,
     ):
-        if self.vm_profile == XIAN_VM_V2_PROFILE:
-            from contracting.artifacts import compile_contract_source
+        from contracting.artifacts import compile_contract_source
 
-            compiled = compile_contract_source(
-                module_name=name, source=source, vm_profile=self.vm_profile
-            )
-            normalized_source, vm_ir_json = compiled["source"], compiled["vm_ir_json"]
-        else:
-            compiler = ContractingCompiler(module_name=name)
-            normalized_source = compiler.normalize_source(
-                source,
-                lint=lint,
-                vm_profile="xian_vm_v1",
-            )
-            vm_ir_json = compiler.lower_to_ir_json(
-                normalized_source,
-                lint=False,
-                vm_profile="xian_vm_v1",
-                indent=None,
-                sort_keys=True,
-            )
+        compiled = compile_contract_source(
+            module_name=name, source=source, vm_profile=self.vm_profile
+        )
+        normalized_source, vm_ir_json = compiled["source"], compiled["vm_ir_json"]
         self.set_contract(
             name=name,
             source=normalized_source,

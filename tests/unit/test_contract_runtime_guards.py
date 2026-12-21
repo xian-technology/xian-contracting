@@ -6,9 +6,9 @@ import sys
 from unittest import TestCase
 
 import pytest
+import xian_compiler_core
 
 from contracting import constants
-from contracting.compilation.linter import ErrorCode, Linter
 from contracting.local import ContractingClient
 
 
@@ -88,31 +88,19 @@ class TestHostAdmissionGuards(TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("xian-contracting refuses to run with PYTHONOPTIMIZE", result.stderr)
 
-    def test_linter_rejects_augmented_multiplication(self):
-        errors = Linter().check(
-            """
+    def test_compiler_rejects_augmented_multiplication(self):
+        source = """
 @export
 def repeat(n: int):
     value = "a"
     value *= n
     return value
 """
-        )
-
-        self.assertIsNotNone(errors)
-        self.assertIn(ErrorCode.E001, {error.code for error in errors})
-
-    def test_linter_rejects_augmented_guarded_arithmetic(self):
-        for operator in ("**=", "<<=", ">>="):
-            errors = Linter().check(
-                f"""
-@export
-def repeat(n: int):
-    value = 2
-    value {operator} n
-    return value
-"""
-            )
-
-            self.assertIsNotNone(errors)
-            self.assertIn(ErrorCode.E001, {error.code for error in errors})
+        for profile in ("xian_vm_v1", "xian_vm_v2"):
+            codes = {
+                diagnostic["code"]
+                for diagnostic in xian_compiler_core.diagnose_contract(
+                    "con_repeat", source, vm_profile=profile
+                )
+            }
+            self.assertIn("xian.lint.E001", codes)

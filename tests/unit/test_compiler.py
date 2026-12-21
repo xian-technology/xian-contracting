@@ -6,7 +6,6 @@ import pytest
 from xian_compiler_core import CompilerError
 
 from contracting.compilation.compiler import ContractingCompiler
-from contracting.compilation.linter import LintingError
 
 FORWARD_REFERENCE = """
 @export
@@ -67,7 +66,7 @@ def test_native_ir_preserves_exact_default_argument_literals():
     "method", ["normalize_source", "parse_to_code", "lower_to_ir", "lower_to_ir_json"]
 )
 def test_archival_source_analysis_preserves_lint_failures(method):
-    with pytest.raises(LintingError):
+    with pytest.raises(CompilerError, match="class_def"):
         getattr(ContractingCompiler(), method)("class Bad:\n    pass", vm_profile="xian_vm_v1")
 
 

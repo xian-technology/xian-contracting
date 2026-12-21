@@ -4,10 +4,7 @@ from unittest import TestCase
 from xian_compiler_core import CompilerError
 
 from contracting.compilation.compiler import ContractingCompiler
-from contracting.compilation.ir import (
-    XIAN_IR_V1,
-    XIAN_VM_HOST_CATALOG_V1,
-)
+from contracting.compilation.ir import XIAN_VM_HOST_CATALOG_V1
 from contracting.compilation.vm import XIAN_VM_V1_PROFILE, XIAN_VM_V2_PROFILE
 
 
@@ -67,7 +64,7 @@ def transfer(amount: int, to: str):
         seed = functions_by_name["seed"]
         transfer = functions_by_name["transfer"]
 
-        self.assertEqual(ir["ir_version"], XIAN_IR_V1)
+        self.assertEqual(ir["ir_version"], "xian_ir_v1")
         self.assertEqual(ir["vm_profile"], XIAN_VM_V2_PROFILE)
         self.assertEqual(ir["host_catalog_version"], XIAN_VM_HOST_CATALOG_V1)
         self.assertEqual(ir["module_name"], "sample_token")
@@ -509,12 +506,9 @@ def probe():
 
 
 def test_repeated_plain_module_binding_is_ordered():
-    from contracting.compilation.lowering import XianIrLowerer
-    import ast
-
-    source = "x=1\nx=x+1\n"
-    ir = XianIrLowerer(module_name="con_repeat", profile="xian_vm_v1").lower(
-        ast.parse(source), source=source
+    source = "x=1\nx=x+1\n@export\ndef f():\n    return x\n"
+    ir = ContractingCompiler(module_name="con_repeat").lower_to_ir(
+        source, vm_profile=XIAN_VM_V1_PROFILE
     )
     assert len(ir["global_declarations"]) == 1
     assert ir["module_body"][0]["node"] == "assign"

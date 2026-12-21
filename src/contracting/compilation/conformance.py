@@ -9,12 +9,6 @@ from typing import Any
 from xian_runtime_types.collections import ContractingFrozenSet
 
 from contracting.compilation.ir import HOST_BINDINGS, XIAN_VM_HOST_CATALOG_V1
-from contracting.compilation.lowering import (
-    XIAN_IR_V1_BIN_OPS,
-    XIAN_IR_V1_EXPRESSION_NODES,
-    XIAN_IR_V1_STATEMENT_NODES,
-    XIAN_IR_V1_UNARY_OPS,
-)
 from contracting.compilation.vm import (
     XIAN_VM_V1_DISALLOWED_CALLS,
     XIAN_VM_V1_PROFILE,
@@ -51,12 +45,6 @@ def build_contract_language_manifest() -> dict[str, Any]:
             "restricted_syntax": sorted(XIAN_VM_V1_RESTRICTED_SYNTAX),
             "tracked_call_features": sorted(XIAN_VM_V1_TRACKED_CALL_FEATURES),
             "disallowed_calls": sorted(XIAN_VM_V1_DISALLOWED_CALLS),
-            "supported_ir": {
-                "statement_nodes": sorted(XIAN_IR_V1_STATEMENT_NODES),
-                "expression_nodes": sorted(XIAN_IR_V1_EXPRESSION_NODES),
-                "binary_operators": sorted(XIAN_IR_V1_BIN_OPS),
-                "unary_operators": sorted(XIAN_IR_V1_UNARY_OPS),
-            },
             "host_bindings": list(HOST_BINDINGS),
         },
     }

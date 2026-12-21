@@ -19,9 +19,7 @@ def test_contract_language_manifest_is_json_serializable():
 
 
 def test_manifest_tracks_public_contract_surface_only():
-    python_surface = CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "public_env_surface"
-    ]
+    python_surface = CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["public_env_surface"]
     vm_surface = CONTRACT_LANGUAGE_MANIFEST["xian_vm_v1"]
 
     assert "Variable" in python_surface
@@ -29,37 +27,18 @@ def test_manifest_tracks_public_contract_surface_only():
     assert "Contract" in python_surface
     assert "rt" not in python_surface
     assert "__export" not in python_surface
-    assert "Exception" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_builtins"
-    ]
-    assert "bytes" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_builtins"
-    ]
-    assert "bytearray" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_builtins"
-    ]
-    assert "set" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_builtins"
-    ]
-    assert "frozenset" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_builtins"
-    ]
-    assert "bytes" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_annotations"
-    ]
-    assert "bytearray" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_annotations"
-    ]
-    assert "set" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_annotations"
-    ]
-    assert "frozenset" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"][
-        "allowed_annotations"
-    ]
-    assert "raise" in vm_surface["supported_ir"]["statement_nodes"]
-    assert "dict_comp" in vm_surface["supported_ir"]["expression_nodes"]
-    assert "bitand" in vm_surface["supported_ir"]["binary_operators"]
-    assert "invert" in vm_surface["supported_ir"]["unary_operators"]
+    assert "Exception" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_builtins"]
+    assert "bytes" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_builtins"]
+    assert "bytearray" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_builtins"]
+    assert "set" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_builtins"]
+    assert "frozenset" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_builtins"]
+    assert "bytes" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_annotations"]
+    assert "bytearray" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_annotations"]
+    assert "set" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_annotations"]
+    assert "frozenset" in CONTRACT_LANGUAGE_MANIFEST["python_contracting"]["allowed_annotations"]
+    assert "crypto.verify_account" in {
+        binding["binding"] for binding in vm_surface["host_bindings"]
+    }
 
 
 def test_conformance_case_ids_are_unique():

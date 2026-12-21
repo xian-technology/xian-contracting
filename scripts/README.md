@@ -13,9 +13,9 @@ runtime/VM work. They are not node operation scripts.
   VM compatibility profile.
 - `audit_vm_ir_lowering.py`: lowers contract sources to the current VM IR and
   reports lowering failures plus host dependency counts.
-- `audit_compiler_core_parity.py`: compares Rust compiler-core artifacts
-  through the public Python compiler adapter and direct Rust binding across
-  authored contracts; both delegate to the same compiler core.
+- `audit_canonical_recompile.py`: recompiles each authored contract from its
+  canonical source and reports artifacts whose canonical source, IR or hashes
+  change (`xian.canonical_recompile.v1`).
 - `generate_compiler_fixtures.py`: records authoritative Rust compiler source,
   normalization, artifact, IR, hash, and rejection behavior through the Python
   binding as `xian.compiler_fixture.v1` JSON.

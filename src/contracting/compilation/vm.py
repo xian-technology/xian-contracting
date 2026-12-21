@@ -8,16 +8,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import xian_compiler_core
 from xian_compiler_core import (
     DEFAULT_VM_PROFILE,
     SUPPORTED_VM_PROFILES,
-    XIAN_VM_V2_PROFILE,
+)
+from xian_compiler_core import (  # re-exports
+    XIAN_VM_V1_PROFILE as XIAN_VM_V1_PROFILE,
 )
 from xian_compiler_core import (
-    XIAN_VM_V1_PROFILE as XIAN_VM_V1_PROFILE,  # re-export
+    XIAN_VM_V2_PROFILE as XIAN_VM_V2_PROFILE,
 )
-
-from contracting.compilation.linter import ErrorCode, Linter, LintError
 
 _TRACKED_CALL_FEATURES = {
     "all",
@@ -43,24 +44,29 @@ XIAN_VM_V1_DISALLOWED_CALLS = frozenset(_DISALLOWED_CALLS)
 XIAN_VM_V1_RESTRICTED_SYNTAX = frozenset()
 
 
-def _build_error(
-    code: ErrorCode,
-    node: ast.AST,
-    *,
-    message: str,
-) -> LintError:
-    line = getattr(node, "lineno", 1)
-    col = getattr(node, "col_offset", 0)
-    end_line = getattr(node, "end_lineno", None) or line
-    end_col = getattr(node, "end_col_offset", None) or col
-    return LintError(
-        code=code,
-        message=message,
-        line=line,
-        col=col,
-        end_line=end_line,
-        end_col=end_col,
-    )
+@dataclass(frozen=True, slots=True)
+class LintError:
+    """One compiler-core error diagnostic; ``code`` is its short code (``E005``)."""
+
+    code: str
+    message: str
+    line: int
+    col: int
+    end_line: int
+    end_col: int
+
+    def __str__(self) -> str:
+        return f"{self.line}:{self.col}: {self.code} {self.message}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "line": self.line,
+            "col": self.col,
+            "end_line": self.end_line,
+            "end_col": self.end_col,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,33 +94,11 @@ class VmCompatibilityError(Exception):
         super().__init__([str(error) for error in report.errors])
 
 
-class _VmCompatibilityVisitor(ast.NodeVisitor):
-    def __init__(self, profile: str) -> None:
-        self.profile = profile
-        self.errors: list[LintError] = []
+class _FeatureCounter(ast.NodeVisitor):
+    """Counts the language features a contract uses (audit tooling only)."""
+
+    def __init__(self) -> None:
         self.feature_counts: Counter[str] = Counter()
-
-    def add_syntax_error(self, node: ast.AST, *, construct: str) -> None:
-        self.errors.append(
-            _build_error(
-                ErrorCode.E022,
-                node,
-                message=(
-                    f"Syntax '{construct}' is not supported by validation profile '{self.profile}'"
-                ),
-            )
-        )
-
-    def add_builtin_error(self, node: ast.AST, *, name: str) -> None:
-        self.errors.append(
-            _build_error(
-                ErrorCode.E023,
-                node,
-                message=(
-                    f"Built-in '{name}' is not supported by validation profile '{self.profile}'"
-                ),
-            )
-        )
 
     def visit_While(self, node: ast.While) -> None:
         self.feature_counts["while_loops"] += 1
@@ -176,112 +160,48 @@ class _VmCompatibilityVisitor(ast.NodeVisitor):
             name = node.func.id
             if name in _TRACKED_CALL_FEATURES:
                 self.feature_counts[f"{name}_calls"] += 1
-            if name in _DISALLOWED_CALLS:
-                self.feature_counts[f"{name}_calls"] += 1
-                self.add_builtin_error(node, name=name)
         if any(keyword.arg is None for keyword in node.keywords):
             self.feature_counts["keyword_unpack_calls"] += 1
         self.generic_visit(node)
 
 
-def _native_compatibility_report(source: str, profile: str) -> VmCompatibilityReport:
-    import xian_compiler_core
-
-    errors = []
-    for diagnostic in xian_compiler_core.diagnose_contract("con_check", source, vm_profile=profile):
-        if diagnostic["severity"] != "error":
-            continue
-        code = diagnostic["code"].split(".")[-1]
-        span = diagnostic.get("range") or {}
-        errors.append(
-            LintError(
-                code=ErrorCode(code) if code in ErrorCode else ErrorCode.E022,
-                message=diagnostic["message"],
-                line=span.get("start_line", 1),
-                col=span.get("start_column", 0),
-                end_line=span.get("end_line", 1),
-                end_col=span.get("end_column", 0),
-            )
-        )
-    visitor = _VmCompatibilityVisitor(profile)
-    if not errors:
-        visitor.visit(ast.parse(source))
-    return VmCompatibilityReport(profile, tuple(errors), dict(visitor.feature_counts))
+def _diagnostic_error(diagnostic: dict[str, Any]) -> LintError:
+    span = diagnostic.get("range") or {}
+    return LintError(
+        code=diagnostic["code"].split(".")[-1],
+        message=diagnostic["message"],
+        line=span.get("start_line", 1),
+        col=span.get("start_column", 0),
+        end_line=span.get("end_line", 1),
+        end_col=span.get("end_column", 0),
+    )
 
 
 class VmCompatibilityChecker:
-    def __init__(self, linter: Linter | None = None) -> None:
-        self.linter = linter or Linter()
+    """compiler-core's verdict on a source for a VM profile, with feature counts."""
 
-    def check(
-        self,
-        source_or_tree: str | ast.AST,
-        *,
-        profile: str = DEFAULT_VM_PROFILE,
-    ) -> VmCompatibilityReport:
+    def check(self, source: str, *, profile: str = DEFAULT_VM_PROFILE) -> VmCompatibilityReport:
         if profile not in SUPPORTED_VM_PROFILES:
             raise ValueError(f"vm profile must be one of {sorted(SUPPORTED_VM_PROFILES)}")
-
-        if profile == XIAN_VM_V2_PROFILE:
-            if not isinstance(source_or_tree, str):
-                raise ValueError("exact V2 compatibility checking requires original source text")
-            return _native_compatibility_report(source_or_tree, profile)
-        tree, parse_errors = self._parse(source_or_tree)
-        errors: list[LintError] = list(parse_errors)
-        feature_counts: Counter[str] = Counter()
-        if tree is None:
-            return VmCompatibilityReport(
-                profile=profile,
-                errors=tuple(errors),
-                feature_counts=dict(feature_counts),
+        if not isinstance(source, str):
+            raise ValueError("VM compatibility checking requires original source text")
+        errors = tuple(
+            _diagnostic_error(diagnostic)
+            # "__main__" is no contract name, so no import counts as a self-import.
+            for diagnostic in xian_compiler_core.diagnose_contract(
+                "__main__", source, vm_profile=profile
             )
-
-        lint_input: str | ast.AST = source_or_tree if isinstance(source_or_tree, str) else tree
-        base_errors = self.linter.check(lint_input)
-        if base_errors:
-            errors.extend(base_errors)
-
-        visitor = _VmCompatibilityVisitor(profile)
-        visitor.visit(tree)
-        errors.extend(visitor.errors)
-        feature_counts.update(visitor.feature_counts)
-        errors.sort(key=lambda error: (error.line, error.col, error.code.value))
-        return VmCompatibilityReport(
-            profile=profile,
-            errors=tuple(errors),
-            feature_counts=dict(feature_counts),
+            if diagnostic["severity"] == "error"
         )
+        counter = _FeatureCounter()
+        if not errors:
+            counter.visit(ast.parse(source))
+        return VmCompatibilityReport(profile, errors, dict(counter.feature_counts))
 
-    def check_raise(
-        self,
-        source_or_tree: str | ast.AST,
-        *,
-        profile: str = DEFAULT_VM_PROFILE,
-    ) -> None:
-        report = self.check(source_or_tree, profile=profile)
+    def check_raise(self, source: str, *, profile: str = DEFAULT_VM_PROFILE) -> None:
+        report = self.check(source, profile=profile)
         if not report.compatible:
             raise VmCompatibilityError(report)
-
-    @staticmethod
-    def _parse(
-        source_or_tree: str | ast.AST,
-    ) -> tuple[ast.AST | None, list[LintError]]:
-        if isinstance(source_or_tree, ast.AST):
-            return source_or_tree, []
-
-        try:
-            return ast.parse(source_or_tree), []
-        except SyntaxError as exc:
-            return None, [
-                LintError(
-                    code=ErrorCode.E020,
-                    message=f"Syntax error: {exc.msg}",
-                    line=exc.lineno or 1,
-                    col=(exc.offset or 1) - 1,
-                    end_line=exc.lineno or 1,
-                    end_col=(exc.offset or 1) - 1,
-                )
-            ]
 
 
 def iter_contract_sources(paths: list[Path]) -> list[Path]:

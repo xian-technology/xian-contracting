@@ -1,15 +1,13 @@
-"""Both IR lowerers must classify lexical reads before optimizing host access."""
-
-import ast
+"""The V1 IR lowering classifies lexical reads before optimizing host access."""
 
 import pytest
 
-from contracting.compilation.lowering import XianIrLowerer
+from contracting.compilation.compiler import ContractingCompiler
 
 
 def lower(source):
-    return XianIrLowerer(module_name="con_scopes", profile="xian_vm_v1").lower(
-        ast.parse(source), source=source
+    return ContractingCompiler(module_name="con_scopes").lower_to_ir(
+        source, vm_profile="xian_vm_v1"
     )
 
 

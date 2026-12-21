@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
+"""Check that every corpus contract recompiles from its canonical source.
+
+compiler-core compiles a source into its canonical (normalized) source and IR.
+Compiling that canonical source again must give the same source and IR: the
+normalizer is a fixed point and the IR does not depend on authoring style.
+"""
+
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +16,6 @@ from typing import Any
 
 import xian_compiler_core
 
-from contracting.compilation.compiler import ContractingCompiler
 from contracting.compilation.vm import XIAN_VM_V2_PROFILE
 from contracting.compiler.fixtures import infer_module_name
 
@@ -53,8 +58,6 @@ EXCLUDED_PARTS = frozenset(
     }
 )
 
-CONTRACT_ARTIFACT_FORMAT_V1 = "xian_contract_artifact_v1"
-
 
 @dataclass(frozen=True, slots=True)
 class CompileResult:
@@ -62,10 +65,6 @@ class CompileResult:
     artifact: dict[str, Any] | None = None
     error_type: str | None = None
     error_message: str | None = None
-
-
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _is_contract_source(path: Path) -> bool:
@@ -95,85 +94,47 @@ def discover_contract_sources(paths: list[Path]) -> list[Path]:
     return discovered
 
 
-def compile_with_python(
-    *,
-    module_name: str,
-    source: str,
-    vm_profile: str,
-) -> CompileResult:
-    try:
-        compiler = ContractingCompiler(module_name=module_name)
-        normalized_source = compiler.normalize_source(
-            source,
-            lint=True,
-            vm_profile=vm_profile,
-        )
-        vm_ir_json = compiler.lower_to_ir_json(
-            normalized_source,
-            lint=False,
-            vm_profile=vm_profile,
-            indent=None,
-            sort_keys=True,
-        )
-        artifact = {
-            "format": CONTRACT_ARTIFACT_FORMAT_V1,
-            "module_name": module_name,
-            "vm_profile": vm_profile,
-            "source": normalized_source,
-            "vm_ir_json": vm_ir_json,
-            "hashes": {
-                "input_source_sha256": _sha256_text(source),
-                "source_sha256": _sha256_text(normalized_source),
-                "vm_ir_sha256": _sha256_text(vm_ir_json),
-            },
-        }
-        return CompileResult(ok=True, artifact=artifact)
-    except Exception as exc:
-        return CompileResult(
-            ok=False,
-            error_type=type(exc).__name__,
-            error_message=str(exc),
-        )
-
-
-def compile_with_rust(
-    *,
-    module_name: str,
-    source: str,
-    vm_profile: str,
-) -> CompileResult:
+def compile_source(*, module_name: str, source: str, vm_profile: str) -> CompileResult:
     try:
         artifact = xian_compiler_core.compile_contract_artifact(
-            module_name,
-            source,
-            vm_profile=vm_profile,
+            module_name, source, vm_profile=vm_profile
         )
-        return CompileResult(ok=True, artifact=artifact)
-    except Exception as exc:
-        return CompileResult(
-            ok=False,
-            error_type=type(exc).__name__,
-            error_message=str(exc),
-        )
+    except xian_compiler_core.CompilerError as exc:
+        return CompileResult(ok=False, error_type=type(exc).__name__, error_message=str(exc))
+    return CompileResult(ok=True, artifact=artifact)
 
 
-def compare_artifacts(
-    python_artifact: dict[str, Any],
-    rust_artifact: dict[str, Any],
-) -> list[str]:
-    mismatches: list[str] = []
-    for field in (
-        "format",
-        "module_name",
-        "vm_profile",
-        "source",
-        "vm_ir_json",
-    ):
-        if python_artifact.get(field) != rust_artifact.get(field):
-            mismatches.append(field)
-    if python_artifact.get("hashes") != rust_artifact.get("hashes"):
-        mismatches.append("hashes")
+# The input hash differs by design: the second compile reads the canonical source.
+_RECOMPILED_FIELDS = ("format", "module_name", "vm_profile", "source", "vm_ir_json")
+
+
+def recompile_mismatches(artifact: dict[str, Any], recompiled: dict[str, Any]) -> list[str]:
+    mismatches = [field for field in _RECOMPILED_FIELDS if artifact[field] != recompiled[field]]
+    for field in ("source_sha256", "vm_ir_sha256"):
+        if artifact["hashes"][field] != recompiled["hashes"][field]:
+            mismatches.append(f"hashes.{field}")
     return mismatches
+
+
+def audit_compile(*, module_name: str, source: str, vm_profile: str) -> dict[str, Any]:
+    first = compile_source(module_name=module_name, source=source, vm_profile=vm_profile)
+    if not first.ok:
+        return {"status": "rejected", "error_type": first.error_type}
+    assert first.artifact is not None
+    second = compile_source(
+        module_name=module_name, source=first.artifact["source"], vm_profile=vm_profile
+    )
+    if not second.ok:
+        return {
+            "status": "mismatch",
+            "mismatches": ["canonical source rejected"],
+            "error_message": second.error_message,
+        }
+    assert second.artifact is not None
+    mismatches = recompile_mismatches(first.artifact, second.artifact)
+    if mismatches:
+        return {"status": "mismatch", "mismatches": mismatches}
+    return {"status": "matched"}
 
 
 def relative_path(path: Path) -> str:
@@ -184,51 +145,18 @@ def relative_path(path: Path) -> str:
 
 
 def audit_source(path: Path, *, vm_profile: str) -> dict[str, Any]:
-    source = path.read_text(encoding="utf-8")
     module_name = infer_module_name(path)
-    python_result = compile_with_python(
+    record = audit_compile(
         module_name=module_name,
-        source=source,
+        source=path.read_text(encoding="utf-8"),
         vm_profile=vm_profile,
     )
-    rust_result = compile_with_rust(
-        module_name=module_name,
-        source=source,
-        vm_profile=vm_profile,
-    )
-    record: dict[str, Any] = {
-        "path": relative_path(path),
-        "module_name": module_name,
-        "python_ok": python_result.ok,
-        "rust_ok": rust_result.ok,
-        "status": "matched",
-    }
-    if python_result.ok and rust_result.ok:
-        assert python_result.artifact is not None
-        assert rust_result.artifact is not None
-        mismatches = compare_artifacts(python_result.artifact, rust_result.artifact)
-        if mismatches:
-            record["status"] = "mismatch"
-            record["mismatches"] = mismatches
-        return record
-
-    if python_result.ok != rust_result.ok:
-        record["status"] = "mismatch"
-        record["python_error_type"] = python_result.error_type
-        record["python_error_message"] = python_result.error_message
-        record["rust_error_type"] = rust_result.error_type
-        record["rust_error_message"] = rust_result.error_message
-        return record
-
-    record["status"] = "both_rejected"
-    record["python_error_type"] = python_result.error_type
-    record["rust_error_type"] = rust_result.error_type
-    return record
+    return {"path": relative_path(path), "module_name": module_name, **record}
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Compare Python compiler output against xian_compiler_core.",
+        description="Check that corpus contracts recompile from their canonical source.",
     )
     parser.add_argument(
         "paths",
@@ -269,18 +197,18 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     mismatches = [record for record in records if record["status"] == "mismatch"]
-    both_rejected = [record for record in records if record["status"] == "both_rejected"]
-    output_records = records if args.show_all else mismatches + both_rejected
+    rejected = [record for record in records if record["status"] == "rejected"]
+    output_records = records if args.show_all else mismatches + rejected
 
     print(
         json.dumps(
             {
-                "schema": "xian.compiler_core_parity.v1",
+                "schema": "xian.canonical_recompile.v1",
                 "profile": args.profile,
                 "sources": len(source_paths),
                 "comparisons": len(records),
                 "matched": sum(1 for record in records if record["status"] == "matched"),
-                "both_rejected": len(both_rejected),
+                "rejected": len(rejected),
                 "mismatches": len(mismatches),
                 "records": output_records,
             },
