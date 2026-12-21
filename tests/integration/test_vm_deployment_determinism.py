@@ -37,7 +37,7 @@ def test_paid_conflicting_source_has_the_same_receipt_and_state_in_fresh_process
                         'entry': ('submission', 'submit_contract'), 'now': now,
                         'block_num': 1, 'chain_id': 'local-test', '__input_hash': '11'},
                     chi_budget=50000, transaction_size_bytes=0, meter_execution=True,
-                    charge_fees=True, protected_keys=[], zk_enabled_without_state=True)
+                    charge_fees=True, protected_keys=[])
                 assert reason is None, reason
                 assert outcome['status'] == 1
                 assert "conflicting module binding 'a'" in str(outcome['result'])

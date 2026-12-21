@@ -150,7 +150,6 @@ def _run(driver: Driver, kind: str, request: dict) -> str:
         meter_execution=call.get("metering", True),
         charge_fees=call.get("charge_fees", False),
         protected_keys=[EXECUTION_POLICY_KEY],
-        zk_enabled_without_state=True,
     )
     assert reason is None, reason
     driver.commit()

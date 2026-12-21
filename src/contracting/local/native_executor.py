@@ -9,7 +9,6 @@ from xian_runtime_types.time import Datetime
 
 from contracting import constants
 from contracting.execution.errors import classify_execution_error
-from contracting.runtime_features import RUNTIME_FEATURE_ZK, runtime_feature_without_state
 
 
 def _execution_context(*, sender, contract_name, function_name, kwargs, environment):
@@ -72,7 +71,6 @@ class NativeExecutor:
             meter=self.metering if metering is None else metering,
             chi_budget=max(int(chi), 0),
             transaction_size_bytes=max(int(transaction_size_bytes), 0),
-            zk_enabled_without_state=runtime_feature_without_state(driver, RUNTIME_FEATURE_ZK),
         )
         output = {
             "status_code": run.status_code,

@@ -40,7 +40,6 @@ fn inputs() -> TxInputs {
             now: VmValue::Int(7.into()),
             ..Default::default()
         },
-        zk_enabled_without_state: true,
     }
 }
 

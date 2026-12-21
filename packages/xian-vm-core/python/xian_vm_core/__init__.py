@@ -85,7 +85,6 @@ def execute_tx(
     minimum_chi: int = 0,
     transaction_size_bytes: int = 0,
     protected_keys=(),
-    zk_enabled_without_state: bool = True,
     estimate_chi_supplied: int | None = None,
 ) -> TxRun:
     """Run one call with the code a block runs, over ``environment`` (an LMDB
@@ -125,7 +124,6 @@ def execute_tx(
         meter_execution=meter,
         charge_fees=charge_fees,
         protected_keys=list(protected_keys),
-        zk_enabled_without_state=zk_enabled_without_state,
         estimate_chi_supplied=estimate_chi_supplied,
     )
     if outcome is None:

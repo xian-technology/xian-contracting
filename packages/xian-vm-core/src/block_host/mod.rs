@@ -59,12 +59,10 @@ fn host_text(value: &VmValue) -> Option<&str> {
     }
 }
 
-/// What the host takes from its transaction: the execution context and the zk runtime feature when chain state
-/// does not set it (the features installed on the node's driver).
+/// What the host takes from its transaction: the execution context.
 #[derive(Debug, Clone)]
 pub(crate) struct TxInputs {
     pub(crate) context: VmExecutionContext,
-    pub(crate) zk_enabled_without_state: bool,
 }
 
 pub(crate) struct BlockHost<'a> {

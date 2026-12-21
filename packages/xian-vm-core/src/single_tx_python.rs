@@ -150,7 +150,6 @@ fn fee_mode(estimate_chi_supplied: Option<&Bound<'_, PyAny>>) -> Option<FeeMode>
     meter_execution,
     charge_fees,
     protected_keys,
-    zk_enabled_without_state,
     estimate_chi_supplied = None,
     minimum_chi = 0,
 ))]
@@ -169,7 +168,6 @@ pub(super) fn execute_tx(
     meter_execution: bool,
     charge_fees: bool,
     protected_keys: Vec<String>,
-    zk_enabled_without_state: bool,
     estimate_chi_supplied: Option<&Bound<'_, PyAny>>,
     minimum_chi: u64,
 ) -> PyResult<(Option<Py<PyAny>>, Option<String>)> {
@@ -193,7 +191,6 @@ pub(super) fn execute_tx(
         charge_fees,
         distribute_fee_rewards: false,
         protected_keys,
-        zk_enabled_without_state,
     };
     let Some(fee_mode) = fee_mode(estimate_chi_supplied) else {
         return Ok((None, Some(NOT_AN_ESTIMATE_SUPPLY.to_owned())));

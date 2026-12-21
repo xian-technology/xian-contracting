@@ -201,7 +201,6 @@ impl PyBlockExecutor {
         charge_fees,
         distribute_fee_rewards,
         protected_keys,
-        zk_enabled_without_state,
         block_meta,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -212,7 +211,6 @@ impl PyBlockExecutor {
         charge_fees: bool,
         distribute_fee_rewards: bool,
         protected_keys: Vec<String>,
-        zk_enabled_without_state: bool,
         block_meta: &Bound<'_, PyDict>,
     ) -> PyResult<Self> {
         let view = StateView::new(environment.store(), overlay.shared());
@@ -221,7 +219,6 @@ impl PyBlockExecutor {
             charge_fees,
             distribute_fee_rewards,
             protected_keys,
-            zk_enabled_without_state,
         };
         Ok(Self {
             executor: BlockExecutor::new(view, policy),

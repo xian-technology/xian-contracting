@@ -108,7 +108,6 @@ impl Sandbox {
             meter_execution: run.options.metering,
             charge_fees: run.options.charge_fees,
             distribute_fee_rewards: false,
-            zk_enabled_without_state: true,
             protected_keys: vec![EXECUTION_POLICY_KEY.to_owned()],
         };
         let executor = BlockExecutor::settling(

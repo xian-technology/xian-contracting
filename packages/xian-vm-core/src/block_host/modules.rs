@@ -183,7 +183,8 @@ pub(crate) fn runnable(name: &str, cached: &CachedModule) -> Option<ValidatedMod
     (module.vm_profile == XIAN_VM_V2_PROFILE).then_some(module)
 }
 
-/// `module_ir_uses_runtime_feature(module_ir, "zk")`.
+/// Whether `module` uses a zk host syscall (a dependency in the `zk`
+/// category or with a `zk.` id or binding).
 pub(crate) fn uses_zk(module: &ValidatedModuleIr) -> bool {
     module.host_dependencies.iter().any(|dependency| {
         dependency.category == "zk"

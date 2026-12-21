@@ -36,7 +36,6 @@ def executor(tmp_path):
         charge_fees=True,
         distribute_fee_rewards=False,
         protected_keys=[],
-        zk_enabled_without_state=False,
         block_meta={"height": 3, "hash": "ab", "chain_id": "local", "nanos": 0},
     ), state
 

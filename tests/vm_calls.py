@@ -16,8 +16,6 @@ from typing import Any
 
 from xian_vm_core import execute_tx
 
-from contracting.runtime_features import RUNTIME_FEATURE_ZK, runtime_feature_without_state
-
 
 @dataclass(frozen=True, slots=True)
 class CallResult:
@@ -60,7 +58,6 @@ def execute_contract(
         meter=meter,
         chi_budget=_chi_budget(chi_budget_raw),
         transaction_size_bytes=max(int(transaction_size_bytes), 0),
-        zk_enabled_without_state=runtime_feature_without_state(driver, RUNTIME_FEATURE_ZK),
     )
     return CallResult(
         status_code=run.status_code,

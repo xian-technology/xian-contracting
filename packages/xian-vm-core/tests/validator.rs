@@ -97,7 +97,6 @@ fn paid_policy() -> BlockPolicy {
         meter_execution: true,
         charge_fees: true,
         distribute_fee_rewards: false,
-        zk_enabled_without_state: false,
         protected_keys: Vec::new(),
     }
 }

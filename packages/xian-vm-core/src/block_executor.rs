@@ -83,9 +83,6 @@ pub struct BlockPolicy {
     pub meter_execution: bool,
     pub charge_fees: bool,
     pub distribute_fee_rewards: bool,
-    /// The zk runtime feature when chain state does not set it (the
-    /// features installed on the node's driver).
-    pub zk_enabled_without_state: bool,
     /// Keys contract effects may not write (the execution policy).
     pub protected_keys: Vec<String>,
 }
@@ -678,7 +675,6 @@ impl BlockExecutor {
         let limit = budget.limit();
         let inputs = TxInputs {
             context: context.clone(),
-            zk_enabled_without_state: self.policy.zk_enabled_without_state,
         };
         let host = BlockHost::new(
             self.view.clone(),
