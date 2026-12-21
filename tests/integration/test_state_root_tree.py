@@ -10,8 +10,8 @@ import hashlib
 import pytest
 from xian_vm_core import LmdbEnvironment, StateRootTree, state_root_leaf_hash
 
-EMPTY = hashlib.sha256(b"xian-state-root-v3:empty").digest()
-ALICE_BOB_ROOT = "94e06b178389fe7d582eb734169201a5bf0779ba498c0e68c248f6557175452b"
+EMPTY = hashlib.sha256(b"xian-state-root-v4:empty").digest()
+ALICE_BOB_ROOT = "bb5b069c4807c24df210f885370ec87c7939ed388d5100da13a0f8cabd9d97dc"
 NODE_KEYS = ["__fee_policy", "__execution_policy"]
 NODE_PREFIXES = ["__n:", "__runtime_features."]
 
@@ -23,7 +23,7 @@ def leaf(key, stored_text):
 def test_the_leaf_hash_frames_the_key_and_the_stored_bytes():
     key, value = b"con.a", b'{"x":1}'
     framed = len(key).to_bytes(8, "big") + key + len(value).to_bytes(8, "big") + value
-    expected = hashlib.sha256(b"xian-state-root-v3:leaf:" + framed).digest()
+    expected = hashlib.sha256(b"xian-state-root-v4:leaf:" + framed).digest()
     assert state_root_leaf_hash("con.a", value) == expected
 
 

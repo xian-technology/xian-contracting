@@ -16,7 +16,7 @@ fn bytes(py: Python<'_>, value: &[u8]) -> Py<PyBytes> {
     PyBytes::new(py, value).unbind()
 }
 
-/// The state root treap over (key, leaf hash); see `state_root.rs`.
+/// The state root trie over (key, leaf hash); see `state_root.rs`.
 #[pyclass(name = "StateRootTree", module = "xian_vm_core")]
 pub(crate) struct PyStateRootTree {
     root: StagedRoot,
@@ -101,7 +101,7 @@ impl PyStateRootTree {
     }
 
     #[getter]
-    fn root_hash(&self, py: Python<'_>) -> Py<PyBytes> {
+    fn root_hash(&mut self, py: Python<'_>) -> Py<PyBytes> {
         bytes(py, &self.root.tree.root_hash())
     }
 

@@ -4,7 +4,7 @@
 //! and committed state are read through one decoder and a commit writes the
 //! bytes unchanged. A pending deletion is a tombstone. Keys are kept in key
 //! order (UTF-8 byte order, as LMDB), which is what every consumer iterates in;
-//! nothing depends on insertion order (the state root is a treap keyed by key).
+//! nothing depends on insertion order (the state root depends on the key set only).
 //!
 //! The state opens at most one discarding scope: every change made inside it is
 //! undone when it closes, at a cost that follows what the scope touched.

@@ -209,6 +209,30 @@ stored value the reader rejects is a host fault (`LmdbStorageError`), never a
 transaction outcome. Tooling that hashes or stores values outside execution
 uses `stored_value_bytes(value)`, the bytes `BlockState.write_value` stores.
 
+### State root (`xian-state-root-v4`)
+
+The application hash is the root of a binary Merkle trie over the hashed
+state keys (`src/state_root.rs`; which keys are hashed is the node's
+`HashedKeys`). It is a function of the set of (key, stored bytes) only:
+
+- `path = sha256("xian-state-root-v4:path:" | key)`, 256 bits read most
+  significant bit first; bit `d` picks the side at depth `d` (0 left, 1 right);
+- `leaf = sha256("xian-state-root-v4:leaf:" | len8(key) | key | len8(stored) | stored)`,
+  `stored` being the exact LMDB value bytes and `len8` a big-endian u64; a
+  stored JSON `null` is an absent key;
+- the hash of the entries whose paths share a `d`-bit prefix is
+  `sha256("xian-state-root-v4:empty")` for none, the leaf for one, else
+  `sha256("xian-state-root-v4:node:" | hash(next bit 0) | hash(next bit 1))`;
+  the root is that hash at `d = 0`.
+
+A leaf sits one level below the longest path prefix it shares with any other
+key, so the trie is about `log2(keys)` deep. Sinking a key `k` levels deeper
+costs about `2^k` key grinds, and no path is longer than 256. Writes mark their
+branches stale; the root hash rehashes each stale branch once per block. The
+v3 treap it replaces let ground keys make the tree as deep as they were many.
+xian-abci's `tests/unit/state_root_reference.py` computes the definition in
+plain Python as the test oracle.
+
 ## Committed stores and builds
 
 Execution reads committed state through one trait, `CommittedStore`

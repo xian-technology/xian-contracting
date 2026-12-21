@@ -219,7 +219,7 @@ impl Sandbox {
     pub(crate) fn state_root(&self) -> Result<String, SandboxError> {
         let hashed = HashedKeys::new(Vec::new(), Vec::new());
         storage_state_root(self.store.as_ref(), &hashed)
-            .map(|tree| hex::encode(tree.root_hash()))
+            .map(|mut tree| hex::encode(tree.root_hash()))
             .map_err(|error| SandboxError(format!("state root: {error:?}")))
     }
 

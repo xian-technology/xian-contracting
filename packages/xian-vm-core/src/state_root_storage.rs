@@ -5,7 +5,7 @@
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
 use crate::block_state::BlockState;
 use crate::committed_store::{storage_key_error, CommittedStore};
-use crate::state_root::{leaf_hash, Hash, StateRootTree, TreeBuilder};
+use crate::state_root::{leaf_hash, Hash, StateRootTree};
 
 /// A stored JSON `null`: the key reads as absent, as the driver reads it.
 const ABSENT: &[u8] = b"null";
@@ -109,7 +109,7 @@ pub fn storage_state_root(
     store: &dyn CommittedStore,
     hashed: &HashedKeys,
 ) -> Result<StateRootTree, StorageRootError> {
-    let mut builder = TreeBuilder::default();
+    let mut leaves = Vec::new();
     let mut not_text = None;
     store
         .scan_from(b"", &mut |key, stored| {
@@ -118,16 +118,14 @@ pub fn storage_state_root(
                 return Ok(false);
             };
             if stored != ABSENT && hashed.contains(text) {
-                builder
-                    .push(text.to_owned(), leaf_hash(text, stored))
-                    .expect("stores yield keys in ascending byte order");
+                leaves.push((text.to_owned(), leaf_hash(text, stored)));
             }
             Ok(true)
         })
         .map_err(StorageRootError::Store)?;
     match not_text {
         Some(key) => Err(StorageRootError::KeyNotText(key)),
-        None => Ok(builder.finish()),
+        None => Ok(StateRootTree::from_leaves(leaves).expect("stores yield each key once")),
     }
 }
 
@@ -200,7 +198,7 @@ mod tests {
             (b"con.raw", br#"{"__bytes__":"ff27"}"#),
             (b"con.bad", b"1.5"),
         ];
-        let (tree, expected) = (
+        let (mut tree, mut expected) = (
             storage_state_root(&storage("scan", entries), &hashed_keys()).unwrap(),
             StateRootTree::from_leaves(vec![
                 ("__n:alice".to_owned(), leaf_hash("__n:alice", b"3")),
@@ -221,7 +219,7 @@ mod tests {
                 .iter()
                 .map(|(key, value)| (key.to_vec(), Arc::from(*value))),
         );
-        let in_memory = storage_state_root(&memory, &hashed_keys()).unwrap();
+        let mut in_memory = storage_state_root(&memory, &hashed_keys()).unwrap();
         assert_eq!(in_memory.root_hash(), expected.root_hash());
     }
 
@@ -300,7 +298,7 @@ mod tests {
 
     #[test]
     fn empty_storage_has_the_empty_root() {
-        let tree = storage_state_root(&storage("empty", &[]), &hashed_keys()).unwrap();
+        let mut tree = storage_state_root(&storage("empty", &[]), &hashed_keys()).unwrap();
         assert_eq!(tree.root_hash(), crate::state_root::empty_root());
         assert!(tree.is_empty());
     }
