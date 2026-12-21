@@ -82,11 +82,21 @@ impl BlockState {
         &'a self,
         prefix: &'a str,
     ) -> impl Iterator<Item = (&'a String, &'a Stored)> + 'a {
+        self.items_after(prefix, None)
+    }
+
+    /// The entries of `items` whose key sorts after `after`, if given.
+    pub(crate) fn items_after<'a>(
+        &'a self,
+        prefix: &'a str,
+        after: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a String, &'a Stored)> + 'a {
+        let start = match after {
+            Some(key) => std::ops::Bound::Excluded(key),
+            None => std::ops::Bound::Included(prefix),
+        };
         self.writes
-            .range::<str, _>((
-                std::ops::Bound::Included(prefix),
-                std::ops::Bound::Unbounded,
-            ))
+            .range::<str, _>((start, std::ops::Bound::Unbounded))
             .take_while(move |(key, _)| key.starts_with(prefix))
     }
 

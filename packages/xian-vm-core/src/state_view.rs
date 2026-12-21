@@ -1,7 +1,7 @@
 //! The node's current state as Rust reads it: the block overlay first, then
 //! the committed store (the node's LMDB environment, or memory), decoded with
 //! the stored-value reader.
-use crate::block_state::{lock, BlockState};
+use crate::block_state::{lock, BlockState, Stored};
 use crate::committed_store::CommittedStore;
 use crate::stored_value::decode_stored_value;
 use crate::VmValue;
@@ -91,10 +91,7 @@ impl StateView {
         prefix: &str,
         visit: &mut dyn FnMut(String, VmValue) -> bool,
     ) -> Result<(), String> {
-        let pending = lock(&self.overlay)
-            .items(prefix)
-            .map(|(key, entry)| (key.clone(), entry.clone()))
-            .collect();
+        let pending = PendingEntries::new(&self.overlay, prefix);
         let mut merge = OverlayMerge::new(
             pending,
             |key, bytes: Arc<[u8]>| decode_entry(key, &bytes),
@@ -118,26 +115,82 @@ fn decode_entry(key: &str, stored: &[u8]) -> Result<VmValue, String> {
     decode_stored_value(stored).map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
 }
 
+/// The overlay's entries under a prefix, copied a batch at a time. A scan
+/// that stops early copies about as many entries as it reached, however many
+/// earlier transactions staged under the prefix. Execution never writes the
+/// overlay during a scan, so the batches form one consistent view.
+struct PendingEntries<'a> {
+    overlay: &'a Mutex<BlockState>,
+    prefix: &'a str,
+    batch: IntoIter<(String, Stored)>,
+    /// The last key copied; the next batch starts after it.
+    last: Option<String>,
+    next_size: usize,
+    exhausted: bool,
+}
+
+impl<'a> PendingEntries<'a> {
+    const FIRST_BATCH: usize = 16;
+    const MAX_BATCH: usize = 4096;
+
+    fn new(overlay: &'a Mutex<BlockState>, prefix: &'a str) -> Self {
+        Self {
+            overlay,
+            prefix,
+            batch: Vec::new().into_iter(),
+            last: None,
+            next_size: Self::FIRST_BATCH,
+            exhausted: false,
+        }
+    }
+
+    fn refill(&mut self) {
+        let batch: Vec<_> = lock(self.overlay)
+            .items_after(self.prefix, self.last.as_deref())
+            .take(self.next_size)
+            .map(|(key, entry)| (key.clone(), entry.clone()))
+            .collect();
+        self.exhausted = batch.len() < self.next_size;
+        self.next_size = (self.next_size * 2).min(Self::MAX_BATCH);
+        self.last = batch.last().map(|(key, _)| key.clone());
+        self.batch = batch.into_iter();
+    }
+}
+
+impl Iterator for PendingEntries<'_> {
+    type Item = (String, Stored);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let entry = self.batch.next();
+        if entry.is_some() || self.exhausted {
+            return entry;
+        }
+        self.refill();
+        self.batch.next()
+    }
+}
+
 /// A scan's pending entries merged into the stored entries it reaches, as
 /// `contracting.storage.ordered.iter_overlay_items` merges them: a pending
 /// entry replaces the stored one with its key, a pending deletion (`None`)
 /// hides it, and live entries go to the visitor until it asks to stop.
 pub(crate) struct OverlayMerge<'v, T = VmValue, E = std::convert::Infallible> {
-    pending: Peekable<IntoIter<(String, Option<T>)>>,
+    pending: Peekable<Box<dyn Iterator<Item = (String, Option<T>)> + 'v>>,
     decode: fn(&str, T) -> Result<VmValue, E>,
     visit: &'v mut dyn FnMut(String, VmValue) -> bool,
     stopped: bool,
 }
 
-impl<'v, T, E> OverlayMerge<'v, T, E> {
-    /// `pending` in key order.
+impl<'v, T: 'v, E> OverlayMerge<'v, T, E> {
+    /// `pending` in key order, read only as far as the scan reaches.
     pub(crate) fn new(
-        pending: Vec<(String, Option<T>)>,
+        pending: impl IntoIterator<Item = (String, Option<T>), IntoIter: 'v>,
         decode: fn(&str, T) -> Result<VmValue, E>,
         visit: &'v mut dyn FnMut(String, VmValue) -> bool,
     ) -> Self {
+        let pending: Box<dyn Iterator<Item = _> + 'v> = Box::new(pending.into_iter());
         Self {
-            pending: pending.into_iter().peekable(),
+            pending: pending.peekable(),
             decode,
             visit,
             stopped: false,
@@ -443,6 +496,45 @@ pub(crate) mod tests {
                 assert!(error.contains(&key), "{error}");
             }
         }
+    }
+
+    #[test]
+    fn stopped_scans_do_not_copy_later_pending_entries() {
+        // Earlier transactions can stage a large overlay under one prefix.
+        // A scan that stops at its first entry must not copy all of them:
+        // each copy holds another reference to the staged value.
+        for backend in BACKENDS {
+            let fixture = Fixture::over(backend, "pending-copy", &[], &[]);
+            let tail = encoded("tail");
+            {
+                let mut overlay = lock(fixture.view.overlay());
+                for index in 0..10_000 {
+                    overlay.write(&format!("h:{index:05}"), Some(encoded("x")));
+                }
+                overlay.write("h:99999", Some(tail.clone()));
+            }
+            let mut references = Vec::new();
+            fixture
+                .view
+                .visit_prefix("h:", &mut |_, _| {
+                    references.push(Arc::strong_count(&tail));
+                    false
+                })
+                .unwrap();
+            assert_eq!(references, [2], "{backend:?}");
+            assert_eq!(fixture.scan("h:", usize::MAX).unwrap().len(), 10_001);
+        }
+    }
+
+    #[test]
+    fn finished_pending_entries_do_not_restart() {
+        let overlay = Mutex::new(BlockState::default());
+        for index in 0..20 {
+            lock(&overlay).write(&format!("h:{index:02}"), Some(encoded("x")));
+        }
+        let mut pending = PendingEntries::new(&overlay, "h:");
+        assert_eq!(pending.by_ref().count(), 20);
+        assert!(pending.next().is_none());
     }
 
     #[test]
