@@ -21,7 +21,7 @@ pub(crate) struct ExecutionFrame {
 impl ExecutionStack {
     pub(crate) fn enter(&self) -> Result<ExecutionFrame, VmExecutionError> {
         self.0
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |depth| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |depth| {
                 (depth < MAX_EXECUTION_DEPTH).then_some(depth + 1)
             })
             .map_err(|_| {
