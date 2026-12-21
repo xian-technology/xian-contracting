@@ -213,3 +213,38 @@ def test_v2_delta_and_time_accept_integer_arrays_of_their_arity():
     assert encoding.decode_wire_numbers({"__time__": (2024, 1, 1, 1, 2, 3, 4)}) == Datetime(
         2024, 1, 1, 1, 2, 3, 4
     )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'"\xed\xa0\x80"',
+        '"\ud800"',
+        '"\\ud800"',
+        b'"\\ud800"',
+        '{"\\ud800":null}',
+        '["\\udc00"]',
+        '"\\udc00\\ud800"',
+        '"a\\ud83d"',
+        '"\\ud83d\\u0041"',
+        '"\\uDBFF"',
+        bytes([0xFF, 0xFE, 0, 0xD8]),
+        bytes([0, 0, 0xFE, 0xFF, 0, 0, 0xD8, 0]),
+    ],
+)
+def test_wire_json_refuses_lone_surrogates_like_the_validator(data):
+    with pytest.raises(ValueError):
+        loads_wire_json(data)
+
+
+def test_wire_json_keeps_surrogate_pairs_escaped_backslashes_and_file_encodings():
+    assert loads_wire_json('{"\\ud83c\\udf31":"\\\\ud800"}') == {"\U0001f331": "\\ud800"}
+    assert loads_wire_json('"\\uD83C\\uDF31"'.encode()) == "\U0001f331"
+    for prefix in ("", "\ufeff"):
+        text = prefix + '"\U00010000"'
+        for codec in ("utf-16-be", "utf-16-le", "utf-32-be", "utf-32-le"):
+            data = text.encode(codec)
+            assert loads_wire_json(data) == "\U00010000"
+            with pytest.raises(ValueError):
+                loads_wire_json(data[1:])
+    assert loads_wire_json('\ufeff"x"'.encode()) == "x"

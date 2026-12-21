@@ -1,5 +1,6 @@
 import decimal
 import json
+import re
 
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed, fix_precision
 from xian_runtime_types.numeric_wire import (
@@ -195,18 +196,45 @@ def _reject_json_fraction(token):
     raise ValueError("V2 fractional JSON numbers require __fixed__")
 
 
+# A raw surrogate (str input only) or the escape of one.
+_SURROGATE = re.compile(r"[\ud800-\udfff]|\\u[dD][89a-fA-F]")
+
+
 def loads_wire_json(data):
     """Read V2 JSON without erasing the lexical distinction between -0 and 0.
 
     Returns the original tagged tree for signature validation and hashing.
     Use decode_wire_numbers on value fields to obtain typed contract arguments.
+    Like the validator's parse_wire_json, refuse lone surrogates, raw or escaped.
     """
-    return json.loads(
+    if isinstance(data, (bytes, bytearray)):
+        # json.loads(bytes) would decode with surrogatepass.
+        data = bytes(data).decode(json.detect_encoding(data))
+    value = json.loads(
         data,
         parse_int=_wire_integer,
         parse_float=_reject_json_fraction,
         parse_constant=_reject_json_fraction,
     )
+    if _SURROGATE.search(data):
+        _reject_lone_surrogates(value)
+    return value
+
+
+def _reject_lone_surrogates(value):
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("wire JSON contains a lone surrogate") from None
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
 
 
 def decode(data, *, vm_profile="xian_vm_v2"):

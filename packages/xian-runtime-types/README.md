@@ -30,7 +30,8 @@ to this form. Binary float, nonfinite values and unrepresentable input fail.
 
 `normalize_wire_numbers` turns typed input into a JSON tree, and
 `loads_wire_json` parses incoming JSON while retaining its tags and rejecting
-noncanonical numeric tokens such as `-0`, `1.0` and `1e-400`.
+noncanonical numeric tokens such as `-0`, `1.0` and `1e-400`, and lone
+surrogates, raw or escaped, as the validator's reader does.
 `decode_wire_numbers` checks and decodes the resulting wire tree. Numeric tags
 already supplied as JSON must be canonical. V2 stored dictionaries and
 wire objects use string keys. Numeric members of the existing versioned set
