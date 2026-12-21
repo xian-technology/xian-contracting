@@ -22,6 +22,7 @@ from ._native import (
     decode_account_candidate,
     decode_and_validate_transaction,
     decode_transaction_for_proposal,
+    required_chi,
     runtime_info_json,
     select_proposal,
     state_root_leaf_hash,
@@ -30,6 +31,7 @@ from ._native import (
     validate_module_ir_json,
     validate_nonce,
     validate_storage_key,
+    validated_chi_minimums,
     validated_chi_rate,
     verify_account_components,
 )
@@ -220,6 +222,7 @@ __all__ = [
     "decode_transaction_for_proposal",
     "execute_tx",
     "native_error_result",
+    "required_chi",
     "runtime_info",
     "runtime_info_json",
     "select_proposal",
@@ -230,6 +233,7 @@ __all__ = [
     "validate_module_ir_json",
     "validate_nonce",
     "validate_storage_key",
+    "validated_chi_minimums",
     "validated_chi_rate",
     "verify_account_components",
 ]

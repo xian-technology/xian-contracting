@@ -13,6 +13,7 @@
 pub use crate::account_policy::{allows_classical, policy_version, record_key, POLICY_KEY};
 pub use crate::block_executor::{event_value, BlockExecutor, BlockPolicy, TxOutcome};
 pub use crate::block_state::{BlockState, BlockStateError, Stored};
+pub use crate::chi_minimums::{ChiMinimums, CHI_MINIMUMS_KEY};
 pub use crate::committed_store::CommittedStore;
 pub use crate::live_admission::{
     check as check_live, check_chi, check_reservation, nonce_key, validate_nonce,

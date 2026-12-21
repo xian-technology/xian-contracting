@@ -35,6 +35,8 @@ mod block_host;
 mod block_state;
 #[cfg(any(feature = "engine", test))]
 mod bundle_executor;
+#[cfg(any(feature = "python-extension", feature = "validator", test))]
+mod chi_minimums;
 mod committed_store;
 mod decimal_format;
 mod interpreter;

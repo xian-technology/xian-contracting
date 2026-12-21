@@ -1,6 +1,7 @@
 //! `decode_and_validate_transaction`: static admission for the node.
 #[path = "transaction_admission_python/batch.rs"]
 mod batch;
+use crate::chi_minimums::ChiMinimums;
 use crate::transaction_admission::{admit_transaction, admit_transaction_with_chi_limit};
 use crate::{block_state::lock, block_state_python::PyBlockState, lmdb_python::PyLmdbEnvironment};
 use lru::LruCache;
@@ -367,6 +368,30 @@ fn validate_nonce(nonce: u64, latest: Option<u64>) -> PyResult<()> {
     crate::live_admission::validate_nonce(nonce, latest).map_err(PyValueError::new_err)
 }
 
+/// The `__chi_minimums` record as `(min_tx_chi, bytes_per_chi)`, checked
+/// against the chain's per-transaction cap when one is given.
+#[pyfunction]
+#[pyo3(signature = (value, *, max_tx_chi=None))]
+fn validated_chi_minimums(
+    value: Bound<'_, PyAny>,
+    max_tx_chi: Option<u64>,
+) -> PyResult<(u64, u64)> {
+    let record = super::py_to_vm(value).unwrap_or(crate::VmValue::None);
+    let minimums = ChiMinimums::parse(&record).map_err(PyValueError::new_err)?;
+    if let Some(cap) = max_tx_chi {
+        minimums.check_cap(cap).map_err(PyValueError::new_err)?;
+    }
+    Ok(minimums.fields())
+}
+
+/// The chi a transaction of `wire_bytes` signed bytes must supply.
+#[pyfunction]
+fn required_chi(minimums: (u64, u64), wire_bytes: usize) -> PyResult<u64> {
+    let (floor, per_chi) = minimums;
+    let minimums = ChiMinimums::new(floor, per_chi).map_err(PyValueError::new_err)?;
+    Ok(minimums.required(wire_bytes))
+}
+
 /// The decoded transaction document (plain JSON types) if `raw` is admitted
 /// for `chain_id`; `ValueError` with the refusal text otherwise.
 #[pyfunction]
@@ -464,6 +489,8 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(decode_account_candidate, module)?)?;
     module.add_function(wrap_pyfunction!(verify_account_components, module)?)?;
     module.add_function(wrap_pyfunction!(validate_nonce, module)?)?;
+    module.add_function(wrap_pyfunction!(validated_chi_minimums, module)?)?;
+    module.add_function(wrap_pyfunction!(required_chi, module)?)?;
     module.add_class::<TransactionAdmissionCache>()?;
     Ok(())
 }

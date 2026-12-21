@@ -6,6 +6,7 @@ use super::transaction_inputs_python::block_meta_from_py;
 use super::{bigint_to_py, event_to_py, exception_to_py, vm_to_py};
 use crate::block_executor::{BlockExecutor, BlockPolicy, PreparedTx, TxOutcome};
 use crate::block_state_python::PyBlockState;
+use crate::chi_minimums::ChiMinimums;
 use crate::lmdb_python::{LmdbStorageError, PyLmdbEnvironment};
 use crate::receipt_wire::encode_receipt;
 use crate::state_view::StateView;
@@ -272,9 +273,10 @@ impl PyBlockExecutor {
         minimums: Option<(u64, u64)>,
         admission_cache: Option<&Bound<'_, TransactionAdmissionCache>>,
     ) -> PyResult<()> {
-        if matches!(minimums, Some((_, 0))) {
-            return Err(PyValueError::new_err("bytes_per_chi must be positive"));
-        }
+        let minimums = minimums
+            .map(|(floor, per_chi)| ChiMinimums::new(floor, per_chi))
+            .transpose()
+            .map_err(PyValueError::new_err)?;
         let mut batch = Vec::new();
         let mut cost = None;
         for pair in admitted.try_iter()? {
@@ -282,9 +284,7 @@ impl PyBlockExecutor {
             let (document, raw): (Bound<'_, PyDict>, &[u8]) = pair.extract()?;
             let tx =
                 self.batch_input(&document, raw, transition_chi, &mut cost, admission_cache)?;
-            let minimum = minimums.map_or(0, |(floor, per_chi)| {
-                floor.max((raw.len() as u64).div_ceil(per_chi))
-            });
+            let minimum = minimums.map_or(0, |minimums| minimums.required(raw.len()));
             batch.push(tx.with_minimum(minimum).map_err(PyValueError::new_err)?);
         }
         self.txs.extend(batch);

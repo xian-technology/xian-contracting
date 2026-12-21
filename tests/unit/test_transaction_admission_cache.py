@@ -152,3 +152,51 @@ def test_nonce_jump_window(latest, first, last):
     if latest is not None:
         with pytest.raises(ValueError, match="greater than"):
             xian_vm_core.validate_nonce(latest, latest)
+
+
+@pytest.mark.parametrize(
+    "record, sizes",
+    [
+        ({"min_tx_chi": 1, "bytes_per_chi": 1}, [(0, 1), (1, 1), (2, 2)]),
+        ({"bytes_per_chi": 16, "min_tx_chi": 250}, [(4000, 250), (4001, 251)]),
+        ({"min_tx_chi": 1_000_000, "bytes_per_chi": 8_388_608}, [(0, 1_000_000)]),
+        ({"min_tx_chi": 1, "bytes_per_chi": 8_388_608}, [(8_388_609, 2)]),
+    ],
+)
+def test_chi_minimums_record_and_required_chi(record, sizes):
+    minimums = xian_vm_core.validated_chi_minimums(record)
+    assert minimums == (record["min_tx_chi"], record["bytes_per_chi"])
+    xian_vm_core.validated_chi_minimums(record, max_tx_chi=record["min_tx_chi"])
+    with pytest.raises(ValueError, match="min_tx_chi exceeds max_tx_chi"):
+        xian_vm_core.validated_chi_minimums(record, max_tx_chi=record["min_tx_chi"] - 1)
+    assert [xian_vm_core.required_chi(minimums, size) for size, _ in sizes] == [
+        chi for _, chi in sizes
+    ]
+
+
+@pytest.mark.parametrize(
+    "record, message",
+    [
+        ({"min_tx_chi": 0, "bytes_per_chi": 16}, "min_tx_chi must be"),
+        ({"min_tx_chi": 1_000_001, "bytes_per_chi": 16}, "min_tx_chi must be"),
+        ({"min_tx_chi": True, "bytes_per_chi": 16}, "min_tx_chi must be"),
+        ({"min_tx_chi": 2**64, "bytes_per_chi": 16}, "min_tx_chi must be"),
+        ({"min_tx_chi": 250, "bytes_per_chi": 0}, "bytes_per_chi must be"),
+        ({"min_tx_chi": 250, "bytes_per_chi": 8_388_609}, "bytes_per_chi must be"),
+        ({"min_tx_chi": 250, "bytes_per_chi": "16"}, "bytes_per_chi must be"),
+        ({"min_tx_chi": 250, "bytes_per_chi": 1.5}, "__chi_minimums"),
+        ({"min_tx_chi": 250, "bytes_per_chi": 16, "x": 0}, "__chi_minimums"),
+        ({"min_tx_chi": 250}, "__chi_minimums"),
+        ([250, 16], "__chi_minimums"),
+        (None, "__chi_minimums"),
+    ],
+)
+def test_invalid_chi_minimums_are_refused(record, message):
+    with pytest.raises(ValueError, match=message):
+        xian_vm_core.validated_chi_minimums(record)
+
+
+def test_required_chi_validates_the_minimums_it_applies():
+    for minimums in ((0, 1), (1, 0), (1, 8_388_609), (1_000_001, 1)):
+        with pytest.raises(ValueError):
+            xian_vm_core.required_chi(minimums, 1)
