@@ -233,7 +233,11 @@ mod tests {
     #[test]
     fn ir_read_charges_and_allowance_boundaries_are_transactional() {
         let ir = Ir::of(Some(VmValue::String("{}".to_owned())));
-        let mut charges = super::super::HostCharges::new(crate::VmBudget::new(0), true, "con_x");
+        let mut charges = super::super::HostCharges::new(
+            crate::VmBudget::new(0, &crate::protocols::P1.rules),
+            true,
+            "con_x",
+        );
         let mut loads = ModuleLoads::default();
         loads.observe("con_x", &ir, &mut charges).unwrap();
         // 2 IR bytes plus the20-byte con_x.__xian_ir_v1__ key, at2 raw/byte.
@@ -245,7 +249,11 @@ mod tests {
         loads.observe("con_y", &ir, &mut charges).unwrap();
         assert_eq!(charges.raw_cost(), 88);
 
-        let mut unmetered = super::super::HostCharges::new(crate::VmBudget::new(0), false, "con_x");
+        let mut unmetered = super::super::HostCharges::new(
+            crate::VmBudget::new(0, &crate::protocols::P1.rules),
+            false,
+            "con_x",
+        );
         let mut bounded = ModuleLoads::default();
         for index in 0..MAX_LOADED_MODULES {
             bounded

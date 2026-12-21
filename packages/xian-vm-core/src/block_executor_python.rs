@@ -202,6 +202,7 @@ impl PyBlockExecutor {
         distribute_fee_rewards,
         protected_keys,
         block_meta,
+        protocol,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -212,6 +213,7 @@ impl PyBlockExecutor {
         distribute_fee_rewards: bool,
         protected_keys: Vec<String>,
         block_meta: &Bound<'_, PyDict>,
+        protocol: u32,
     ) -> PyResult<Self> {
         let view = StateView::new(environment.store(), overlay.shared());
         let policy = BlockPolicy {
@@ -219,6 +221,7 @@ impl PyBlockExecutor {
             charge_fees,
             distribute_fee_rewards,
             protected_keys,
+            rules: &super::protocols_python::supported(protocol)?.rules,
         };
         Ok(Self {
             executor: BlockExecutor::new(view, policy),

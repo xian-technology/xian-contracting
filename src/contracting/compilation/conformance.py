@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import ast
 from copy import deepcopy
 from typing import Any
 
+from xian_compiler_core import VM_BUILTIN_CALLABLES, allowed_annotation_types
 from xian_runtime_types.collections import ContractingFrozenSet
 
 from contracting.compilation.ir import HOST_BINDINGS, XIAN_VM_HOST_CATALOG_V1
@@ -14,12 +14,6 @@ from contracting.compilation.vm import (
     XIAN_VM_V1_PROFILE,
     XIAN_VM_V1_RESTRICTED_SYNTAX,
     XIAN_VM_V1_TRACKED_CALL_FEATURES,
-)
-from contracting.compilation.whitelists import (
-    ALLOWED_ANNOTATION_TYPES,
-    ALLOWED_BUILTINS,
-    ILLEGAL_AST_TYPES,
-    ILLEGAL_BUILTINS,
 )
 from contracting.stdlib.manifest import PUBLIC_ENV_SURFACE
 
@@ -33,10 +27,11 @@ def _public_env_surface() -> dict[str, Any]:
 def build_contract_language_manifest() -> dict[str, Any]:
     return {
         "manifest_version": CONTRACT_LANGUAGE_MANIFEST_VERSION,
+        # The compiler core owns the language rules; these are its lists for
+        # the default profile.
         "python_contracting": {
-            "allowed_builtins": sorted(ALLOWED_BUILTINS),
-            "illegal_ast_nodes": sorted(node.__name__ for node in ILLEGAL_AST_TYPES),
-            "allowed_annotations": sorted(ALLOWED_ANNOTATION_TYPES),
+            "allowed_builtins": sorted(VM_BUILTIN_CALLABLES),
+            "allowed_annotations": list(allowed_annotation_types()),
             "public_env_surface": _public_env_surface(),
         },
         "xian_vm_v1": {
@@ -52,12 +47,13 @@ def build_contract_language_manifest() -> dict[str, Any]:
 
 CONTRACT_LANGUAGE_MANIFEST = build_contract_language_manifest()
 
-CONFORMANCE_BUILTIN_EXCLUSIONS: dict[str, str] = {
-    "True": "Boolean literal, covered as syntax rather than a callable builtin.",
-    "False": "Boolean literal, covered as syntax rather than a callable builtin.",
-    "None": "None literal, covered as syntax rather than a callable builtin.",
-    "import": "Contract imports are covered via import statements and importlib, not the raw builtin token.",
-}
+_V2_NUMERIC_HELPER = (
+    "V2 numeric helper with no pre-retirement Python observation; covered by "
+    "tests/surface/builtin-cases.json and the V2 numeric tests."
+)
+CONFORMANCE_BUILTIN_EXCLUSIONS: dict[str, str] = dict.fromkeys(
+    ("mul_div_ceil", "mul_div_floor", "quantize", "sqrt"), _V2_NUMERIC_HELPER
+)
 CONFORMANCE_ENV_EXCLUSIONS: dict[str, str] = {
     "int": (
         "Safe-int wrapper exported as a builtin override; coverage tracked via "
@@ -142,27 +138,6 @@ def probe():
         ),
     }}
 """
-
-
-def current_vm_parity_gaps() -> dict[str, list[str]]:
-    syntax_nodes_by_name = {
-        "dict comprehension": ast.DictComp,
-        "generator expression": ast.GeneratorExp,
-        "set comprehension": ast.SetComp,
-        "set literal": ast.Set,
-    }
-    return {
-        "builtins": sorted(
-            builtin
-            for builtin in XIAN_VM_V1_DISALLOWED_CALLS
-            if builtin in ALLOWED_BUILTINS and builtin not in ILLEGAL_BUILTINS
-        ),
-        "syntax": sorted(
-            syntax
-            for syntax in XIAN_VM_V1_RESTRICTED_SYNTAX
-            if syntax_nodes_by_name[syntax] not in ILLEGAL_AST_TYPES
-        ),
-    }
 
 
 def covered_conformance_surface() -> dict[str, set[str]]:

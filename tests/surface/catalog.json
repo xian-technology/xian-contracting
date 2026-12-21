@@ -4,9 +4,6 @@
   "discovery": {
     "builtins": [
       "Exception",
-      "False",
-      "None",
-      "True",
       "abs",
       "all",
       "any",
@@ -19,11 +16,9 @@
       "dict",
       "divmod",
       "filter",
-      "float",
       "format",
       "frozenset",
       "hex",
-      "import",
       "int",
       "isinstance",
       "issubclass",
@@ -32,14 +27,18 @@
       "map",
       "max",
       "min",
+      "mul_div_ceil",
+      "mul_div_floor",
       "oct",
       "ord",
       "pow",
+      "quantize",
       "range",
       "reversed",
       "round",
       "set",
       "sorted",
+      "sqrt",
       "str",
       "sum",
       "tuple",
@@ -635,8 +634,8 @@
       "bytes",
       "datetime.datetime",
       "datetime.timedelta",
+      "decimal",
       "dict",
-      "float",
       "frozenset",
       "int",
       "list",
@@ -2358,6 +2357,22 @@
       ]
     },
     {
+      "id": "builtin.mul_div_ceil",
+      "kind": "builtin",
+      "implementation": "declared",
+      "reason": "Declared public surface; direct behavioral cases are listed separately.",
+      "existing_test_files": [
+        "tests/integration/test_vm_v2_numeric_boundaries.py"
+      ]
+    },
+    {
+      "id": "builtin.mul_div_floor",
+      "kind": "builtin",
+      "implementation": "declared",
+      "reason": "Declared public surface; direct behavioral cases are listed separately.",
+      "existing_test_files": []
+    },
+    {
       "id": "builtin.oct",
       "kind": "builtin",
       "implementation": "declared",
@@ -2379,6 +2394,16 @@
       "existing_test_files": [
         "tests/unit/test_contract_runtime_guards.py",
         "tests/integration/test_vm_decimal_methods.py"
+      ]
+    },
+    {
+      "id": "builtin.quantize",
+      "kind": "builtin",
+      "implementation": "declared",
+      "reason": "Declared public surface; direct behavioral cases are listed separately.",
+      "existing_test_files": [
+        "tests/integration/test_vm_v2_numeric_boundaries.py",
+        "tests/integration/test_vm_v2_random_decimal.py"
       ]
     },
     {
@@ -2450,6 +2475,15 @@
         "tests/unit/test_conformance_manifest.py",
         "tests/integration/test_vm_stateful_fuzz.py",
         "tests/integration/test_vm_language_conformance.py"
+      ]
+    },
+    {
+      "id": "builtin.sqrt",
+      "kind": "builtin",
+      "implementation": "declared",
+      "reason": "Declared public surface; direct behavioral cases are listed separately.",
+      "existing_test_files": [
+        "tests/integration/test_vm_v2_numeric_boundaries.py"
       ]
     },
     {

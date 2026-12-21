@@ -54,6 +54,7 @@ mod module_cache;
     test
 ))]
 mod panic_guard;
+pub mod protocols;
 #[cfg(any(feature = "python-extension", feature = "validator"))]
 mod receipt_wire;
 #[cfg(any(feature = "wasm", test))]

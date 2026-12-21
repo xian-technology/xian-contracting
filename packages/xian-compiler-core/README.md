@@ -52,6 +52,13 @@ Rust, Python and WASM default to the fresh-chain profile `xian_vm_v2`. V2 reads 
   `XIAN_VM_V2_PROFILE`, `CONTRACT_ARTIFACT_FORMAT_V1`: the profile and format
   names, defined here once
 - `describe_vm_host_surface()`: expose the `xian_vm_v1_host_v1` host catalog
+- `VM_BUILTIN_CALLABLES` / `is_vm_builtin_callable(...)`: the builtins the VM
+  resolves as callables, declared from one list; vm-core's interpreter and the
+  Python conformance manifest read it
+- `allowed_annotation_types(profile)`: the parameter annotation types a profile
+  admits (the shared types plus `decimal` in V2 or `float` in V1)
+- `constants::is_safe_contract_name(...)`: the contract-name rule
+  (`[a-z][a-z0-9_]{0,63}`) used by import admission and vm-core's deploy path
 - `diagnose_contract(...)`: authoritative high-level compiler entrypoint;
   validates the complete source-to-IR path and returns stable diagnostics
 - `compiler_version()`: machine-readable version and schema metadata
@@ -73,6 +80,7 @@ live only in this crate. The bindings expose the same operations:
 | deploy pair | `compile_contract_source` | `compileContractSourceJson` |
 | validation | `validate_contract_artifact(..., vm_profile=)` | `validateContractArtifactJson(name, json, inputSource?, vmProfile?)` |
 | profiles | `SUPPORTED_VM_PROFILES`, `DEFAULT_VM_PROFILE`, ... | `compilerVersionJson()` |
+| language lists | `VM_BUILTIN_CALLABLES`, `allowed_annotation_types(vm_profile=)` | — |
 
 Both return the same artifact JSON (the Python binding parses the same
 `serde_json` string the WASM binding returns), and compiler errors use one

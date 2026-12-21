@@ -1301,5 +1301,129 @@
     "source": "@export\ndef probe():\n    return pow(2,-1,5)\n",
     "expected_failure": true,
     "policy": "Xian safe_pow explicitly rejects negative modular exponents; host CPython modular inverse is not the runtime policy."
+  },
+  {
+    "id": "builtin_mul_div_floor_nominal",
+    "covers": [
+      "builtin.mul_div_floor"
+    ],
+    "dimension": "nominal",
+    "source": "@export\ndef probe():\n    return mul_div_floor(7, 3, 2)\n",
+    "expected_result": 10
+  },
+  {
+    "id": "builtin_mul_div_floor_boundary",
+    "covers": [
+      "builtin.mul_div_floor"
+    ],
+    "dimension": "boundary",
+    "source": "@export\ndef probe():\n    return [mul_div_floor(-7, 3, 2), mul_div_floor(6, 3, 2), mul_div_floor(0, -5, 3)]\n",
+    "expected_result": [
+      -11,
+      9,
+      0
+    ]
+  },
+  {
+    "id": "builtin_mul_div_floor_invalid",
+    "covers": [
+      "builtin.mul_div_floor"
+    ],
+    "dimension": "invalid",
+    "source": "@export\ndef probe():\n    return mul_div_floor(1, 1, 0)\n",
+    "expected_failure": true
+  },
+  {
+    "id": "builtin_mul_div_ceil_nominal",
+    "covers": [
+      "builtin.mul_div_ceil"
+    ],
+    "dimension": "nominal",
+    "source": "@export\ndef probe():\n    return mul_div_ceil(7, 3, 2)\n",
+    "expected_result": 11
+  },
+  {
+    "id": "builtin_mul_div_ceil_boundary",
+    "covers": [
+      "builtin.mul_div_ceil"
+    ],
+    "dimension": "boundary",
+    "source": "@export\ndef probe():\n    return [mul_div_ceil(-7, 3, 2), mul_div_ceil(6, 3, 2), mul_div_ceil(1, 1, 3)]\n",
+    "expected_result": [
+      -10,
+      9,
+      1
+    ]
+  },
+  {
+    "id": "builtin_mul_div_ceil_invalid",
+    "covers": [
+      "builtin.mul_div_ceil"
+    ],
+    "dimension": "invalid",
+    "source": "@export\ndef probe():\n    return mul_div_ceil(1, 1, -2)\n",
+    "expected_failure": true
+  },
+  {
+    "id": "builtin_quantize_nominal",
+    "covers": [
+      "builtin.quantize"
+    ],
+    "dimension": "nominal",
+    "source": "@export\ndef probe():\n    return str(quantize(2.345, 2, 'half_even'))\n",
+    "expected_result": "2.34"
+  },
+  {
+    "id": "builtin_quantize_boundary",
+    "covers": [
+      "builtin.quantize"
+    ],
+    "dimension": "boundary",
+    "source": "@export\ndef probe():\n    return [str(quantize(-1.015, 2, mode)) for mode in ['floor', 'ceil', 'toward_zero', 'half_even']]\n",
+    "expected_result": [
+      "-1.02",
+      "-1.01",
+      "-1.01",
+      "-1.02"
+    ]
+  },
+  {
+    "id": "builtin_quantize_invalid",
+    "covers": [
+      "builtin.quantize"
+    ],
+    "dimension": "invalid",
+    "source": "@export\ndef probe():\n    return quantize(1, 31, 'floor')\n",
+    "expected_failure": true
+  },
+  {
+    "id": "builtin_sqrt_nominal",
+    "covers": [
+      "builtin.sqrt"
+    ],
+    "dimension": "nominal",
+    "source": "@export\ndef probe():\n    return str(sqrt(16))\n",
+    "expected_result": "4"
+  },
+  {
+    "id": "builtin_sqrt_boundary",
+    "covers": [
+      "builtin.sqrt"
+    ],
+    "dimension": "boundary",
+    "source": "@export\ndef probe():\n    return [str(sqrt(0)), str(sqrt(2))]\n",
+    "expected_result": [
+      "0",
+      "1.414213562373095048801688724209"
+    ]
+  },
+  {
+    "id": "builtin_sqrt_invalid",
+    "covers": [
+      "builtin.sqrt"
+    ],
+    "dimension": "invalid",
+    "source": "@export\ndef probe():\n    return sqrt(-1)\n",
+    "expected_failure": true
   }
 ]

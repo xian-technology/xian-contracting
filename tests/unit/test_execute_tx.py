@@ -63,7 +63,7 @@ def driver(tmp_path: Path):
 def _run(driver, overlay=None, *, contract="con_probe", function="put", kwargs=None, **options):
     storage, pending = driver.committed_storage()
     kwargs = {"key": "a", "value": 2} if kwargs is None else kwargs
-    settings = {"meter": True, "charge_fees": True, "chi_budget": 1_000, **options}
+    settings = {"meter": True, "protocol": 1, "charge_fees": True, "chi_budget": 1_000, **options}
     return execute_tx(
         storage,
         pending if overlay is None else overlay,

@@ -41,9 +41,8 @@ def test_cases_reference_reviewed_items_and_explicit_expectations():
 
 
 def test_each_callable_builtin_has_three_behavioral_dimensions():
-    syntax = {"True", "False", "None", "import"}
     rows = {row["id"]: row for row in coverage_report()["items"]}
-    for name in set(CATALOG["discovery"]["builtins"]) - syntax:
+    for name in CATALOG["discovery"]["builtins"]:
         row = rows["builtin." + name]
         assert set(row["direct_cases"]) == {"nominal", "boundary", "invalid"}, name
 

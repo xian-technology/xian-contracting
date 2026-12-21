@@ -953,12 +953,8 @@ impl SyntaxLinter {
             }
         }
 
-        let numeric_type = if self.exact_numbers {
-            "decimal"
-        } else {
-            "float"
-        };
-        let allowed = allowed_annotations_message(numeric_type);
+        let numeric_type = numeric_annotation_type(self.exact_numbers);
+        let allowed = sorted_annotation_types(numeric_type).join(", ");
         let arg_annotations = self.arg_annotations.clone();
         for (annotation, span) in arg_annotations {
             match annotation {
@@ -1109,11 +1105,30 @@ fn annotation_allowed(annotation: &str, numeric_type: &str) -> bool {
     base == numeric_type || ALLOWED_ANNOTATION_TYPES.contains(&base)
 }
 
-fn allowed_annotations_message(numeric_type: &str) -> String {
+/// The parameter annotation types `vm_profile` admits, sorted: the shared
+/// types plus the profile's number type (`decimal` in V2, `float` in V1).
+pub fn allowed_annotation_types(
+    vm_profile: &str,
+) -> Result<Vec<&'static str>, crate::ValidationError> {
+    crate::constants::validate_profile(vm_profile)?;
+    Ok(sorted_annotation_types(numeric_annotation_type(
+        vm_profile == XIAN_VM_V2_PROFILE,
+    )))
+}
+
+fn numeric_annotation_type(exact_numbers: bool) -> &'static str {
+    if exact_numbers {
+        "decimal"
+    } else {
+        "float"
+    }
+}
+
+fn sorted_annotation_types(numeric_type: &'static str) -> Vec<&'static str> {
     let mut allowed = ALLOWED_ANNOTATION_TYPES.to_vec();
     allowed.push(numeric_type);
     allowed.sort_unstable();
-    allowed.join(", ")
+    allowed
 }
 
 pub(crate) fn span_of_statement(statement: &SyntaxStatement) -> &SourceRange {

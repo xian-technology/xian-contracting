@@ -36,7 +36,7 @@ def test_observations_preserve_type_keys_and_order():
 
 
 def test_historical_corpus_calls_each_allowed_callable_builtin():
-    from contracting.compilation.whitelists import ALLOWED_BUILTINS
+    from xian_compiler_core import VM_BUILTIN_CALLABLES
 
     called = {
         node.func.id
@@ -44,5 +44,6 @@ def test_historical_corpus_calls_each_allowed_callable_builtin():
         for node in ast.walk(ast.parse(case["source"]))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
-    syntax_and_exception = {"False", "True", "None", "import", "Exception"}
-    assert set(ALLOWED_BUILTINS) - called - syntax_and_exception == set()
+    # The V2 numeric helpers did not exist in V1.
+    v2_only = {"mul_div_ceil", "mul_div_floor", "quantize", "sqrt"}
+    assert set(VM_BUILTIN_CALLABLES) - called - v2_only - {"Exception"} == set()

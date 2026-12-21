@@ -55,7 +55,10 @@ fn imports_must_name_a_deployable_contract() {
     }
     let longest = format!("c{}", "x".repeat(63));
     for name in ["currency", "con_a1_b", "con__", "a", longest.as_str()] {
-        assert!(diagnostics("con_importer", &source(name), None).is_empty(), "{name}");
+        assert!(
+            diagnostics("con_importer", &source(name), None).is_empty(),
+            "{name}"
+        );
     }
 }
 

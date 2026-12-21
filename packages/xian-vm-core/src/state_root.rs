@@ -23,6 +23,9 @@ use std::sync::OnceLock;
 
 pub type Hash = [u8; 32];
 
+/// The state-root format, a component of every protocol (fixed by decision D8).
+pub const STATE_ROOT_FORMAT: &str = "xian-state-root-v4";
+
 const EMPTY_TAG: &[u8] = b"xian-state-root-v4:empty";
 const LEAF_PREFIX: &[u8] = b"xian-state-root-v4:leaf:";
 const NODE_PREFIX: &[u8] = b"xian-state-root-v4:node:";
@@ -330,6 +333,13 @@ mod tests {
     //! Roots pinned from the Python reference (xian-abci
     //! `tests/unit/state_root_reference.py`), which follows the definition.
     use super::*;
+
+    #[test]
+    fn every_domain_tag_names_the_format() {
+        for tag in [EMPTY_TAG, LEAF_PREFIX, NODE_PREFIX, PATH_PREFIX] {
+            assert!(tag.starts_with(format!("{STATE_ROOT_FORMAT}:").as_bytes()));
+        }
+    }
 
     fn int_leaves<'a>(items: impl IntoIterator<Item = (&'a str, i64)>) -> Vec<(String, Hash)> {
         items

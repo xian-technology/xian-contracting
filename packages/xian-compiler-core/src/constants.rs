@@ -33,53 +33,63 @@ pub fn is_safe_contract_name(name: &str) -> bool {
         && chars.all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '_')
 }
 
-/// Builtins the V2 interpreter resolves directly as callable values.
-#[inline]
-pub fn is_vm_builtin_callable(name: &str) -> bool {
-    matches!(
-        name,
-        "len"
-            | "range"
-            | "str"
-            | "bool"
-            | "int"
-            | "bytes"
-            | "bytearray"
-            | "dict"
-            | "list"
-            | "tuple"
-            | "set"
-            | "frozenset"
-            | "isinstance"
-            | "issubclass"
-            | "sorted"
-            | "sum"
-            | "min"
-            | "max"
-            | "all"
-            | "any"
-            | "map"
-            | "filter"
-            | "reversed"
-            | "zip"
-            | "pow"
-            | "format"
-            | "ord"
-            | "abs"
-            | "ascii"
-            | "bin"
-            | "hex"
-            | "oct"
-            | "chr"
-            | "divmod"
-            | "round"
-            | "quantize"
-            | "sqrt"
-            | "mul_div_floor"
-            | "mul_div_ceil"
-            | "Exception"
-    )
+/// Declares the builtin list and its matcher from one list of names.
+macro_rules! vm_builtin_callables {
+    ($($name:literal),+ $(,)?) => {
+        /// Builtins the V2 interpreter resolves directly as callable values.
+        pub const VM_BUILTIN_CALLABLES: &[&str] = &[$($name),+];
+
+        /// Whether the V2 interpreter resolves `name` as a callable builtin
+        /// (a member of [`VM_BUILTIN_CALLABLES`]).
+        #[inline]
+        pub fn is_vm_builtin_callable(name: &str) -> bool {
+            matches!(name, $($name)|+)
+        }
+    };
 }
+
+vm_builtin_callables!(
+    "len",
+    "range",
+    "str",
+    "bool",
+    "int",
+    "bytes",
+    "bytearray",
+    "dict",
+    "list",
+    "tuple",
+    "set",
+    "frozenset",
+    "isinstance",
+    "issubclass",
+    "sorted",
+    "sum",
+    "min",
+    "max",
+    "all",
+    "any",
+    "map",
+    "filter",
+    "reversed",
+    "zip",
+    "pow",
+    "format",
+    "ord",
+    "abs",
+    "ascii",
+    "bin",
+    "hex",
+    "oct",
+    "chr",
+    "divmod",
+    "round",
+    "quantize",
+    "sqrt",
+    "mul_div_floor",
+    "mul_div_ceil",
+    "Exception"
+);
 
 pub(crate) fn validate_profile(profile: &str) -> Result<(), crate::ValidationError> {
     if SUPPORTED_VM_PROFILES.contains(&profile) {

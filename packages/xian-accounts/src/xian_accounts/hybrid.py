@@ -33,7 +33,9 @@ AUTH_DOMAIN = b"XIAN-ACCOUNT-AUTH\0"
 FRAME_TAG = AUTH_DOMAIN + b"\x01\x01"
 HEADER_BYTES = len(FRAME_TAG) + 8
 AUTH_BYTES = HEADER_BYTES + 64 + PQ_SIGNATURE_BYTES
-ROLES = frozenset({"transaction", "authority", "new_active", "new_recovery", "contract_proof"})
+ROLES = frozenset(
+    {"transaction", "authority", "new_active", "new_recovery", "contract_proof", "wallet_approval"}
+)
 
 
 def backend():
@@ -224,6 +226,15 @@ def contract_proof_payload(contract: str, owner: str, message: str) -> bytes:
     if not 1 <= len(name) <= 255:
         raise ValueError("invalid contract name")
     return bytes([len(name)]) + name + hex_bytes(owner, 32) + message.encode("utf-8")
+
+
+def wallet_approval_payload(proposal_id: str) -> bytes:
+    """The 32 digest bytes of one wallet proposal, signed by the active pair
+    with role ``wallet_approval``. The role is the domain; no node or VM
+    path accepts it."""
+    if type(proposal_id) is not str or re.fullmatch(r"[0-9A-F]{64}", proposal_id) is None:
+        raise ValueError("expected a canonical wallet proposal ID")
+    return bytes.fromhex(proposal_id)
 
 
 def enrollment_transcript(payload: bytes) -> bytes:

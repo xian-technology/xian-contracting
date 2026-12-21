@@ -199,9 +199,8 @@ impl<H: HostServices> BundleExecutor<H> {
         host: H,
         modules: HashMap<String, crate::ValidatedModuleIr>,
         meter_config: VmMeterConfig,
-        budget: Option<crate::VmBudget>,
+        budget: crate::VmBudget,
     ) -> Self {
-        let budget = budget.unwrap_or_else(|| crate::VmBudget::new(meter_config.chi_budget_raw));
         Self {
             heap: crate::heap::VmHeap::with_execution_stack(budget.execution_stack.clone()),
             host,

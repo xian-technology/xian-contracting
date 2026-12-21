@@ -150,6 +150,7 @@ fn fee_mode(estimate_chi_supplied: Option<&Bound<'_, PyAny>>) -> Option<FeeMode>
     meter_execution,
     charge_fees,
     protected_keys,
+    protocol,
     estimate_chi_supplied = None,
     minimum_chi = 0,
 ))]
@@ -168,9 +169,11 @@ pub(super) fn execute_tx(
     meter_execution: bool,
     charge_fees: bool,
     protected_keys: Vec<String>,
+    protocol: u32,
     estimate_chi_supplied: Option<&Bound<'_, PyAny>>,
     minimum_chi: u64,
 ) -> PyResult<(Option<Py<PyAny>>, Option<String>)> {
+    let rules = &super::protocols_python::supported(protocol)?.rules;
     let store = committed_store_from_py(environment)?;
     let Some(tx) = prepared(
         sender,
@@ -191,6 +194,7 @@ pub(super) fn execute_tx(
         charge_fees,
         distribute_fee_rewards: false,
         protected_keys,
+        rules,
     };
     let Some(fee_mode) = fee_mode(estimate_chi_supplied) else {
         return Ok((None, Some(NOT_AN_ESTIMATE_SUPPLY.to_owned())));

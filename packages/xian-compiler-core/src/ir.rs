@@ -104,8 +104,14 @@ const STORAGE_SUBSCRIPT_WRITE_SYSCALLS: &[(&str, &str)] = &[("Hash", "storage.ha
 const EVENT_CONSTRUCTOR: &str = "LogEvent";
 const CONTRACT_EXPORT_SYSCALL: &str = "contract.export_call";
 
-const HOST_MODULE_BINDINGS: &[&str] =
-    &["importlib", "hashlib", "crypto", "datetime", "random", "matrict"];
+const HOST_MODULE_BINDINGS: &[&str] = &[
+    "importlib",
+    "hashlib",
+    "crypto",
+    "datetime",
+    "random",
+    "matrict",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -530,12 +536,13 @@ fn parse_normalized_syntax(
     source: &str,
     options: &CompileOptions,
 ) -> Result<SyntaxModule, Vec<CompilerDiagnostic>> {
-    let unit = SourceUnit::with_profile(module_name, source, &options.vm_profile).map_err(|error| {
-        vec![CompilerDiagnostic::error(
-            "xian.source.invalid",
-            error.to_string(),
-        )]
-    })?;
+    let unit =
+        SourceUnit::with_profile(module_name, source, &options.vm_profile).map_err(|error| {
+            vec![CompilerDiagnostic::error(
+                "xian.source.invalid",
+                error.to_string(),
+            )]
+        })?;
     let parsed = parse_source(&unit)?;
     build_syntax_tree(&parsed)
 }
@@ -1104,7 +1111,8 @@ impl<'a> IrLowerer<'a> {
             return None;
         }
         let path = self.canonical_dotted_path(expression)?;
-        if path == "crypto.verify_account" && self.vm_profile != crate::constants::XIAN_VM_V2_PROFILE
+        if path == "crypto.verify_account"
+            && self.vm_profile != crate::constants::XIAN_VM_V2_PROFILE
         {
             return None;
         }
@@ -1686,7 +1694,10 @@ impl<'a> IrLowerer<'a> {
     ) -> Result<Value, IrLoweringError> {
         match expression {
             SyntaxExpression::Name { span, id, .. } => {
-                if id == "zk" && !self.is_host_shadowed(id) && !self.static_import_bindings.contains(id) {
+                if id == "zk"
+                    && !self.is_host_shadowed(id)
+                    && !self.static_import_bindings.contains(id)
+                {
                     return Err(IrLoweringError::new("the implicit zk host module has been retired; historical pairing-based contracts require their pinned release", Some(*span)));
                 }
                 let host = self.record_host_dependency(expression);
@@ -2882,7 +2893,10 @@ mod tests {
     use crate::limits::{MAX_COMPILE_WORK, MAX_SOURCE_BYTES};
     use crate::normalize::normalize_source;
 
-    fn canonical_work_syntax(source: &str, options: &CompileOptions) -> Option<crate::SyntaxModule> {
+    fn canonical_work_syntax(
+        source: &str,
+        options: &CompileOptions,
+    ) -> Option<crate::SyntaxModule> {
         let normalized = normalize_source("con_work", source, options).ok()?;
         parse_normalized_syntax("con_work", &normalized, options).ok()
     }

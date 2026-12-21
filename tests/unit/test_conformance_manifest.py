@@ -1,4 +1,8 @@
+import importlib
 import json
+
+import pytest
+import xian_compiler_core
 
 from contracting.compilation.conformance import (
     CONFORMANCE_BUILTIN_EXCLUSIONS,
@@ -7,7 +11,6 @@ from contracting.compilation.conformance import (
     CONTRACT_LANGUAGE_MANIFEST,
     CONTRACT_LANGUAGE_MANIFEST_VERSION,
     covered_conformance_surface,
-    current_vm_parity_gaps,
 )
 
 
@@ -41,17 +44,20 @@ def test_manifest_tracks_public_contract_surface_only():
     }
 
 
+def test_manifest_language_lists_come_from_compiler_core():
+    surface = CONTRACT_LANGUAGE_MANIFEST["python_contracting"]
+
+    assert surface["allowed_builtins"] == sorted(xian_compiler_core.VM_BUILTIN_CALLABLES)
+    assert surface["allowed_annotations"] == list(xian_compiler_core.allowed_annotation_types())
+    assert "illegal_ast_nodes" not in surface
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("contracting.compilation.whitelists")
+
+
 def test_conformance_case_ids_are_unique():
     case_ids = [case["id"] for case in CONTRACT_LANGUAGE_CONFORMANCE_CASES]
 
     assert len(case_ids) == len(set(case_ids))
-
-
-def test_current_vm_parity_gaps_surface_remaining_backlog():
-    gaps = current_vm_parity_gaps()
-
-    assert gaps["builtins"] == []
-    assert gaps["syntax"] == []
 
 
 def test_callable_builtin_surface_is_covered_or_explicitly_excluded():

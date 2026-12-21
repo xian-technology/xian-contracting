@@ -1,6 +1,6 @@
 [package]
 name = "xian-vm-core"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 # Rust 1.98 ships the LLVM fix for rust-lang/rust#157750: older toolchains strip
 # macOS libraries with a misaligned string table that macOS 27 refuses to load.
@@ -38,6 +38,9 @@ python-extension = [
     "dep:pyo3-build-config",
 ]
 wasm = ["engine", "dep:wasm-bindgen", "dep:getrandom"]
+# Adds the test-only protocol 2 (`protocols::TEST_P2`) so localnets and
+# replays can cross a protocol boundary. Never enable it in a release build.
+test-protocols = []
 
 [dependencies]
 xian-numeric = { path = "../xian-numeric" }

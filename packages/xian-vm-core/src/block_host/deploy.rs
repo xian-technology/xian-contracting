@@ -21,6 +21,7 @@ use crate::{
     VmValue, XIAN_VM_V2_PROFILE,
 };
 use std::collections::{BTreeMap, HashMap};
+use xian_compiler_core::constants::{is_safe_contract_name, MAX_CONTRACT_NAME_BYTES};
 use xian_compiler_core::{
     compile_contract_source, compiler_error_message, CompileOptions, CompilerDiagnostic,
 };
@@ -34,8 +35,6 @@ use xian_compiler_core::{
 /// IR limit, whatever the source size) plus ~350 ns per source byte.
 pub(super) const DEPLOYMENT_BASE_COST: u64 = 15_000_000;
 pub(super) const DEPLOYMENT_COST_PER_SOURCE_BYTE: u64 = 100;
-/// `contracting.names.MAX_CONTRACT_NAME_LENGTH`.
-const MAX_CONTRACT_NAME_LENGTH: usize = 64;
 /// `contract.deploy`'s arguments.
 struct Deployment {
     name: VmValue,
@@ -174,12 +173,13 @@ impl BlockHost<'_> {
         if name.is_empty() {
             return Err(assertion("Contract name must be a non-empty string."));
         }
-        if name.chars().count() > MAX_CONTRACT_NAME_LENGTH {
+        // Characters, not bytes: a longer non-ASCII name fails the name rule.
+        if name.chars().count() > MAX_CONTRACT_NAME_BYTES {
             return Err(assertion(&format!(
-                "Contract name length exceeds {MAX_CONTRACT_NAME_LENGTH} characters!"
+                "Contract name length exceeds {MAX_CONTRACT_NAME_BYTES} characters!"
             )));
         }
-        if !safe_contract_name(&name) {
+        if !is_safe_contract_name(&name) {
             return Err(assertion(
                 "Contract name must start with a lowercase ASCII letter and contain only \
                  lowercase ASCII letters, digits, and underscores.",
@@ -254,12 +254,11 @@ impl BlockHost<'_> {
     ) -> ExecutionOutcome {
         let config = VmMeterConfig {
             enabled: self.charges.metered(),
-            chi_budget_raw: 0,
             transaction_size_bytes: 0,
         };
         let budget = self.charges.budget();
         let bundle = HashMap::from([(artifacts.name.clone(), artifacts.module.clone())]);
-        let mut executor = BundleExecutor::with_modules(&mut *self, bundle, config, Some(budget));
+        let mut executor = BundleExecutor::with_modules(&mut *self, bundle, config, budget);
         // Transfer one overlay down the call stack and back. A separate
         // host-staged copy would overwrite the caller's later updates.
         executor.storage_overlay = storage;
@@ -415,13 +414,6 @@ fn assertion(message: &str) -> VmExecutionError {
         format!("AssertionError: {message}"),
         message,
     )
-}
-
-/// `contracting.names.is_safe_contract_name`: `[a-z][a-z0-9_]{0,63}`.
-fn safe_contract_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '_')
 }
 
 /// A deployment actor of the constructor's context: a string or `None`

@@ -225,3 +225,21 @@ def test_contract_proof_payload_binds_the_verifying_contract():
             hybrid.contract_proof_payload(contract, owner, "m")
     with pytest.raises(ValueError):
         hybrid.contract_proof_payload("con_a", owner.upper(), "m")
+
+
+def test_wallet_approvals_are_their_own_role(material):
+    keys, seed, secret = material
+    digest = "AB" * 32
+    payload = hybrid.wallet_approval_payload(digest)
+    assert payload == bytes.fromhex(digest)
+
+    def signed(role):
+        return hybrid.sign(keys, 3, payload, ed_seed=seed, pq_secret=secret, role=role)
+
+    approval = signed("wallet_approval")
+    assert hybrid.verify(keys, 3, payload, approval, role="wallet_approval")
+    assert not hybrid.verify(keys, 3, payload, approval, role="transaction")
+    assert not hybrid.verify(keys, 3, payload, signed("transaction"), role="wallet_approval")
+    for proposal_id in ["ab" * 32, "AB" * 31, "AB" * 33, "XY" * 32, b"\xab" * 32, None]:
+        with pytest.raises(ValueError, match="proposal ID"):
+            hybrid.wallet_approval_payload(proposal_id)

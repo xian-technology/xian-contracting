@@ -203,7 +203,7 @@ mod tests {
     fn a_count_the_budget_cannot_cover_fails_before_the_work() {
         // 10,000 chi leave (10,000 - 5) * 1000 - 1 raw chi before the base
         // charge is exceeded: 416,499 units of 24.
-        let budget = VmBudget::new(10_000_000);
+        let budget = VmBudget::new(10_000_000, &crate::protocols::P1.rules);
         {
             let _charged = Isolation::charging(Some(budget.clone()));
             count(416_499).unwrap();

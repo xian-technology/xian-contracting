@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use xian_fastpath_core::canonical_json;
 use xian_vm_core::lmdb_env::{LmdbEnv, OpenOptions};
+use xian_vm_core::protocols::{Schedule, EXECUTION_POLICY_KEY, P1};
 use xian_vm_core::state_root::empty_root;
 use xian_vm_core::validator::{
     account_candidate, admit_transaction, decode_stored_value, encode_receipt, encode_stored_value,
@@ -98,6 +99,7 @@ fn paid_policy() -> BlockPolicy {
         charge_fees: true,
         distribute_fee_rewards: false,
         protected_keys: Vec::new(),
+        rules: &P1.rules,
     }
 }
 
@@ -495,4 +497,29 @@ def sample():
     }
     drop(view);
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_native_host_reads_the_block_protocol_from_the_stored_schedule() {
+    let launch = Schedule::genesis(&P1, 10_000, 1_000).unwrap();
+    let mut overlay = BlockState::default();
+    overlay.write(
+        EXECUTION_POLICY_KEY,
+        Some(launch.encode().into_bytes().into()),
+    );
+    let stored = overlay
+        .lookup(EXECUTION_POLICY_KEY)
+        .unwrap()
+        .as_deref()
+        .unwrap();
+    let schedule = Schedule::from_value(&decode_stored_value(stored).unwrap()).unwrap();
+    assert_eq!(schedule, launch);
+    let protocol = schedule.protocol_for(2).unwrap();
+    assert_eq!(protocol.id, 1);
+    let policy = BlockPolicy {
+        rules: &protocol.rules,
+        ..paid_policy()
+    };
+    assert_eq!(policy.rules.transaction_base_chi, 5);
+    assert_eq!(schedule.status(1).stop, None);
 }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
 
+use crate::protocols::Rules;
 use crate::{VmExecutionError, VmValue};
 use num_traits::ToPrimitive;
 use serde_json::{Map, Value};
@@ -10,8 +11,6 @@ use std::sync::Arc;
 pub(crate) const VM_READ_COST_PER_BYTE: u64 = 2;
 const VM_WRITE_COST_PER_BYTE: u64 = 25;
 const VM_TRANSACTION_BYTES_COST_PER_BYTE: u64 = 1;
-pub(crate) const VM_TRANSACTION_BASE_CHI: u64 = 5;
-const VM_TRANSACTION_BASE_CHI_RAW: u64 = VM_TRANSACTION_BASE_CHI * 1_000;
 /// Absolute chi ceiling of one transaction (`xvm-execution-11`). Node fee
 /// policies cap transactions at or below it; execution never exceeds it.
 pub const XIAN_VM_MAX_TRANSACTION_CHI: u64 = 1_000_000;
@@ -31,21 +30,10 @@ pub(crate) const VM_GAS_CROSS_CONTRACT_CALL_BASE: u64 = 10_000;
 
 pub(crate) const VM_GAS_CROSS_CONTRACT_CALL_REPEAT: u64 = 0;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VmMeterConfig {
     pub enabled: bool,
-    pub chi_budget_raw: u64,
     pub transaction_size_bytes: usize,
-}
-
-impl Default for VmMeterConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            chi_budget_raw: 0,
-            transaction_size_bytes: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,20 +52,23 @@ struct ContractMeterFrame {
 
 /// One budget spans every executor and host operation in a transaction.
 ///
-/// A V2 transaction's fixed base chi counts against it (revision 14): the
-/// work may cost at most what makes the chi used (`raw / 1000 + base`) the
-/// budget, so a transaction never uses more chi than it supplies.
+/// A V2 transaction's fixed base chi (its protocol's `Rules`) counts against
+/// it (revision 14): the work may cost at most what makes the chi used
+/// (`raw / 1000 + base`) the budget, so a transaction never uses more chi
+/// than it supplies.
 #[derive(Debug, Clone)]
 pub(crate) struct VmBudget {
     raw_cost: Arc<AtomicU64>,
     written_bytes: Arc<AtomicUsize>,
     limit: u64,
+    rules: &'static Rules,
     pub(crate) execution_stack: crate::execution_stack::ExecutionStack,
 }
 
 impl VmBudget {
-    /// A zero budget means the ceiling; larger budgets are capped.
-    pub(crate) fn new(chi_budget_raw: u64) -> Self {
+    /// The budget of a transaction under `rules`. A zero budget means the
+    /// ceiling; larger budgets are capped.
+    pub(crate) fn new(chi_budget_raw: u64, rules: &'static Rules) -> Self {
         let ceiling = XIAN_VM_MAX_TRANSACTION_CHI * 1_000;
         Self {
             raw_cost: Arc::new(AtomicU64::new(0)),
@@ -87,6 +78,7 @@ impl VmBudget {
                 0 => ceiling,
                 budget => budget.min(ceiling),
             },
+            rules,
         }
     }
 
@@ -94,11 +86,16 @@ impl VmBudget {
         self.limit
     }
 
+    /// The fixed chi every metered transaction pays on top of its work.
+    pub(crate) fn base_chi(&self) -> u64 {
+        self.rules.transaction_base_chi
+    }
+
     /// Whether `raw_cost` of work leaves the budget: the chi it makes with
     /// the base charge (`raw / 1000 + base`, as the chi used is computed)
     /// compared to the budget's chi.
     fn exceeded(&self, raw_cost: u64) -> bool {
-        raw_cost / 1_000 + VM_TRANSACTION_BASE_CHI > self.limit / 1_000
+        raw_cost / 1_000 + self.base_chi() > self.limit / 1_000
     }
 
     /// Whether `cost` more raw chi on top of the costs charged so far stay
@@ -152,7 +149,7 @@ pub(crate) struct VmMeter {
 impl VmMeter {
     #[cfg(test)]
     pub(crate) fn new(config: VmMeterConfig) -> Self {
-        let budget = VmBudget::new(config.chi_budget_raw);
+        let budget = VmBudget::new(0, &crate::protocols::P1.rules);
         Self::with_budget(config, budget)
     }
 
@@ -295,7 +292,7 @@ impl VmMeter {
         }
         if let Some(contract) = fixed_overhead_contract {
             *self.contract_costs.entry(contract.to_owned()).or_insert(0) +=
-                VM_TRANSACTION_BASE_CHI_RAW;
+                self.budget.base_chi() * 1_000;
         }
         let result = self.contract_costs.clone();
         self.contract_meter_markers.clear();
@@ -305,7 +302,7 @@ impl VmMeter {
 
     pub(crate) fn execution_stats(&self, contract_costs: HashMap<String, u64>) -> VmExecutionStats {
         let chi_used =
-            ((self.raw_cost / 1_000) + VM_TRANSACTION_BASE_CHI).min(self.budget.limit() / 1_000);
+            ((self.raw_cost / 1_000) + self.budget.base_chi()).min(self.budget.limit() / 1_000);
         VmExecutionStats {
             raw_cost: self.raw_cost,
             chi_used,
@@ -462,8 +459,16 @@ fn python_timedelta_parts(raw_seconds: i64) -> (i64, i64) {
 mod tests {
     use super::{
         VmBudget, VmMeter, VmMeterConfig, VM_GAS_CROSS_CONTRACT_CALL_BASE,
-        VM_GAS_CROSS_CONTRACT_CALL_REPEAT, VM_TRANSACTION_BASE_CHI, VM_TRANSACTION_BASE_CHI_RAW,
+        VM_GAS_CROSS_CONTRACT_CALL_REPEAT,
     };
+    use crate::protocols::{P1, TEST_P2};
+
+    const VM_TRANSACTION_BASE_CHI: u64 = 5;
+    const VM_TRANSACTION_BASE_CHI_RAW: u64 = VM_TRANSACTION_BASE_CHI * 1_000;
+
+    fn launch(chi_budget_raw: u64) -> VmBudget {
+        VmBudget::new(chi_budget_raw, &P1.rules)
+    }
 
     #[test]
     fn set_metering_uses_lossless_typed_members_and_utf8_bytes() {
@@ -492,7 +497,6 @@ mod tests {
     fn disabled_meter_still_reports_base_chi_and_fixed_overhead() {
         let mut meter = VmMeter::new(VmMeterConfig {
             enabled: false,
-            chi_budget_raw: 25_000,
             transaction_size_bytes: 0,
         });
 
@@ -524,7 +528,7 @@ mod tests {
         // Work may cost what makes the chi used (with the base) the ceiling.
         let work = (ceiling - VM_TRANSACTION_BASE_CHI) * 1_000 + 999;
         for supplied in [0, ceiling * 2_000] {
-            let budget = VmBudget::new(supplied);
+            let budget = launch(supplied);
             assert_eq!(budget.limit(), ceiling * 1_000);
             assert!(budget.charge(work).is_ok());
             assert!(budget.charge(1).is_err());
@@ -534,16 +538,29 @@ mod tests {
     #[test]
     fn the_v2_base_chi_counts_against_the_supplied_chi() {
         // 20 chi supplied: the chi used (raw / 1000 + 5) may reach 20.
-        let budget = VmBudget::new(20_000);
+        let budget = launch(20_000);
         assert!(budget.charge(14_000).is_ok());
         assert!(budget.charge(1_999).is_ok());
         assert_eq!(budget.charge(1).unwrap_err().to_string(), "Out of chi.");
         // Below the base charge no work fits.
-        let tiny = VmBudget::new(5_000);
+        let tiny = launch(5_000);
         assert!(tiny.charge(999).is_ok());
         assert!(tiny.charge(1).is_err());
-        let none = VmBudget::new(4_000);
+        let none = launch(4_000);
         assert!(none.charge(1).is_err());
+    }
+
+    #[test]
+    fn the_base_chi_is_the_protocols() {
+        assert_eq!(P1.rules.transaction_base_chi, VM_TRANSACTION_BASE_CHI);
+        // 20 chi supplied under a base of 6: the work may cost 14 chi.
+        let budget = VmBudget::new(20_000, &TEST_P2.rules);
+        assert!(budget.charge(14_999).is_ok());
+        assert!(budget.charge(1).is_err());
+        let mut meter = VmMeter::with_budget(VmMeterConfig::default(), budget);
+        let costs = meter.finalize_contracts(Some("currency"));
+        assert_eq!(costs["currency"], 6_000);
+        assert_eq!(meter.execution_stats(costs).chi_used, 6);
     }
 
     #[test]
@@ -551,7 +568,6 @@ mod tests {
         let meter = || {
             VmMeter::new(VmMeterConfig {
                 enabled: true,
-                chi_budget_raw: 0,
                 transaction_size_bytes: 0,
             })
         };
@@ -592,10 +608,9 @@ mod tests {
 
     #[test]
     fn nested_meters_and_host_costs_share_one_budget() {
-        let budget = VmBudget::new(25_000);
+        let budget = launch(25_000);
         let config = VmMeterConfig {
             enabled: true,
-            chi_budget_raw: 25_000,
             transaction_size_bytes: 0,
         };
         let mut parent = VmMeter::with_budget(config.clone(), budget.clone());
@@ -615,7 +630,7 @@ mod tests {
             enabled: true,
             ..VmMeterConfig::default()
         };
-        let budget = VmBudget::new(0);
+        let budget = launch(0);
         let mut parent = VmMeter::with_budget(config.clone(), budget.clone());
         let mut child = VmMeter::with_budget(config, budget);
         // Two quotes, the key and a final one-byte integer fit below the limit.
@@ -635,7 +650,6 @@ mod tests {
         let meter = || {
             VmMeter::new(VmMeterConfig {
                 enabled: true,
-                chi_budget_raw: 0,
                 transaction_size_bytes: 0,
             })
         };
@@ -661,7 +675,7 @@ mod tests {
 
     #[test]
     fn budget_overflow_is_rejected() {
-        let budget = VmBudget::new(0);
+        let budget = launch(0);
         assert!(budget.charge(u64::MAX).is_err());
         assert_eq!(
             budget.charge(1).unwrap_err().to_string(),

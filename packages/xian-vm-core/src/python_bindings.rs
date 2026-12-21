@@ -3,6 +3,8 @@ use crate::interpreter::numeric_v2;
 mod block_executor_python;
 #[path = "block_session_python.rs"]
 mod block_session_python;
+#[path = "protocols_python.rs"]
+mod protocols_python;
 #[path = "random_python.rs"]
 mod random_python;
 #[path = "settlement_python.rs"]
@@ -478,6 +480,10 @@ fn runtime_info_json(vm_profile: &str) -> PyResult<String> {
         "set_codec": XIAN_VM_SET_CODEC,
         "compiler_admission_revision": xian_compiler_core::XIAN_VM_V2_ADMISSION_REVISION,
         "tx_admission_revision": xian_fastpath_core::ADMISSION_REVISION,
+        "supported_protocols": crate::protocols::protocol_ids(|_| true),
+        "test_protocols": crate::protocols::protocol_ids(|protocol| protocol.test),
+        "newest_release_protocol": crate::protocols::newest_release().id,
+        "protocol_stop_exit_code": crate::protocols::PROTOCOL_STOP_EXIT_CODE,
     }))
     .map_err(|error| PyValueError::new_err(error.to_string()))
 }
@@ -554,6 +560,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<block_session_python::BlockSession>()?;
     single_tx_python::register(module)?;
     random_python::register(module)?;
+    protocols_python::register(module)?;
     transaction_admission_python::register(module)?;
 
     module.add_function(wrap_pyfunction!(

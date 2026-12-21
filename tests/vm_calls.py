@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from xian_vm_core import execute_tx
+from xian_vm_core import NEWEST_RELEASE_PROTOCOL, execute_tx
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +56,7 @@ def execute_contract(
         kwargs=dict(kwargs or {}),
         context=context,
         meter=meter,
+        protocol=NEWEST_RELEASE_PROTOCOL,
         chi_budget=_chi_budget(chi_budget_raw),
         transaction_size_bytes=max(int(transaction_size_bytes), 0),
     )

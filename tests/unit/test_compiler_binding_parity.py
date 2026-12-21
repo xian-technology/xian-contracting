@@ -186,3 +186,18 @@ def test_public_module_exports_are_the_compiler_core_catalog_members() -> None:
         "datetime",
         "timedelta",
     ]
+
+
+def test_python_binding_exposes_the_contract_language_lists() -> None:
+    callables = xian_compiler_core.VM_BUILTIN_CALLABLES
+    assert isinstance(callables, tuple)
+    assert {"len", "Exception", "sqrt", "mul_div_ceil"} <= set(callables)
+    assert not {"float", "print", "True", "import"} & set(callables)
+
+    v2 = xian_compiler_core.allowed_annotation_types()
+    assert v2 == xian_compiler_core.allowed_annotation_types(xian_compiler_core.XIAN_VM_V2_PROFILE)
+    assert "decimal" in v2 and "float" not in v2 and list(v2) == sorted(v2)
+    v1 = xian_compiler_core.allowed_annotation_types(xian_compiler_core.XIAN_VM_V1_PROFILE)
+    assert "float" in v1 and "decimal" not in v1
+    with pytest.raises(ValueError, match="unsupported profile"):
+        xian_compiler_core.allowed_annotation_types("xian_vm_v9")

@@ -15,6 +15,7 @@ use crate::block_state::{lock, BlockState};
 use crate::committed_store::{storage_key_error, CommittedStore};
 use crate::memory_store::MemoryStore;
 use crate::panic_guard::catching;
+use crate::protocols::EXECUTION_POLICY_KEY;
 use crate::settlement::Stop;
 use crate::state_root_storage::{storage_state_root, HashedKeys};
 use crate::state_view::StateView;
@@ -30,8 +31,6 @@ use std::sync::{Arc, Mutex};
 /// The built-in submission contract, installed in every new sandbox.
 const SUBMISSION_SOURCE: &str =
     include_str!("../../../../src/contracting/contracts/submission_source.s.py");
-/// The key the execution policy lives at: contract effects may not write it.
-const EXECUTION_POLICY_KEY: &str = "__execution_policy";
 /// The snapshot format written by `export` and read by `import`.
 const SNAPSHOT_FORMAT: &str = "xian-vm-state/1";
 
@@ -109,6 +108,7 @@ impl Sandbox {
             charge_fees: run.options.charge_fees,
             distribute_fee_rewards: false,
             protected_keys: vec![EXECUTION_POLICY_KEY.to_owned()],
+            rules: &crate::protocols::newest_release().rules,
         };
         let executor = BlockExecutor::settling(
             StateView::new(store, Arc::clone(&overlay)),

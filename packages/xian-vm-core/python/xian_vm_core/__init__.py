@@ -22,8 +22,15 @@ from ._native import (
     decode_account_candidate,
     decode_and_validate_transaction,
     decode_transaction_for_proposal,
+    initial_schedule_json,
+    protocol_components_json,
     required_chi,
     runtime_info_json,
+    schedule_apply_governance,
+    schedule_check_genesis,
+    schedule_protocol_at,
+    schedule_protocol_for,
+    schedule_status_json,
     select_proposal,
     state_root_leaf_hash,
     stored_value_bytes,
@@ -42,6 +49,25 @@ from ._native import (
 
 def runtime_info(vm_profile: str = "xian_vm_v2") -> dict:
     return json.loads(runtime_info_json(vm_profile))
+
+
+# The newest released protocol this build implements: the one a new chain
+# starts with and local tools run.
+NEWEST_RELEASE_PROTOCOL: int = runtime_info()["newest_release_protocol"]
+
+
+def schedule_status(schedule: str, committed_height: int) -> dict:
+    """What a node of this build with ``committed_height`` must do, for the
+    stored schedule text ``schedule`` (``__execution_policy``): the next
+    height's ``protocol`` and whether it is ``supported``, the
+    ``next_upgrade``, ``upgrade_required``, and ``stop``, the message to exit
+    with (``protocol_stop_exit_code``) when the node must not run on."""
+    return json.loads(schedule_status_json(schedule, committed_height))
+
+
+def protocol_components(protocol: int) -> dict:
+    """The component revisions of a protocol this build implements."""
+    return json.loads(protocol_components_json(protocol))
 
 
 def validate_module_ir(module_ir: dict | str) -> None:
@@ -80,6 +106,7 @@ def execute_tx(
     kwargs: dict,
     context: dict,
     meter: bool,
+    protocol: int,
     charge_fees: bool = False,
     chi_budget: int = 0,
     minimum_chi: int = 0,
@@ -102,7 +129,8 @@ def execute_tx(
     call a dry run of a transaction supplying that much chi: its budget is
     reserved (and refunded) as in execution when the sender can pay it,
     otherwise nothing is reserved and the fee is metered from the balance
-    the run leaves. A call whose arguments the VM
+    the run leaves. ``protocol`` is the protocol of the height the call
+    models (``schedule_protocol_for``). A call whose arguments the VM
     boundary refuses fails before execution (status 1, the refusal as its
     result, no chi, nothing staged).
     """
@@ -124,6 +152,7 @@ def execute_tx(
         meter_execution=meter,
         charge_fees=charge_fees,
         protected_keys=list(protected_keys),
+        protocol=protocol,
         estimate_chi_supplied=estimate_chi_supplied,
     )
     if outcome is None:
@@ -200,6 +229,7 @@ def _structured_native_exception(exception) -> BaseException | None:
 
 __all__ = [
     "MAX_STORAGE_KEY_BYTES",
+    "NEWEST_RELEASE_PROTOCOL",
     "BlockExecutor",
     "BlockSession",
     "BlockState",
@@ -219,10 +249,19 @@ __all__ = [
     "decode_and_validate_transaction",
     "decode_transaction_for_proposal",
     "execute_tx",
+    "initial_schedule_json",
     "native_error_result",
+    "protocol_components",
+    "protocol_components_json",
     "required_chi",
     "runtime_info",
     "runtime_info_json",
+    "schedule_apply_governance",
+    "schedule_check_genesis",
+    "schedule_protocol_at",
+    "schedule_protocol_for",
+    "schedule_status",
+    "schedule_status_json",
     "select_proposal",
     "state_root_leaf_hash",
     "stored_value_bytes",

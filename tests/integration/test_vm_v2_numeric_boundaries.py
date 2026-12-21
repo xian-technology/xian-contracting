@@ -199,6 +199,7 @@ def read():
                 kwargs={},
                 context={"caller": "alice", "signer": "alice", "this": NAME},
                 meter=True,
+                protocol=1,
             )
 
         saved = run("save")

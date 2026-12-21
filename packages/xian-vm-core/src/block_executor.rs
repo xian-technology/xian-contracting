@@ -29,7 +29,7 @@ use crate::block_state::lock;
 use crate::bundle_executor::{validate_bundle_module, BundleExecutor, ExecutionOutcome};
 use crate::committed_store::storage_key_error;
 use crate::execution_stack::MAX_EXECUTION_DEPTH;
-use crate::metering::VM_TRANSACTION_BASE_CHI as TRANSACTION_BASE_CHI;
+use crate::protocols::Rules;
 use crate::settlement::{self, Balance, InvalidBalance, Reservation, Settled, Stop};
 use crate::state_view::StateView;
 use crate::stored_value_encoder::encode_stored_value;
@@ -85,6 +85,8 @@ pub struct BlockPolicy {
     pub distribute_fee_rewards: bool,
     /// Keys contract effects may not write (the execution policy).
     pub protected_keys: Vec<String>,
+    /// The rules of the block's protocol (`protocols::Schedule::protocol_for`).
+    pub rules: &'static Rules,
 }
 
 /// How a transaction's fee is settled.
@@ -204,16 +206,14 @@ enum PrepareStop {
 struct Preparation {
     charges: HostCharges,
     loads: ModuleLoads,
-    budget_raw: u64,
 }
 
 impl Preparation {
-    fn new(tx: &PreparedTx, metered: bool) -> Option<Self> {
-        let budget_raw = chi_budget_raw(&tx.chi_budget)?;
+    fn new(tx: &PreparedTx, policy: &BlockPolicy) -> Option<Self> {
+        let budget = VmBudget::new(chi_budget_raw(&tx.chi_budget)?, policy.rules);
         Some(Self {
-            charges: HostCharges::new(VmBudget::new(budget_raw), metered, &tx.contract),
+            charges: HostCharges::new(budget, policy.meter_execution, &tx.contract),
             loads: ModuleLoads::default(),
-            budget_raw,
         })
     }
 
@@ -232,7 +232,7 @@ impl Preparation {
             chi_used: 0,
             contract_costs: HashMap::new(),
         };
-        add_host_charges(&mut stats, &self.charges, self.charges.budget().limit());
+        add_host_charges(&mut stats, &self.charges);
         execution.chi_used = BigInt::from(stats.chi_used);
         execution.contract_costs = sorted_costs(stats.contract_costs);
         execution
@@ -419,7 +419,7 @@ impl BlockExecutor {
             execution.chi_used = settlement::failed_transaction_chi(
                 &execution.chi_used,
                 &tx.chi_budget,
-                TRANSACTION_BASE_CHI,
+                self.policy.rules.transaction_base_chi,
             );
         }
         execution
@@ -454,7 +454,7 @@ impl BlockExecutor {
             });
         }
         // Allocate the budget before touching a contract's import graph.
-        let Some(mut preparation) = Preparation::new(tx, self.policy.meter_execution) else {
+        let Some(mut preparation) = Preparation::new(tx, &self.policy) else {
             return Ok(Execution::failed(reservation, "RuntimeError", HOST_FAILURE));
         };
         let (entry, context) = match self.entry_call(tx, &mut preparation)? {
@@ -480,7 +480,7 @@ impl BlockExecutor {
             Ok(context) => Ok((entry, context)),
             // `_rejected_entry` reports the base chi, metered or not.
             Err(refused) => Err(Execution {
-                chi_used: BigInt::from(TRANSACTION_BASE_CHI),
+                chi_used: BigInt::from(self.policy.rules.transaction_base_chi),
                 ..Execution::unprepared(None, refused)
             }),
         })
@@ -672,7 +672,6 @@ impl BlockExecutor {
         preparation: Preparation,
     ) -> Settled<(ExecutionOutcome, HostWrites)> {
         let budget = preparation.charges.budget();
-        let limit = budget.limit();
         let inputs = TxInputs {
             context: context.clone(),
         };
@@ -687,10 +686,9 @@ impl BlockExecutor {
         let bundle = HashMap::from([(tx.contract.clone(), entry)]);
         let config = VmMeterConfig {
             enabled: self.policy.meter_execution,
-            chi_budget_raw: preparation.budget_raw,
             transaction_size_bytes: tx.size_bytes,
         };
-        let mut executor = BundleExecutor::with_modules(host, bundle, config, Some(budget));
+        let mut executor = BundleExecutor::with_modules(host, bundle, config, budget);
         let mut outcome = executor.execute_entry(
             &tx.contract,
             &tx.function,
@@ -699,7 +697,7 @@ impl BlockExecutor {
             context,
         );
         let (host_writes, charges) = executor.host.finish()?;
-        add_host_charges(&mut outcome.stats, &charges, limit);
+        add_host_charges(&mut outcome.stats, &charges);
         Ok((outcome, host_writes))
     }
 
@@ -985,9 +983,10 @@ fn missing_source(tx: &PreparedTx) -> bool {
 /// The accounting of what the host syscalls cost: the raw cost of the VM
 /// and the host makes the chi used (the base charge plus measured work,
 /// within the budget), and the host's costs join the VM's per-contract costs.
-fn add_host_charges(stats: &mut VmExecutionStats, charges: &HostCharges, limit: u64) {
+fn add_host_charges(stats: &mut VmExecutionStats, charges: &HostCharges) {
+    let budget = charges.budget();
     stats.raw_cost = stats.raw_cost.saturating_add(charges.raw_cost());
-    let combined = (stats.raw_cost / 1_000 + TRANSACTION_BASE_CHI).min(limit / 1_000);
+    let combined = (stats.raw_cost / 1_000 + budget.base_chi()).min(budget.limit() / 1_000);
     stats.chi_used = combined.max(stats.chi_used);
     charges.add_contract_costs(&mut stats.contract_costs);
 }

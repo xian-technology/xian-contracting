@@ -29,6 +29,9 @@ pub enum AccountRole {
     /// A message the active pair signs for one contract
     /// (`crypto.verify_account`, see `contract_proof_payload`).
     ContractProof,
+    /// A wallet proposal approval over the 32-byte proposal digest. Only
+    /// wallets verify it; no node or VM path accepts this role.
+    WalletApproval,
 }
 
 impl AccountRole {
@@ -39,6 +42,7 @@ impl AccountRole {
             "new_active" => Self::NewActive,
             "new_recovery" => Self::NewRecovery,
             "contract_proof" => Self::ContractProof,
+            "wallet_approval" => Self::WalletApproval,
             _ => return None,
         })
     }
@@ -50,6 +54,7 @@ impl AccountRole {
             Self::NewActive => b"new_active",
             Self::NewRecovery => b"new_recovery",
             Self::ContractProof => b"contract_proof",
+            Self::WalletApproval => b"wallet_approval",
         }
     }
 }

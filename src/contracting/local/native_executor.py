@@ -49,7 +49,7 @@ class NativeExecutor:
         driver=None,
         transaction_size_bytes=0,
     ):
-        from xian_vm_core import execute_tx
+        from xian_vm_core import NEWEST_RELEASE_PROTOCOL, execute_tx
 
         driver = self.driver if driver is None else driver
         context = _execution_context(
@@ -69,6 +69,7 @@ class NativeExecutor:
             kwargs=kwargs,
             context=context,
             meter=self.metering if metering is None else metering,
+            protocol=NEWEST_RELEASE_PROTOCOL,
             chi_budget=max(int(chi), 0),
             transaction_size_bytes=max(int(transaction_size_bytes), 0),
         )

@@ -7,8 +7,8 @@ use serde_json::json;
 use crate::artifact::{validate_contract_artifact, ContractArtifact};
 use crate::compiler::{compiler_version, diagnose_contract, CompileOptions};
 use crate::constants::{
-    CONTRACT_ARTIFACT_FORMAT_V1, DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, XIAN_VM_V1_PROFILE,
-    XIAN_VM_V2_PROFILE,
+    CONTRACT_ARTIFACT_FORMAT_V1, DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, VM_BUILTIN_CALLABLES,
+    XIAN_VM_V1_PROFILE, XIAN_VM_V2_PROFILE,
 };
 use crate::diagnostic::CompilerDiagnostic;
 use crate::ir::{
@@ -95,6 +95,13 @@ fn host_surface_json() -> PyResult<String> {
         .map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
+#[pyfunction(signature=(vm_profile=DEFAULT_VM_PROFILE))]
+fn allowed_annotation_types(py: Python<'_>, vm_profile: &str) -> PyResult<Py<PyTuple>> {
+    let allowed = crate::lint::allowed_annotation_types(vm_profile)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    Ok(PyTuple::new(py, allowed)?.unbind())
+}
+
 #[pymodule]
 fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CompilerError", py.get_type::<CompilerError>())?;
@@ -106,6 +113,11 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     module.add("XIAN_VM_V1_PROFILE", XIAN_VM_V1_PROFILE)?;
     module.add("XIAN_VM_V2_PROFILE", XIAN_VM_V2_PROFILE)?;
+    module.add(
+        "VM_BUILTIN_CALLABLES",
+        PyTuple::new(py, VM_BUILTIN_CALLABLES)?,
+    )?;
+    module.add_function(wrap_pyfunction!(allowed_annotation_types, module)?)?;
     module.add_function(wrap_pyfunction!(diagnose_contract_json, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_source_text, module)?)?;
     module.add_function(wrap_pyfunction!(lower_source_to_ir_json_py, module)?)?;

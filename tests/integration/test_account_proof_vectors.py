@@ -27,12 +27,22 @@ MESSAGE = "xian-permit-v3:é"
 MAX_EPOCH = 2**64 - 1
 CONTRACT_ROLE = "contract_proof"
 DRAFT = b"XIAN-CONTRACT-PROOF\0\x01" + bytes.fromhex(OWNER) + MESSAGE.encode()
+# A wallet approval signs one proposal digest in its own role.
+PROPOSAL = "5A" * 32
+APPROVAL_ROLE = "wallet_approval"
+LEGACY_APPROVAL = b"XIAN-WALLET-APPROVAL\0v1" + bytes.fromhex(PROPOSAL)
 
 
 def contract_payload(contract):
     from xian_accounts import hybrid
 
     return hybrid.contract_proof_payload(contract, OWNER, MESSAGE)
+
+
+def approval_payload(proposal_id):
+    from xian_accounts import hybrid
+
+    return hybrid.wallet_approval_payload(proposal_id)
 
 
 def _hybrid():
@@ -47,6 +57,7 @@ def _frames(hybrid, keys, ed_seed, pq_secret):
         return hybrid.sign(keys, epoch, payload, ed_seed=ed_seed, pq_secret=pq_secret, role=role)
 
     contract = contract_payload(CONTRACT)
+    approval = approval_payload(PROPOSAL)
     return {
         "transaction": ("transaction", 7, PAYLOAD, sign("transaction", 7, PAYLOAD)),
         "authority": ("authority", 7, PAYLOAD, sign("authority", 7, PAYLOAD)),
@@ -62,6 +73,21 @@ def _frames(hybrid, keys, ed_seed, pq_secret):
             sign("transaction", 7, contract),
         ),
         "draft_contract_proof": ("transaction", 7, DRAFT, sign("transaction", 7, DRAFT)),
+        "wallet_approval": (APPROVAL_ROLE, 7, approval, sign(APPROVAL_ROLE, 7, approval)),
+        # The same digest signed as a transaction, and the transaction-role approval
+        # used before wallet approvals had their own role.
+        "approval_payload_transaction": (
+            "transaction",
+            7,
+            approval,
+            sign("transaction", 7, approval),
+        ),
+        "legacy_wallet_approval": (
+            "transaction",
+            7,
+            LEGACY_APPROVAL,
+            sign("transaction", 7, LEGACY_APPROVAL),
+        ),
     }
 
 
@@ -78,15 +104,18 @@ def _cases(hybrid):
             "new_recovery": ("new_recovery", 7, PAYLOAD),
             "max_epoch": ("transaction", MAX_EPOCH, PAYLOAD),
             "contract_proof": (CONTRACT_ROLE, 7, contract),
+            "wallet_approval": (APPROVAL_ROLE, 7, approval_payload(PROPOSAL)),
         }.items()
     ]
-    cases[-1]["contract"] = CONTRACT
+    cases[-2]["contract"] = CONTRACT
+    cases[-1]["proposal_id"] = PROPOSAL
     tx = {"frame": "transaction", "role": "transaction", "epoch": 7, "payload": PAYLOAD}
     cases += [
         dict(tx, name="transaction as authority", role="authority"),
         dict(tx, name="transaction as new_active", role="new_active"),
         dict(tx, name="authority as transaction", frame="authority"),
         dict(tx, name="transaction as contract_proof", role=CONTRACT_ROLE),
+        dict(tx, name="transaction as wallet_approval", role=APPROVAL_ROLE),
         dict(tx, name="next epoch", epoch=8),
         dict(tx, name="previous epoch", epoch=6),
         dict(tx, name="changed payload", payload=PAYLOAD + b" "),
@@ -129,6 +158,33 @@ def _cases(hybrid):
             payload=DRAFT,
         ),
         dict(proof, name="contract proof ml_dsa_65 byte", flip=header + 64),
+        dict(proof, name="contract proof as wallet_approval", role=APPROVAL_ROLE),
+    ]
+    other = "A5" * 32
+    approval = {
+        "frame": "wallet_approval",
+        "role": APPROVAL_ROLE,
+        "epoch": 7,
+        "payload": approval_payload(PROPOSAL),
+        "proposal_id": PROPOSAL,
+    }
+    cases += [
+        dict(
+            approval,
+            name="wallet approval for another proposal",
+            payload=approval_payload(other),
+            proposal_id=other,
+        ),
+        dict(approval, name="wallet approval as transaction", role="transaction"),
+        dict(approval, name="wallet approval as contract_proof", role=CONTRACT_ROLE),
+        dict(approval, name="wallet approval at the next epoch", epoch=8),
+        dict(
+            approval,
+            name="transaction signature over the approval digest",
+            frame="approval_payload_transaction",
+        ),
+        dict(approval, name="legacy transaction-role approval", frame="legacy_wallet_approval"),
+        dict(approval, name="wallet approval ml_dsa_65 byte", flip=header + 64),
     ]
     return cases
 
@@ -174,6 +230,7 @@ def generate():
         )
     return {
         "contract_proof": {"contract": CONTRACT, "owner": OWNER, "message": MESSAGE},
+        "wallet_approval": {"proposal_id": PROPOSAL},
         "keys": keys.to_dict(),
         "frames": {name: frame.hex() for name, frame in frames.items()},
         "cases": cases,

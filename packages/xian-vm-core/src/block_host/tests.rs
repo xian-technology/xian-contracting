@@ -44,7 +44,7 @@ fn inputs() -> TxInputs {
 }
 
 fn budget(raw: u64) -> VmBudget {
-    VmBudget::new(raw)
+    VmBudget::new(raw, &crate::protocols::P1.rules)
 }
 
 fn scan(host: &mut BlockHost<'_>, prefix: &str) -> Vec<(String, VmValue)> {
@@ -428,6 +428,16 @@ fn deployments_refuse_bad_names_existing_contracts_and_bad_source_like_python() 
                        and contain only lowercase ASCII letters, digits, and underscores.";
     assert_eq!(refused(&mut host, "Bad", EVENTS), unsafe_name);
     assert_eq!(refused(&mut host, "con_é", EVENTS), unsafe_name);
+    for name in ["1con", "_con", "con-x", "con x", "con\0"] {
+        assert_eq!(refused(&mut host, name, EVENTS), unsafe_name, "{name:?}");
+    }
+    // The length limit counts characters, so 40 two-byte characters (80
+    // bytes) fail the name rule, not the length check.
+    assert_eq!(refused(&mut host, &"é".repeat(40), EVENTS), unsafe_name);
+    assert_eq!(
+        refused(&mut host, &"é".repeat(65), EVENTS),
+        "AssertionError: Contract name length exceeds 64 characters!"
+    );
     assert_eq!(
         refused(&mut host, "", EVENTS),
         "AssertionError: Contract name must be a non-empty string."
@@ -448,6 +458,19 @@ fn deployments_refuse_bad_names_existing_contracts_and_bad_source_like_python() 
     assert!(syntax.starts_with("CompilerError: "), "{syntax}");
     assert!(syntax.contains("\n[{\"severity\":\"error\""), "{syntax}");
     assert!(host.stop.is_none());
+}
+
+#[test]
+fn deployments_accept_names_at_the_rule_boundaries() {
+    let fixture = fixture("deploy-boundary-names", &[], &[]);
+    let modules = Modules::default();
+    let mut host = host(&fixture, &modules);
+    let longest = format!("c{}", "_9".repeat(31)) + "z";
+    assert_eq!(longest.len(), 64);
+    for name in ["a", "z_0", longest.as_str()] {
+        let deployed = deploy(&mut host, &deployment(name, EVENTS, Some(1)));
+        assert!(deployed.is_ok(), "{name}: {deployed:?}");
+    }
 }
 
 #[test]

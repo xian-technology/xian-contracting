@@ -756,3 +756,41 @@ fn iterating_a_text_holds_no_copy_of_its_characters() {
     assert_eq!(outcome["status"], 0, "{outcome}");
     assert_eq!(outcome["result"], (32 * 40_000 + 20_000).to_string());
 }
+
+/// The chi a metered call of `function` uses when its block runs under `rules`.
+fn chi_under(rules: &'static crate::protocols::Rules, function: &str) -> (i32, u64) {
+    let chain = deployed();
+    let run = request::call(
+        &json!({
+            "sender": "alice", "contract": "con_token", "function": function,
+            "kwargs": {"account": "alice"}, "chi_budget": 10000, "environment": environment(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let store: Arc<dyn CommittedStore> = chain.store.clone();
+    let policy = BlockPolicy {
+        meter_execution: true,
+        charge_fees: false,
+        distribute_fee_rewards: false,
+        protected_keys: Vec::new(),
+        rules,
+    };
+    let view = StateView::new(store, Arc::new(Mutex::new(BlockState::default())));
+    let outcome = BlockExecutor::new(view, policy)
+        .execute(&run.tx)
+        .unwrap_or_else(|Stop::Fault(fault)| panic!("{fault}"));
+    (outcome.status, u64::try_from(outcome.chi_used).unwrap())
+}
+
+#[test]
+fn a_block_charges_the_base_chi_of_its_protocol() {
+    use crate::protocols::{P1, TEST_P2};
+    let (status, launch) = chi_under(&P1.rules, "balance_of");
+    assert_eq!(status, 0);
+    assert_eq!(chi_under(&TEST_P2.rules, "balance_of"), (0, launch + 1));
+    // A call the entry refuses pays its preparation and the base chi.
+    let (status, refused) = chi_under(&P1.rules, "missing");
+    assert_eq!(status, 1);
+    assert_eq!(chi_under(&TEST_P2.rules, "missing"), (1, refused + 1));
+}

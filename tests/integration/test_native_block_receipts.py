@@ -28,6 +28,7 @@ def _receipts(driver, details, profiled):
         charge_fees=True,
         distribute_fee_rewards=True,
         protected_keys=[],
+        protocol=1,
         block_meta={"height": 3, "hash": "ab", "chain_id": "local", "nanos": 0},
     )
     for nonce in range(2):
