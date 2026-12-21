@@ -44,7 +44,8 @@ values from integers or strings and pass them through the current codecs.
 text as `canonical_fixed` and the V2 VM's `str(decimal)`: no exponent, no
 trailing fractional zeros, `0` for zero (`1000`, not `1E+3`). Format specs such
 as `f"{amount:.4f}"` apply to that plain value as V2 `format(decimal, spec)`
-does. `ContractingDecimal` and the wrapper collection classes also implement legacy
+does: discarded digits are truncated toward zero whatever the ambient
+`decimal` context says, and specs the VM refuses raise `ValueError`. `ContractingDecimal` and the wrapper collection classes also implement legacy
 CPython operations for archival replay. The native VM executes V2 contract
 arithmetic and determines the types returned to the client.
 

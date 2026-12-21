@@ -211,8 +211,9 @@ def test_conversions_and_protocols():
     assert (int(value), float(value), bool(value), bool(cd(0))) == (-2, -2.75, True, False)
     assert (-value, +value, abs(value)) == (cd("2.75"), value, cd("2.75"))
     assert pickle.loads(pickle.dumps(value)) == value
+    # A contract's format truncates discarded digits toward zero.
     assert (format(value, ".1f"), format(value, ">8"), f"{cd(ONE_ULP)}") == (
-        "-2.8",
+        "-2.7",
         "   -2.75",
         ONE_ULP,
     )

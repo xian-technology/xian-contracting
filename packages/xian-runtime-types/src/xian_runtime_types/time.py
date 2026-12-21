@@ -159,6 +159,8 @@ class Timedelta(_Ordered):
             return Timedelta(seconds=self._raw_seconds * other)
         return NotImplemented
 
+    __rmul__ = __mul__
+
     def __str__(self):
         return str(self._timedelta)
 

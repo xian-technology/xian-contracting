@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import re
-from decimal import ROUND_DOWN, Context, Decimal, DivisionByZero, InvalidOperation
+from decimal import ROUND_DOWN, Context, Decimal, DivisionByZero, InvalidOperation, localcontext
 
 MAX_UPPER_PRECISION = 61
 MAX_LOWER_PRECISION = 30
@@ -28,6 +28,16 @@ _HALF = SCALE // 2
 _INTEGER_BITS = 512
 _EXPONENT_DIGITS_CAP = 30
 _SPELLING = re.compile(r"([+-]?)(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))([eE][+-]?[0-9]+)?")
+# A contract's decimal format spec (``decimal_format.rs``):
+# [[fill]align][sign][z][0][width][,][.precision][type]; no ``#`` or ``_``,
+# ASCII digits only, and no ``,`` grouping for type ``n``. Discarded digits
+# are truncated toward zero, whatever the ambient ``decimal`` context says.
+_FORMAT_SPEC = re.compile(
+    r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<flags>[-+ ]?z?)(?P<zero>0?)"
+    r"(?P<rest>[0-9]*(?P<grouping>,)?(?:\.[0-9]+)?(?P<kind>[eEfFgGn%])?)",
+    re.DOTALL,
+)
+_FORMAT_CONTEXT = Context(rounding=ROUND_DOWN)
 
 
 def make_min_decimal_str(prec):
@@ -227,6 +237,22 @@ def _arithmetic(name, operation):
     return forward, reflected
 
 
+def _cpython_format_spec(spec: str) -> str:
+    """The CPython ``Decimal`` spec that renders ``spec`` as a contract does.
+
+    In a contract the ``0`` flag pads with zeros after the sign (grouping the
+    padding), whatever fill and alignment precede it, and an explicit ``0=``
+    pads the same way; CPython refuses the first and does not group the second.
+    """
+    grammar = _FORMAT_SPEC.fullmatch(spec)
+    if grammar is None or (grammar["grouping"] and grammar["kind"] == "n"):
+        raise ValueError(f"Invalid format specifier {spec!r} for a decimal")
+    zero_padded = grammar["zero"] or (grammar["fill"] == "0" and grammar["align"] == "=")
+    if not zero_padded:
+        return spec
+    return f"{grammar['flags']}0{grammar['rest']}"
+
+
 class ContractingDecimal:
     """A decimal on the VM's 30-digit grid, held as one scaled integer."""
 
@@ -253,7 +279,10 @@ class ContractingDecimal:
 
     def __format__(self, spec):
         text = str(self)
-        return format(Decimal(text), spec) if spec else text
+        if not spec:
+            return text
+        with localcontext(_FORMAT_CONTEXT):
+            return format(Decimal(text), _cpython_format_spec(spec))
 
     def __bool__(self):
         return self._scaled != 0
