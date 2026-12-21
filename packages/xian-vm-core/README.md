@@ -84,6 +84,15 @@ V1 numeric rules: it refuses to instantiate a module whose `vm_profile` is not
 and archival tooling), but current code does not execute V1; replaying earlier
 execution semantics requires the corresponding pinned release.
 
+`runtime_info` also reports `host_api_revision` (`xvm-host-api-1`), the
+revision of the interface a node calls in this crate. It changes whenever a
+binding or crate API the node uses is added, removed or changes signature or
+semantics; xian-abci refuses to start unless it matches exactly.
+
+An exported `*args: T` checks and promotes each extra positional argument
+as `T`, and `**kwargs: T` each extra keyword value; an unannotated star
+parameter takes any value.
+
 V2 external entrypoints must be exported functions. Constructors execute only
 through trusted deployment. Code-hash inspection accepts only the `runtime`,
 `ir` and `source` selectors; other kinds fail.

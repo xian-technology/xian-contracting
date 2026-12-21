@@ -445,26 +445,53 @@ fn check_function_arguments(
     scope: &HashMap<String, VmValue>,
 ) -> Result<(), VmExecutionError> {
     for parameter in &function.parameters {
-        let Some(annotation) = &parameter.annotation else {
-            continue;
-        };
         let Some(value) = scope.get(&parameter.name) else {
             continue;
         };
-        if matches!(value, VmValue::None)
-            && parameter
-                .default
-                .as_ref()
-                .is_some_and(|v| v["value_type"] == "none")
-        {
+        if optional_none(parameter, value) {
             continue;
         }
-        let parsed = parse_type_annotation(annotation).ok_or_else(|| {
+        let Some(parsed) = bound_parameter_annotation(parameter).map_err(|annotation| {
             VmExecutionError::new(format!("unsupported type annotation '{annotation}'"))
-        })?;
+        })?
+        else {
+            continue;
+        };
         check_typed_value(value, &parsed, &format!("Argument '{}'", parameter.name))?;
     }
     Ok(())
+}
+
+/// A parameter whose default is `None` accepts `None` whatever its annotation.
+fn optional_none(parameter: &crate::ParameterIr, value: &VmValue) -> bool {
+    matches!(value, VmValue::None)
+        && parameter
+            .default
+            .as_ref()
+            .is_some_and(|default| default["value_type"] == "none")
+}
+
+/// The annotation a parameter's bound value must satisfy. As in Python typing,
+/// `*args: T` annotates each element, so the bound tuple is `tuple[T]`, and
+/// `**kwargs: T` each value, so the bound dict is `dict[str, T]`.
+/// An annotation that does not parse is the error.
+fn bound_parameter_annotation(parameter: &crate::ParameterIr) -> Result<Option<TypeAnnotation>, &str> {
+    let Some(annotation) = &parameter.annotation else {
+        return Ok(None);
+    };
+    let element = parse_type_annotation(annotation).ok_or(&annotation[..])?;
+    let wrap = |base: &str, mut args: Vec<TypeAnnotation>| {
+        args.push(element.clone());
+        TypeAnnotation {
+            base: base.to_owned(),
+            args,
+        }
+    };
+    Ok(Some(match parameter.kind.as_str() {
+        "vararg" => wrap("tuple", Vec::new()),
+        "kwarg" => wrap("dict", vec![parse_type_annotation("str").expect("str")]),
+        _ => element,
+    }))
 }
 
 fn check_function_return(function: &FunctionIr, value: &VmValue) -> Result<(), VmExecutionError> {
@@ -488,10 +515,13 @@ fn check_typed_value(
     }
 
     match annotation.base.as_str() {
-        "list" => {
-            let VmValue::List(items) = value else {
+        "list" | "tuple" => {
+            let (VmValue::List(items) | VmValue::Tuple(items)) = value else {
                 return Err(typecheck_error(label, annotation, value));
             };
+            if (annotation.base == "list") != matches!(value, VmValue::List(_)) {
+                return Err(typecheck_error(label, annotation, value));
+            }
             if let Some(item_annotation) = annotation.args.first() {
                 for (index, item) in items.iter().enumerate() {
                     check_typed_value(item, item_annotation, &format!("{label}[{index}]"))?;
@@ -1433,16 +1463,16 @@ impl VmInstance {
         let public = matches!(function.visibility.as_str(), "export" | "construct");
         if public {
             for parameter in &function.parameters {
-                if let (Some(annotation), Some(value)) =
-                    (&parameter.annotation, scope.get_mut(&parameter.name))
+                let Some(value) = scope.get_mut(&parameter.name) else {
+                    continue;
+                };
+                if optional_none(parameter, value) {
+                    continue;
+                }
+                if let Some(annotation) = bound_parameter_annotation(parameter)
+                    .map_err(|_| VmExecutionError::new("invalid ABI annotation"))?
                 {
-                    let optional = parameter
-                        .default
-                        .as_ref()
-                        .is_some_and(|default| default["value_type"] == "none");
-                    if !(optional && matches!(value, VmValue::None)) {
-                        numeric_v2::bind_numeric_annotation(value, annotation, &self.heap)?;
-                    }
+                    numeric_v2::bind_numeric_annotation(value, &annotation, &self.heap)?;
                 }
             }
         }
@@ -1462,7 +1492,9 @@ impl VmInstance {
         }?;
         if public {
             if let Some(annotation) = &function.returns {
-                numeric_v2::bind_numeric_annotation(&mut result, annotation, &self.heap)?;
+                let annotation = parse_type_annotation(annotation)
+                    .ok_or_else(|| VmExecutionError::new("invalid ABI annotation"))?;
+                numeric_v2::bind_numeric_annotation(&mut result, &annotation, &self.heap)?;
             }
         }
         if typecheck {

@@ -283,13 +283,10 @@ fn square_root(v: &VmValue) -> Result<VmValue, VmExecutionError> {
 /// when one of its members changes type.
 pub(super) fn bind_numeric_annotation(
     value: &mut VmValue,
-    annotation: &str,
+    annotation: &TypeAnnotation,
     heap: &crate::heap::VmHeap,
 ) -> Result<(), VmExecutionError> {
-    let Some(annotation) = parse_type_annotation(annotation) else {
-        return Err(VmExecutionError::new("invalid ABI annotation"));
-    };
-    if let Some(updated) = promote(value, &annotation)? {
+    if let Some(updated) = promote(value, annotation)? {
         *value = heap.capture(updated)?;
     }
     Ok(())
