@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-tech-accounts"
-version = "0.2.1"
+version = "0.2.2"
 description = "Shared Ed25519 and hybrid ML-DSA-65 account and signing primitives for the Xian stack"
 readme = "README.md"
 license = "MIT"
