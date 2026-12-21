@@ -301,3 +301,19 @@ fn ordinary_format_specs_and_escapes_outside_the_spec_roundtrip() {
         roundtrip(expr);
     }
 }
+
+#[test]
+fn nested_strings_never_need_an_escaped_quote() {
+    // Inside an f-string expression the parser cannot read an escaped quote,
+    // so the canonical source of a nested string must choose a quote that
+    // needs none (it compiled to a parse error before).
+    for expression in [
+        r#"f'''{f"it's"}'''"#,
+        r#"f'''{f"it's {value}"}'''"#,
+        r#"f'''{"""it's "x" """}'''"#,
+        r#"f'''{data["it's"]}'''"#,
+        r#"f'''{data["""it's "x" """]}'''"#,
+    ] {
+        roundtrip(expression);
+    }
+}

@@ -66,8 +66,8 @@ pub(crate) fn authored_diagnostics(
         .any(|diagnostic| diagnostic.range.is_some())
     {
         let mut formatter = Formatter {
-            text: String::new(),
             origins: Some(Vec::new()),
+            ..Formatter::default()
         };
         formatter.statements(&module.body, 0, true);
         if let Some(origins) = formatter.origins {
@@ -87,6 +87,9 @@ pub(crate) fn format_expression(expression: &SyntaxExpression) -> String {
 struct Formatter {
     text: String,
     origins: Option<Vec<SourceOrigin>>,
+    /// Code inside an f-string field, where the parser cannot read a
+    /// backslash-escaped quote: strings there choose quotes that need none.
+    in_fstring_field: bool,
 }
 
 impl Formatter {
@@ -393,7 +396,8 @@ impl Formatter {
             }
             SyntaxExpression::Name { id, .. } => self.text.push_str(id),
             SyntaxExpression::Constant { value, .. } => {
-                self.text.push_str(&format_constant(value));
+                self.text
+                    .push_str(&format_constant(value, self.in_fstring_field));
             }
             SyntaxExpression::List { elements, .. } => {
                 self.text.push('[');
@@ -631,6 +635,16 @@ enum FStringPart<'a> {
 }
 
 impl FStringPart<'_> {
+    /// Whether a literal of this part would escape the delimiter's quote.
+    fn escapes_quote(&self, delimiter: &str) -> bool {
+        let quote = delimiter.chars().next().unwrap_or('\'');
+        match self {
+            Self::Literal(value, _) => value.contains(quote),
+            Self::Code(_) => false,
+            Self::Field { spec, .. } => spec.iter().any(|part| part.escapes_quote(delimiter)),
+        }
+    }
+
     fn uses_delimiter(&self, delimiter: &str) -> bool {
         match self {
             Self::Literal(..) => false,
@@ -803,7 +817,12 @@ impl Formatter {
         // Keep the established single-quote representation when it is safe.
         let delimiter = ["'", "\"", "\"\"\"", "'''"]
             .into_iter()
-            .find(|delimiter| parts.iter().all(|part| !part.uses_delimiter(delimiter)))
+            .find(|delimiter| {
+                parts.iter().all(|part| {
+                    !part.uses_delimiter(delimiter)
+                        && !(self.in_fstring_field && part.escapes_quote(delimiter))
+                })
+            })
             .unwrap_or("\"\"\"");
         self.write(format_args!("f{delimiter}"));
         for part in parts {
@@ -824,7 +843,7 @@ impl Formatter {
                 format_spec,
                 span,
             } => {
-                let mut code = self.fragment(value);
+                let mut code = self.field_fragment(value);
                 // An adjacent opening brace would be parsed as literal text.
                 if code.text.starts_with('{') {
                     let mut wrapped = self.empty_fragment();
@@ -885,7 +904,15 @@ impl Formatter {
         Self {
             text: String::new(),
             origins: self.origins.as_ref().map(|_| Vec::new()),
+            in_fstring_field: self.in_fstring_field,
         }
+    }
+
+    fn field_fragment(&self, expression: &SyntaxExpression) -> Self {
+        let mut formatter = self.empty_fragment();
+        formatter.in_fstring_field = true;
+        formatter.expression(expression);
+        formatter
     }
 
     fn fragment(&self, expression: &SyntaxExpression) -> Self {
@@ -929,7 +956,7 @@ fn escape_fstring_literal(value: &str, delimiter: &str) -> String {
     output
 }
 
-fn format_constant(constant: &SyntaxConstant) -> String {
+fn format_constant(constant: &SyntaxConstant, in_fstring_field: bool) -> String {
     match constant {
         SyntaxConstant::None => "None".to_string(),
         SyntaxConstant::Bool(value) => {
@@ -943,16 +970,17 @@ fn format_constant(constant: &SyntaxConstant) -> String {
         SyntaxConstant::Float(value) => format_float(*value),
         SyntaxConstant::Decimal(value) if value.contains('.') => value.clone(),
         SyntaxConstant::Decimal(value) => format!("{value}.0"),
+        SyntaxConstant::Str(value) if in_fstring_field => quote_field_string(value),
         SyntaxConstant::Str(value) => quote_string(value),
         SyntaxConstant::Bytes(value) => quote_bytes(value),
         SyntaxConstant::Tuple(values) => match values.as_slice() {
             [] => "()".to_string(),
-            [single] => format!("({},)", format_constant(single)),
+            [single] => format!("({},)", format_constant(single, in_fstring_field)),
             _ => format!(
                 "({})",
                 values
                     .iter()
-                    .map(format_constant)
+                    .map(|value| format_constant(value, in_fstring_field))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -962,9 +990,25 @@ fn format_constant(constant: &SyntaxConstant) -> String {
 
 fn quote_string(value: &str) -> String {
     if value.contains('\'') && !value.contains('"') {
-        return quote_string_with_delimiter(value, '"');
+        return quote_string_with_delimiter(value, "\"");
     }
-    quote_string_with_delimiter(value, '\'')
+    quote_string_with_delimiter(value, "'")
+}
+
+/// A string in an f-string field: with both quotes in it, a triple quote that
+/// needs no escaped quote, when one exists.
+fn quote_field_string(value: &str) -> String {
+    if !(value.contains('\'') && value.contains('"')) {
+        return quote_string(value);
+    }
+    // The parser cannot read a `'''` string inside a `"""` f-string field.
+    ["\"\"\"", "'''"]
+        .into_iter()
+        .find(|delimiter| !value.contains(delimiter) && !value.ends_with(&delimiter[..1]))
+        .map_or_else(
+            || quote_string(value),
+            |delimiter| quote_string_with_delimiter(value, delimiter),
+        )
 }
 
 fn quote_triple_string(value: &str) -> String {
@@ -987,14 +1031,15 @@ fn quote_triple_string(value: &str) -> String {
     format!("\"\"\"{content}\"\"\"")
 }
 
-fn quote_string_with_delimiter(value: &str, delimiter: char) -> String {
+/// `value` quoted with `delimiter`, which a one-character delimiter escapes.
+fn quote_string_with_delimiter(value: &str, delimiter: &str) -> String {
     let mut output = String::new();
-    output.push(delimiter);
+    output.push_str(delimiter);
     for character in value.chars() {
         match character {
             '\\' => output.push_str("\\\\"),
-            '\'' if delimiter == '\'' => output.push_str("\\'"),
-            '"' if delimiter == '"' => output.push_str("\\\""),
+            '\'' if delimiter == "'" => output.push_str("\\'"),
+            '"' if delimiter == "\"" => output.push_str("\\\""),
             '\n' => output.push_str("\\n"),
             '\r' => output.push_str("\\r"),
             '\t' => output.push_str("\\t"),
@@ -1004,7 +1049,7 @@ fn quote_string_with_delimiter(value: &str, delimiter: char) -> String {
             character => output.push(character),
         }
     }
-    output.push(delimiter);
+    output.push_str(delimiter);
     output
 }
 
