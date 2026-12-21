@@ -2,6 +2,7 @@ from copy import deepcopy
 
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 from xian_runtime_types.decimal import ContractingDecimal
+from xian_vm_core import MAX_STORAGE_KEY_BYTES
 
 from contracting import constants
 from contracting.storage.driver import Driver
@@ -242,8 +243,9 @@ class Hash(Datum):
             assert constants.DELIMITER not in key, "Illegal delimiter in key."
             assert constants.INDEX_SEPARATOR not in key, "Illegal separator in key."
 
-        assert len(key) <= constants.MAX_KEY_SIZE, (
-            f"Key is too long ({len(key)}). Max is {constants.MAX_KEY_SIZE}."
+        length = len(key.encode("utf-8"))
+        assert length <= MAX_STORAGE_KEY_BYTES, (
+            f"Key is too long ({length}). Max is {MAX_STORAGE_KEY_BYTES}."
         )
         return key
 

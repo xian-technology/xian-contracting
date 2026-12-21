@@ -8,9 +8,9 @@
 use crate::{VmBudget, VmExecutionError};
 use std::collections::HashMap;
 
-/// `contracting.constants.WRITE_COST_PER_BYTE`: the raw cost of one encoded
-/// byte (key and value) a host syscall writes. Host writes have no write cap
-/// and do not count towards the VM meter's written bytes.
+/// The raw cost of one encoded byte (key and value) a host syscall writes.
+/// Host writes have no write cap and do not count towards the VM meter's
+/// written bytes.
 pub(crate) const HOST_WRITE_COST_PER_BYTE: u64 = 25;
 
 /// A host failure, reported as `VmRuntimeExecutionError`.

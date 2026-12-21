@@ -425,6 +425,19 @@ class TestHash(ORMTestCase):
         with self.assertRaises(Exception):
             h[key]
 
+    def test_key_limit_matches_the_vm_storage_key_limit(self):
+        # The VM refuses a hash key over MAX_STORAGE_KEY_BYTES encoded bytes,
+        # on reads as well as writes, before building the storage key.
+        h = Hash("blah", "scoob", driver=self.driver)
+        for key in ("a" * 512, "é" * 256, ("a" * 300, "b" * 211)):
+            with self.assertRaisesRegex(AssertionError, r"Key is too long \(512\)\. Max is 511\."):
+                h[key]
+            with self.assertRaisesRegex(AssertionError, r"Max is 511\."):
+                h[key] = 1
+        # The whole storage key "blah.scoob:<key>" is 511 bytes.
+        h["a" * 500] = 1
+        self.assertEqual(h["a" * 500], 1)
+
     def test_getitem_returns_default_value_if_none(self):
         contract = "blah"
         name = "scoob"

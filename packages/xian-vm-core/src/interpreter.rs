@@ -1672,11 +1672,6 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct SyscallRecordingHost {
-        syscalls: Vec<(String, Vec<VmValue>, Vec<(String, VmValue)>)>,
-    }
-
-    #[derive(Default)]
     struct AssignmentMeteringHost {
         budget: Option<u64>,
         raw_cost: u64,
@@ -1708,27 +1703,6 @@ mod tests {
                 "transfer" => Ok(VmValue::Bool(true)),
                 "balance_of" => Ok(vm_int(77)),
                 _ => Ok(VmValue::None),
-            }
-        }
-    }
-
-    impl VmHost for SyscallRecordingHost {
-        fn handle_syscall(
-            &mut self,
-            syscall_id: &str,
-            args: Vec<VmValue>,
-            kwargs: Vec<(String, VmValue)>,
-        ) -> Result<VmValue, VmExecutionError> {
-            self.syscalls
-                .push((syscall_id.to_owned(), args.clone(), kwargs.clone()));
-            match syscall_id {
-                "zk.verify_groth16" => Ok(VmValue::Bool(true)),
-                "zk.shielded_output_payload_hash" => {
-                    Ok(VmValue::String("0x".to_owned() + &"ab".repeat(32)))
-                }
-                other => Err(VmExecutionError::new(format!(
-                    "unexpected syscall '{other}'"
-                ))),
             }
         }
     }

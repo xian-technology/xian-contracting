@@ -10,8 +10,8 @@ use crate::stored_value_encoder::encode_stored_value;
 use crate::{VmExecutionError, VmValue};
 use sha3::{Digest, Sha3_256};
 
-/// `contracting.constants.CODE_HASH_COST_PER_BYTE`: the raw chi per byte
-/// `code_hash` hashes, charged before hashing (`hashlib.sha3`'s rate).
+/// The raw chi per byte `code_hash` hashes, charged before hashing
+/// (`hashlib.sha3`'s rate).
 const CODE_HASH_COST_PER_BYTE: u64 = 4;
 
 /// `contract.info`'s fields after the name, and the variables they read.
