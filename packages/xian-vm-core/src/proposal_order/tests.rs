@@ -2,7 +2,9 @@ use super::*;
 
 fn include(order: &mut ProposalOrder<u64>, sender: &str, nonce: u64, compact: bool) -> bool {
     order
-        .try_include(sender, nonce, compact, nonce, |_| Ok::<_, ()>(None))
+        .try_include(sender, nonce, compact, Gap::Allow, nonce, |_| {
+            Ok::<_, ()>(None)
+        })
         .unwrap()
 }
 
@@ -51,7 +53,7 @@ fn each_jump_is_bounded_and_insertion_preserves_the_original_transaction() {
         (2051, "too far", false),
         (2050, "three", true),
     ] {
-        let result = order.try_include("a", nonce, true, raw, |sender| {
+        let result = order.try_include("a", nonce, true, Gap::Allow, raw, |sender| {
             assert_eq!(sender, "a");
             reads += 1;
             Ok::<_, ()>(Some(2))
@@ -66,10 +68,45 @@ fn each_jump_is_bounded_and_insertion_preserves_the_original_transaction() {
 fn failed_parent_read_is_propagated_and_never_cached() {
     let mut order = ProposalOrder::default();
     assert_eq!(
-        order.try_include("a", 0, true, 0, |_| Err("offline")),
+        order.try_include("a", 0, true, Gap::Allow, 0, |_| Err("offline")),
         Err("offline")
     );
     assert!(include(&mut order, "a", 1, true));
     assert!(include(&mut order, "a", 0, true));
     assert_eq!(order.finish(), [0, 1]);
+}
+
+fn offer(order: &mut ProposalOrder<u64>, nonce: u64, compact: bool, gap: Gap) -> bool {
+    order
+        .try_include("a", nonce, compact, gap, nonce, |_| Ok::<_, ()>(Some(4)))
+        .unwrap()
+}
+
+#[test]
+fn a_held_transaction_waits_for_the_missing_nonce() {
+    for compact in [false, true] {
+        let mut order = ProposalOrder::default();
+        assert!(!offer(&mut order, 6, compact, Gap::Hold));
+        assert!(offer(&mut order, 5, compact, Gap::Hold));
+        assert!(offer(&mut order, 6, compact, Gap::Hold));
+        assert!(!offer(&mut order, 8, compact, Gap::Hold));
+        assert!(offer(&mut order, 8, compact, Gap::Allow));
+        // Below an included gap is not a new gap.
+        assert!(offer(&mut order, 7, compact, Gap::Hold) == compact);
+        assert!(!offer(&mut order, 8, compact, Gap::Hold));
+        assert!(offer(&mut order, 9, compact, Gap::Hold));
+    }
+}
+
+#[test]
+fn a_held_first_nonce_is_zero() {
+    let mut order = ProposalOrder::default();
+    let mut first = |nonce, gap| {
+        order
+            .try_include("new", nonce, false, gap, nonce, |_| Ok::<_, ()>(None))
+            .unwrap()
+    };
+    assert!(!first(1, Gap::Hold));
+    assert!(first(0, Gap::Hold));
+    assert!(first(1, Gap::Hold));
 }

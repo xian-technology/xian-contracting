@@ -18,7 +18,7 @@ pub use crate::committed_store::CommittedStore;
 pub use crate::live_admission::{
     check as check_live, check_chi, check_reservation, nonce_key, validate_nonce,
 };
-pub use crate::proposal_order::ProposalOrder;
+pub use crate::proposal_order::{Gap, ProposalOrder};
 pub use crate::receipt_wire::{bytes_repr, encode_receipt, value as write_abci_json};
 pub use crate::rendering::escape_character;
 pub use crate::settlement::Stop;

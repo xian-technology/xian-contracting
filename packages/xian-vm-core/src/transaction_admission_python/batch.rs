@@ -1,7 +1,7 @@
 //! Batch admission owns only a single pass. Re-read policy, authority and
 //! the committed nonces on every pass, including after a cache hit.
 use crate::live_admission::validate_nonce;
-use crate::proposal_order::ProposalOrder;
+use crate::proposal_order::{Gap, ProposalOrder};
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{IntoPyDict, PyBytes, PyDict};
@@ -162,10 +162,11 @@ impl Packing {
         tx: &Bound<'_, PyAny>,
         raw: Bound<'_, PyBytes>,
         compact: bool,
+        gap: Gap,
     ) -> PyResult<bool> {
         let result = identity(tx).and_then(|(sender, nonce)| {
             self.order
-                .try_include(&sender, nonce, compact, raw.unbind(), |sender| {
+                .try_include(&sender, nonce, compact, gap, raw.unbind(), |sender| {
                     batch.get_nonce.call1((sender,))?.extract()
                 })
         });
@@ -180,6 +181,7 @@ impl Packing {
         batch: &Batch<'_>,
         raw: Bound<'_, PyBytes>,
         compact_prefix: &[u8],
+        gap: Gap,
     ) -> PyResult<&'static str> {
         let size = raw.as_bytes().len();
         if size as i64 > self.bytes_left {
@@ -192,7 +194,7 @@ impl Packing {
             Err(e) => return Err(e),
         };
         let compact = raw.as_bytes().starts_with(compact_prefix);
-        if !self.try_include(batch, &tx, raw, compact)? {
+        if !self.try_include(batch, &tx, raw, compact, gap)? {
             return Ok("skipped_nonce");
         }
         batch.accept.call1((&tx,))?;
@@ -218,12 +220,15 @@ fn candidate<'py>(
 }
 
 /// Fit a batch in priority order, retaining the original immutable bytes.
+/// `hold` runs parallel to `raws`: a held candidate may not skip a nonce.
 #[pyfunction]
+#[pyo3(signature = (raws, batch, byte_limit, compact_prefix, hold=Vec::new()))]
 fn select_proposal(
     raws: &Bound<'_, PyAny>,
     batch: Batch<'_>,
     byte_limit: i64,
     compact_prefix: &[u8],
+    hold: Vec<bool>,
 ) -> PyResult<(Vec<Raw>, Py<PyDict>)> {
     // The rejection summary preserves first occurrence order.
     let mut counts = Vec::<(&str, usize)>::new();
@@ -232,11 +237,15 @@ fn select_proposal(
         chi_left: batch.chi_limit,
         ..Packing::default()
     };
-    for raw in raws.try_iter()? {
+    for (index, raw) in raws.try_iter()?.enumerate() {
         if packing.full() {
             break;
         }
-        let reason = packing.consider(&batch, raw?.cast_into::<PyBytes>()?, compact_prefix)?;
+        let gap = match hold.get(index) {
+            Some(true) => Gap::Hold,
+            _ => Gap::Allow,
+        };
+        let reason = packing.consider(&batch, raw?.cast_into::<PyBytes>()?, compact_prefix, gap)?;
         if let Some((_, count)) = counts.iter_mut().find(|(key, _)| *key == reason) {
             *count += 1;
         } else {

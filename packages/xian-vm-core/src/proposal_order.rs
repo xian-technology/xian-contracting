@@ -4,6 +4,25 @@ use crate::live_admission::validate_nonce;
 use std::cmp::Ordering;
 use std::collections::{hash_map::Entry, BTreeMap, HashMap};
 
+/// Whether a candidate may skip nonces after its sender's previous one.
+/// Proposal policy only: block validation still permits any bounded jump.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Gap {
+    Allow,
+    /// Wait for the missing nonce; a sender's first nonce is zero.
+    Hold,
+}
+
+impl Gap {
+    fn permits(self, nonce: u64, previous: Option<u64>) -> bool {
+        match (self, previous) {
+            (Gap::Allow, _) => true,
+            (Gap::Hold, None) => nonce == 0,
+            (Gap::Hold, Some(previous)) => nonce.checked_sub(1) == Some(previous),
+        }
+    }
+}
+
 /// Owns the original transactions, without cloning or re-encoding them.
 pub struct ProposalOrder<Raw> {
     latest: HashMap<String, Option<u64>>,
@@ -32,6 +51,7 @@ impl<Raw> ProposalOrder<Raw> {
         sender: &str,
         nonce: u64,
         compact: bool,
+        gap: Gap,
         raw: Raw,
         get_nonce: impl FnOnce(&str) -> Result<Option<u64>, E>,
     ) -> Result<bool, E> {
@@ -43,14 +63,14 @@ impl<Raw> ProposalOrder<Raw> {
             Entry::Vacant(slot) => slot.insert(get_nonce(sender)?),
         };
         if !compact {
-            if validate_nonce(nonce, *latest).is_err() {
+            if validate_nonce(nonce, *latest).is_err() || !gap.permits(nonce, *latest) {
                 return Ok(false);
             }
             *latest = Some(nonce);
             self.selected.push(raw);
         } else {
             let committed = *latest;
-            if !self.can_insert(committed, nonce) {
+            if !self.can_insert(committed, nonce, gap) {
                 return Ok(false);
             }
             self.sender.get_or_insert_with(|| sender.to_owned());
@@ -59,12 +79,14 @@ impl<Raw> ProposalOrder<Raw> {
         Ok(true)
     }
 
-    fn can_insert(&self, latest: Option<u64>, nonce: u64) -> bool {
+    fn can_insert(&self, latest: Option<u64>, nonce: u64, gap: Gap) -> bool {
         let Some((&highest, _)) = self.spends.last_key_value() else {
-            return validate_nonce(nonce, latest).is_ok();
+            return validate_nonce(nonce, latest).is_ok() && gap.permits(nonce, latest);
         };
         match nonce.cmp(&highest) {
-            Ordering::Greater => validate_nonce(nonce, Some(highest)).is_ok(),
+            Ordering::Greater => {
+                validate_nonce(nonce, Some(highest)).is_ok() && gap.permits(nonce, Some(highest))
+            }
             Ordering::Equal => false,
             // Inserting between validated endpoints only shortens jumps.
             Ordering::Less => latest.is_none_or(|n| nonce > n) && !self.spends.contains_key(&nonce),
