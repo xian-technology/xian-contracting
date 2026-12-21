@@ -78,6 +78,7 @@
         "exports": [
           "key_is_valid",
           "verify",
+          "verify_account",
           "verify_ml_dsa_65"
         ]
       },
@@ -389,6 +390,12 @@
       {
         "binding": "crypto.verify",
         "id": "crypto.ed25519_verify",
+        "kind": "syscall",
+        "category": "crypto"
+      },
+      {
+        "binding": "crypto.verify_account",
+        "id": "crypto.account_verify",
         "kind": "syscall",
         "category": "crypto"
       },
@@ -1212,6 +1219,15 @@
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
         "tests/unit/test_ir_lowering.py"
+      ]
+    },
+    {
+      "id": "api.crypto.verify_account",
+      "kind": "syscall",
+      "implementation": "declared",
+      "reason": "Declared public surface; direct behavioral cases are listed separately.",
+      "existing_test_files": [
+        "tests/integration/test_vm_account_proof.py"
       ]
     },
     {

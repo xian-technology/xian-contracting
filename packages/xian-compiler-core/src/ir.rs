@@ -239,6 +239,12 @@ pub const HOST_BINDINGS: &[HostBinding] = &[
         "crypto",
     ),
     host_binding(
+        "crypto.verify_account",
+        "crypto.account_verify",
+        "syscall",
+        "crypto",
+    ),
+    host_binding(
         "crypto.verify_ml_dsa_65",
         "crypto.ml_dsa_65_verify",
         "syscall",
@@ -1098,6 +1104,10 @@ impl<'a> IrLowerer<'a> {
             return None;
         }
         let path = self.canonical_dotted_path(expression)?;
+        if path == "crypto.verify_account" && self.vm_profile != crate::constants::XIAN_VM_V2_PROFILE
+        {
+            return None;
+        }
         let spec = resolve_host_binding(&path)?;
         self.host_dependencies.insert(spec.id.to_string(), spec);
         Some(spec)

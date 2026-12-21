@@ -205,6 +205,21 @@ mod services {
     use crate::{ValidatedModuleIr, VmExecutionError, VmValue};
 
     impl HostServices for BlockHost<'_> {
+        fn account_record(&mut self, owner: &str) -> Result<Option<VmValue>, VmExecutionError> {
+            use crate::account_policy::{policy_version, record_key, POLICY_KEY};
+            // Authority comes from the node view, never contract-local writes.
+            let policy = self
+                .view
+                .get(POLICY_KEY)
+                .map_err(|e| self.halt(super::fault(e)))?;
+            if policy.as_ref().and_then(policy_version).is_none() {
+                return Ok(None);
+            }
+            self.view
+                .get(&record_key(owner))
+                .map_err(|e| self.halt(super::fault(e)))
+        }
+
         fn legacy_signature_allowed(&mut self, owner: &str) -> Result<bool, VmExecutionError> {
             use crate::account_policy::{allows_classical, record_key, POLICY_KEY};
             // Only consensus state can select an authority. Ignore contract-local

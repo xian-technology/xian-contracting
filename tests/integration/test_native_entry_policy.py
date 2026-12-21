@@ -4,12 +4,12 @@ import hashlib
 
 import pytest
 from xian_vm_core import runtime_info
-from tests.vm_calls import execute_contract
 
 from contracting import constants
 from contracting.artifacts import compile_contract_source
 from contracting.local import ContractingClient
 from contracting.storage.driver import Driver
+from tests.vm_calls import execute_contract
 
 PROFILES = ("xian_vm_v2",)
 ENTRY_SOURCE = """stored = Variable()
@@ -77,7 +77,7 @@ def assert_rejected(result):
 
 
 def test_only_the_v2_profile_has_an_execution_revision():
-    assert runtime_info("xian_vm_v2")["execution_revision"] == "xvm-execution-21"
+    assert runtime_info("xian_vm_v2")["execution_revision"] == "xvm-execution-22"
     # V1 execution was removed from current code (it replays on its pinned release).
     with pytest.raises(ValueError, match="unknown VM profile"):
         runtime_info("xian_vm_v1")

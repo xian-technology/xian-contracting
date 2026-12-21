@@ -21,6 +21,8 @@ pub(crate) fn not_owner() -> VmExecutionError {
 }
 
 pub(crate) trait HostServices {
+    fn account_record(&mut self, owner: &str) -> Result<Option<VmValue>, VmExecutionError>;
+
     fn legacy_signature_allowed(&mut self, owner: &str) -> Result<bool, VmExecutionError>;
 
     /// The IR JSON text of `module`, or `None` when it has none.
@@ -79,6 +81,10 @@ pub(crate) trait HostServices {
 /// A host lent to a nested execution (a contract's constructor during its
 /// deployment), which reads and stages through it for its duration.
 impl<H: HostServices + ?Sized> HostServices for &mut H {
+    fn account_record(&mut self, owner: &str) -> Result<Option<VmValue>, VmExecutionError> {
+        (**self).account_record(owner)
+    }
+
     fn legacy_signature_allowed(&mut self, owner: &str) -> Result<bool, VmExecutionError> {
         (**self).legacy_signature_allowed(owner)
     }
@@ -402,6 +408,10 @@ impl<H: HostServices> BundleExecutor<H> {
 }
 
 impl<H: HostServices> VmHost for BundleExecutor<H> {
+    fn account_record(&mut self, owner: &str) -> Result<Option<VmValue>, VmExecutionError> {
+        self.host.account_record(owner)
+    }
+
     fn legacy_signature_allowed(&mut self, owner: &str) -> Result<bool, VmExecutionError> {
         self.host.legacy_signature_allowed(owner)
     }

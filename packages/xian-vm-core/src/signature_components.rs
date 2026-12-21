@@ -12,7 +12,6 @@ pub(crate) fn ml_dsa_65(
 
 /// The node supplies public keys from a validated account record, and the
 /// framed transcript. Both components authenticate exactly that message.
-#[cfg(any(feature = "python-extension", feature = "validator"))]
 pub fn account(ed: &[u8], pq: &[u8], message: &[u8], proofs: &[u8]) -> bool {
     use ed25519_dalek::{Signature, VerifyingKey};
     let Some((ed_sig, pq_sig)) = proofs.split_at_checked(64) else {

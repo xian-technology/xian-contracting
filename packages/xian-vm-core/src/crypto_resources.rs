@@ -42,6 +42,7 @@ pub(super) fn dispatch(
         return Some(hash_call(algorithm, input, args, kwargs, host));
     }
     match id {
+        "crypto.account_verify" => Some(verify_account(args, kwargs, host)),
         "crypto.ed25519_verify" => Some(verify_call(args, kwargs, host)),
         "crypto.ml_dsa_65_verify" => Some(verify_ml_dsa_65(args, kwargs, host)),
         "crypto.key_is_valid" => Some(key_is_valid(args, kwargs)),
@@ -289,6 +290,104 @@ fn key_is_valid(args: &[VmValue], kwargs: &[(String, VmValue)]) -> Result<VmValu
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
         ))
     })
+}
+
+fn verify_account(
+    args: &[VmValue],
+    kwargs: &[(String, VmValue)],
+    host: &mut dyn VmHost,
+) -> Result<VmValue> {
+    let ([owner, message, signature], []) = (args, kwargs) else {
+        return Err(VmExecutionError::new(
+            "crypto.verify_account() expects three positional arguments",
+        ));
+    };
+    with_string(owner, |owner| {
+        with_string(message, |msg| {
+            with_string(signature, |sig| {
+                limit(msg.len(), 65536, "account message")?;
+                // Reserve both signature checks, bounded registry reads and frame decoding first.
+                host.charge_execution_cost(VERIFY_FIXED_WORK + 550_000 + 8 * msg.len() as u64)?;
+                let mut handle = [0; 32];
+                if !decode_lower_hex(owner, &mut handle) || sig.len() != ACCOUNT_FRAME_BYTES * 2 {
+                    return Ok(VmValue::Bool(false));
+                }
+                let valid = host.account_record(owner)?.is_some_and(|record| {
+                    account_proof(&record, &handle, msg.as_bytes(), sig).unwrap_or(false)
+                });
+                Ok(VmValue::Bool(valid))
+            })
+        })
+    })
+}
+
+const ACCOUNT_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
+const ACCOUNT_FRAME_BYTES: usize = ACCOUNT_TAG.len() + 8 + 64 + 3309;
+
+fn account_field<'a>(value: &'a VmValue, name: &str, size: usize) -> Option<&'a VmValue> {
+    let VmValue::Dict(entries) = value else {
+        return None;
+    };
+    if entries.len() != size {
+        return None;
+    }
+    entries
+        .iter()
+        .find_map(|(k, v)| matches!(k,VmValue::String(s) if s == name).then_some(v))
+}
+
+// The registry validates both key pairs on admission. Only the active pair
+// and current epoch enter this transcript (xian_accounts.hybrid.signing_transcript).
+fn account_proof(
+    record: &VmValue,
+    owner: &[u8; 32],
+    message: &[u8],
+    signature: &str,
+) -> Option<bool> {
+    use num_traits::ToPrimitive;
+    let VmValue::Int(version) = account_field(record, "version", 4)? else {
+        return None;
+    };
+    let VmValue::Int(epoch) = account_field(record, "epoch", 4)? else {
+        return None;
+    };
+    let epoch = epoch.to_u64()?.to_be_bytes();
+    let active = account_field(record, "active", 4)?;
+    account_field(record, "recovery", 4)?;
+    let VmValue::String(ed) = account_field(active, "ed25519", 2)? else {
+        return None;
+    };
+    let VmValue::String(pq) = account_field(active, "ml_dsa_65", 2)? else {
+        return None;
+    };
+    let (mut ed_bytes, mut pq_bytes, mut proof) = ([0; 32], [0; 1952], [0; ACCOUNT_FRAME_BYTES]);
+    if version.to_u64()? != 1
+        || !decode_lower_hex(ed, &mut ed_bytes)
+        || !decode_lower_hex(pq, &mut pq_bytes)
+        || !decode_lower_hex(signature, &mut proof)
+    {
+        return None;
+    }
+    let components = proof.strip_prefix(ACCOUNT_TAG)?.strip_prefix(&epoch)?;
+    let domain = b"XIAN-CONTRACT-PROOF\0\x01";
+    let size = (domain.len() + owner.len() + message.len()) as u32;
+    let transcript = [
+        b"XIAN-ACCOUNT-TX\0\x01\x01\x0btransaction".as_slice(),
+        &epoch,
+        &ed_bytes,
+        &pq_bytes,
+        &size.to_be_bytes(),
+        domain,
+        owner,
+        message,
+    ]
+    .concat();
+    Some(crate::signature_components::account(
+        &ed_bytes,
+        &pq_bytes,
+        &transcript,
+        components,
+    ))
 }
 
 #[cfg(test)]

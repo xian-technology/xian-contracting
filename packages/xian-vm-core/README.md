@@ -75,7 +75,7 @@ call preparation, lifecycle fees, isolated views and simulation estimates.
 
 The chain selects a profile for artifact admission and execution. Every module
 in a call uses that profile. `runtime_info(vm_profile="xian_vm_v2")` reports
-execution revision `xvm-execution-21`, bytecode version `xvm-2` and gas schedule
+execution revision `xvm-execution-22`, bytecode version `xvm-2` and gas schedule
 `xvm-gas-8`. It also reports the admission revision of the compiler linked
 into the VM. Every execution entry point runs V2. `runtime_info` and
 `supports_execution_policy` know only `xian_vm_v2`. The interpreter has no
@@ -463,6 +463,17 @@ They omit caller/signer identifiers,
 arguments, return values, storage contents and exception text. Diagnostic sink
 errors are ignored so a closed stderr cannot change execution results or chi.
 These timestamps are operator metadata; they are never part of VM outputs.
+
+### Contract account proofs in execution revision 22
+
+`crypto.verify_account(owner, msg, signature)` uses the node-owned registry
+view under account policy v1 or v2. The lowercase 64-hex owner identifies
+the record. Its active key pair and epoch authenticate the 3,401-byte hybrid
+frame supplied in lowercase hex. Missing authority or a mismatched proof
+returns `False`. The signed payload is `XIAN-CONTRACT-PROOF`, bytes 00 01,
+the decoded owner and the UTF-8 message (up to 65,536 bytes). The caller
+must bind the chain, contract, purpose, terms, deadline and nonce. The host
+reserves 645,000 raw units plus 8 per message byte before decoding the proof.
 
 ### Account authorization in execution revision 16
 

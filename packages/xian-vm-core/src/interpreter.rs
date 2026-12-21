@@ -627,6 +627,11 @@ pub(crate) fn charge_scan_entry(
 }
 
 pub trait VmHost {
+    /// No registry proof can be authorized by a stateless interpreter.
+    fn account_record(&mut self, _owner: &str) -> Result<Option<VmValue>, VmExecutionError> {
+        Ok(None)
+    }
+
     /// Standalone interpreters without chain state use the classical profile.
     /// The transaction engine checks the committed policy and enrollment.
     fn legacy_signature_allowed(&mut self, _owner: &str) -> Result<bool, VmExecutionError> {

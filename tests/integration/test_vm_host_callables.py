@@ -26,6 +26,7 @@ CALLABLE_BINDINGS = (
     "hashlib.sha256_hex",
     "crypto.verify",
     "matrict.verify",
+    "crypto.verify_account",
     "crypto.verify_ml_dsa_65",
     "crypto.key_is_valid",
     "importlib.import_module",

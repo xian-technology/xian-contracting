@@ -112,8 +112,8 @@ test("contract metadata gives the call forms", async () => {
 test("helpers: canonical decimals and runtime info", () => {
   assert.equal(canonicalDecimal("1.50"), "1.5");
   assert.throws(() => canonicalDecimal("abc"));
-  assert.equal(JSON.parse(runtimeInfo()).execution_revision, "xvm-execution-21");
-  assert.equal(JSON.parse(runtimeInfo()).compiler_admission_revision, "xian-admission-9");
+  assert.equal(JSON.parse(runtimeInfo()).execution_revision, "xvm-execution-22");
+  assert.equal(JSON.parse(runtimeInfo()).compiler_admission_revision, "xian-admission-10");
   assert.equal(JSON.parse(runtimeInfo()).zk, false);
   assert.equal(JSON.parse(runtimeInfo()).matrict, true);
 });

@@ -148,6 +148,14 @@ static CATALOG: &[(&str, CodeMetadata)] = &[
         },
     ),
     (
+        "crypto.verify_account",
+        CodeMetadata {
+            name: "verify_account",
+            args: &["owner", "msg", "signature"],
+            function: true,
+        },
+    ),
+    (
         "crypto.verify_ml_dsa_65",
         CodeMetadata {
             name: "verify_ml_dsa_65",
@@ -819,7 +827,7 @@ mod tests {
             "importlib.Var",
         ];
         let bindings = host_callables::catalog_bindings().collect::<Vec<_>>();
-        assert_eq!(bindings.len(), 37);
+        assert_eq!(bindings.len(), 38);
         for binding in bindings {
             assert_ne!(
                 named(binding).is_some(),
