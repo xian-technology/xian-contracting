@@ -34,7 +34,8 @@ def test_workspace_contract_corpus_recompiles_from_its_canonical_source(profile)
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["matched"] > 100
+    # This repository alone holds about 75 contracts; sibling checkouts add more.
+    assert json.loads(result.stdout)["matched"] > 50
 
 
 @pytest.mark.parametrize("case", GRAMMAR_CASES, ids=lambda case: case["id"])
