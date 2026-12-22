@@ -5,6 +5,7 @@
 //! the module is validated, and every instance shares them together with the
 //! IR itself instead of cloning or re-deriving them per instantiation or call.
 //! Charges stay exactly those of [`function_entry_gas_cost`].
+use super::type_annotations::Annotations;
 use super::*;
 use std::sync::Arc;
 
@@ -86,6 +87,8 @@ pub(crate) struct FunctionFacts {
     /// `None` when the analysis failed; defining the function then repeats the
     /// analysis to raise its error at the same point as before.
     locals: Option<LexicalBindings>,
+    /// Annotations of a public function, unless one does not parse.
+    annotations: Option<Annotations>,
 }
 
 impl FunctionFacts {
@@ -95,8 +98,16 @@ impl FunctionFacts {
             locals: lexical_scopes::function_bindings(function)
                 .ok()
                 .map(Arc::new),
+            annotations: is_public(function)
+                .then(|| Annotations::of(function))
+                .flatten(),
         }
     }
+}
+
+/// Whether callers outside the contract reach the function.
+fn is_public(function: &FunctionIr) -> bool {
+    matches!(function.visibility.as_str(), "export" | "construct")
 }
 
 /// One function of a validated module. Cloning it shares the module's IR.
@@ -122,6 +133,17 @@ impl DefinedFunction {
         match &self.module.function_facts(self.index).locals {
             Some(locals) => Ok(Arc::clone(locals)),
             None => lexical_scopes::function_bindings(self).map(Arc::new),
+        }
+    }
+
+    /// The annotations a public function's calls apply; `None` for others.
+    pub(super) fn annotations(&self) -> Result<Option<&Annotations>, VmExecutionError> {
+        if !is_public(self) {
+            return Ok(None);
+        }
+        match &self.module.function_facts(self.index).annotations {
+            Some(annotations) => Ok(Some(annotations)),
+            None => Err(VmExecutionError::new("invalid ABI annotation")),
         }
     }
 
