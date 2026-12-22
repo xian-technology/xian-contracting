@@ -66,6 +66,9 @@ def ping():
             "con_bad.name",
             "con_bad:name",
             "con_bad name",
+            "con_badÉname",
+            "con_bad９name",
+            "con_bad\n",
         ):
             output = e.execute(
                 **SUBMIT_CONTRACT,
@@ -125,25 +128,79 @@ def ping():
         self.assertEqual(json.loads(str(output["result"]).splitlines()[-1]), diagnostics)
         self.assertIsNone(self.d.get_contract_ir(name))
 
-    def test_submission_rejects_invalid_owner_type(self):
-        e = NativeExecutor(driver=self.d, metering=False)
+    def test_system_deployment_still_requires_a_lowercase_initial(self):
+        for name in ("_private", "1abc", "Äbc", "Abc"):
+            with self.subTest(name=name):
+                result = self.client.executor.execute(
+                    sender="sys",
+                    contract_name="submission",
+                    function_name="submit_contract",
+                    kwargs={"name": name, "code": "@export\ndef ping():\n    return 1\n"},
+                )
+                self.assertEqual(result["status_code"], 1)
+                self.assertIn("start with a lowercase ASCII letter", str(result["result"]))
 
-        code = """@export
-def ping():
-    return 1
-"""
-
-        output = e.execute(
-            **SUBMIT_CONTRACT,
-            kwargs={
-                "name": "con_valid_name",
-                "code": code,
-                "owner": 7,
-            },
+    def test_constructor_arguments_default_only_for_none(self):
+        code = (
+            "value = Variable()\n"
+            "@construct\ndef seed(n: int = 5):\n    value.set(n)\n"
+            "@export\ndef read():\n    return value.get()\n"
         )
+        for index, (args, expected) in enumerate(((None, 5), ({}, 5), ({"n": 0}, 0), (False, None))):
+            name = f"con_args_{index}"
+            with self.subTest(args=args):
+                result = self.client.executor.execute(
+                    **SUBMIT_CONTRACT,
+                    kwargs={"name": name, "code": code, "constructor_args": args},
+                    auto_commit=True,
+                )
+                if expected is None:
+                    self.assertEqual(result["status_code"], 1)
+                    self.assertIn("constructor_args must be a dict", str(result["result"]))
+                    self.assertIsNone(self.d.get_contract_source(name))
+                else:
+                    self.assertEqual(result["status_code"], 0, result["result"])
+                    self.assertEqual(self.d.get(f"{name}.value"), expected)
 
-        self.assertEqual(output["status_code"], 1)
-        self.assertIsNone(self.d.get_contract_source("con_valid_name"))
+    def test_invalid_runtime_owner_cannot_be_installed_or_transferred(self):
+        code = "@export\ndef ping():\n    return 1\n"
+        self.client.submit(code, name="con_owned", owner="stu")
+        invalid = (7, "", " ", "\t\n", "\u00a0", "\u3000alice", "con_owner\n", "a" * 64 + " ")
+        for index, owner in enumerate(invalid):
+            with self.subTest(deploy=owner):
+                name = f"con_new_{index}"
+                deployed = self.client.executor.execute(
+                    **SUBMIT_CONTRACT,
+                    kwargs={"name": name, "code": code, "owner": owner},
+                    auto_commit=True,
+                )
+                self.assertEqual(deployed["status_code"], 1)
+                self.assertIn("Owner", str(deployed["result"]))
+                self.assertFalse(deployed["events"])
+                self.assertIsNone(self.d.get_contract_source(name))
+
+            with self.subTest(transfer=owner):
+                changed = self.client.executor.execute(
+                    sender="stu",
+                    contract_name="submission",
+                    function_name="change_owner",
+                    kwargs={"contract": "con_owned", "new_owner": owner},
+                    auto_commit=True,
+                )
+                self.assertEqual(changed["status_code"], 1)
+                self.assertIn("New owner", str(changed["result"]))
+                self.assertFalse(changed["events"])
+                self.assertEqual(self.d.get("con_owned.__owner__"), "stu")
+
+    def test_runtime_owner_can_be_a_key_or_contract_name(self):
+        key = "09ab" * 16
+        name = "con_" + "a1_" * 20
+        self.client.submit("@export\ndef ping():\n    return 1\n", name=name, owner=key)
+        self.assertEqual(self.d.get(f"{name}.__owner__"), key)
+        self.client.get_contract_proxy("submission").change_owner(
+            contract=name, new_owner="con_owner", signer=key
+        )
+        self.assertEqual(self.d.get(f"{name}.__owner__"), "con_owner")
 
     def test_change_developer_rejects_empty_string(self):
         e = NativeExecutor(driver=self.d, metering=False)

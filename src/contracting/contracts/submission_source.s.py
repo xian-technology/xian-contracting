@@ -2,7 +2,7 @@ ContractDeployedEvent = LogEvent(
     "ContractDeployed",
     {
         "name": {"type": str, "idx": True},
-        "owner": {"type": str},
+        "owner": str,
         "developer": {"type": str, "idx": True},
     },
 )
@@ -11,31 +11,19 @@ ContractOwnerChangedEvent = LogEvent(
     "ContractOwnerChanged",
     {
         "contract": {"type": str, "idx": True},
-        "previous_owner": {"type": str},
+        "previous_owner": str,
         "new_owner": {"type": str, "idx": True},
     },
 )
 
 
-def assert_safe_contract_name(name: str):
-    assert isinstance(name, str) and name != "", (
-        "Contract name must be a non-empty string!"
-    )
-    if ctx.caller != "sys":
-        assert name.startswith("con_"), "Contract must start with con_!"
-
-    assert len(name) <= 64, "Contract name length exceeds 64 characters!"
-    assert name[0].isascii() and name[0].isalpha() and name[0].islower(), (
-        "Contract name must start with a lowercase ASCII letter!"
-    )
-
-    for char in name:
-        assert char.isascii() and (
-            char.islower() or char.isdigit() or char == "_"
-        ), (
-            "Contract name must contain only lowercase ASCII letters, digits, "
-            "and underscores!"
-        )
+# Match the VM's Unicode whitespace set. Checking the edges avoids paying
+# for a full strip on every handoff in a batch. Never rewrite an address.
+WHITESPACE = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
 
 
 @export
@@ -45,13 +33,30 @@ def submit_contract(
     owner: str = None,
     constructor_args: dict = None,
 ):
-    assert_safe_contract_name(name)
+    assert isinstance(name, str) and name, (
+        "Contract name must be a non-empty string!"
+    )
+    if ctx.caller != "sys":
+        assert name.startswith("con_"), "Contract must start with con_!"
+
+    assert len(name) <= 64, "Contract name length exceeds 64 characters!"
+    assert name[0] in "abcdefghijklmnopqrstuvwxyz", (
+        "Contract name must start with a lowercase ASCII letter!"
+    )
+
+    # Stripping the allowed characters leaves nothing only for a valid name.
+    assert not name.strip("abcdefghijklmnopqrstuvwxyz0123456789_"), (
+        "Contract name must contain only lowercase ASCII letters, digits, "
+        "and underscores!"
+    )
+
     assert owner is None or (
-        isinstance(owner, str) and owner != ""
-    ), "Owner must be None or a non-empty string!"
-    if constructor_args is None:
-        constructor_args = {}
-    assert isinstance(code, str) and code != "", (
+        isinstance(owner, str)
+        and owner
+        and owner[0] not in WHITESPACE
+        and owner[-1] not in WHITESPACE
+    ), "Owner must be None or a non-empty string without surrounding whitespace!"
+    assert isinstance(code, str) and code, (
         "Contract source code must be a non-empty string!"
     )
 
@@ -75,7 +80,7 @@ def submit_contract(
 
 def require_reward_account(account: str):
     # Match currency.validate_account even in a standalone VM without currency.
-    assert isinstance(account, str) and account != "", (
+    assert isinstance(account, str) and account, (
         "New developer must be a non-empty string!"
     )
     assert ":" not in account and "." not in account, (
@@ -94,27 +99,31 @@ def require_reward_account(account: str):
 
 @export
 def change_developer(contract: str, new_developer: str):
-    assert isinstance(contract, str) and contract != "", (
+    assert isinstance(contract, str) and contract, (
         "Contract must be a non-empty string!"
     )
 
-    current_developer = Contract.get_info(contract)["developer"]
-    assert ctx.caller == current_developer, "Sender is not current developer!"
+    assert ctx.caller == Contract.get_info(contract)["developer"], (
+        "Sender is not current developer!"
+    )
     require_reward_account(new_developer)
     Contract.set_developer(contract, new_developer)
 
 
 @export
 def change_owner(contract: str, new_owner: str):
-    assert isinstance(contract, str) and contract != "", (
+    assert isinstance(contract, str) and contract, (
         "Contract must be a non-empty string!"
     )
-    assert isinstance(new_owner, str) and new_owner != "", (
-        "New owner must be a non-empty string!"
-    )
+    assert (
+        isinstance(new_owner, str)
+        and new_owner
+        and new_owner[0] not in WHITESPACE
+        and new_owner[-1] not in WHITESPACE
+    ), "New owner must be a non-empty string without surrounding whitespace!"
 
-    current_owner = Contract.get_info(contract)["owner"]
-    assert current_owner not in (None, ""), "Contract has no runtime owner!"
+    current_owner = importlib.owner_of(contract)
+    assert current_owner, "Contract has no runtime owner!"
     assert ctx.caller == current_owner, "Sender is not current owner!"
 
     Contract.set_owner(contract, new_owner)
