@@ -179,6 +179,13 @@ const DISALLOWED_STDLIB_IMPORTS: &[&str] = &[
     "uuid",
 ];
 
+#[derive(Debug, Clone)]
+struct Annotation {
+    name: String,
+    // Whether it has the form of a type the VM checks values against.
+    well_formed: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct SyntaxLinter {
     // Set for xian_vm_v2, which also enables the V2-only admission rules.
@@ -190,8 +197,8 @@ pub struct SyntaxLinter {
     // The whole value of the module-level statement being visited, if it is `name = value`.
     declaration_call: Option<*const SyntaxExpression>,
     export_args: Vec<(String, SourceRange)>,
-    arg_annotations: Vec<(Option<String>, SourceRange)>,
-    return_annotations: Vec<(Option<String>, SourceRange)>,
+    arg_annotations: Vec<(Option<Annotation>, SourceRange)>,
+    return_annotations: Vec<(Option<Annotation>, SourceRange)>,
     has_export: bool,
     has_construct: bool,
     first_function_span: Option<SourceRange>,
@@ -648,13 +655,13 @@ impl SyntaxLinter {
             self.export_args
                 .push((parameter.name.clone(), parameter.span.clone()));
             self.arg_annotations.push((
-                parameter.annotation.as_ref().and_then(annotation_name),
+                parameter.annotation.as_ref().and_then(annotation),
                 parameter.span.clone(),
             ));
         }
         if let Some(returns) = returns {
             self.return_annotations
-                .push((annotation_name(returns), function_span.clone()));
+                .push((annotation(returns), function_span.clone()));
         }
     }
 
@@ -1065,28 +1072,35 @@ impl SyntaxLinter {
                     "All @export function arguments must have type annotations",
                     &span,
                 ),
-                Some(annotation) if !annotation_allowed(&annotation, numeric_type) => self.push(
-                    "E016",
-                    format!("Type annotation '{annotation}' is not allowed; use one of: {allowed}"),
-                    &span,
-                ),
-                Some(_) => {}
+                Some(annotation) => {
+                    if let Some(problem) = self.annotation_problem(&annotation, &allowed) {
+                        self.push("E016", format!("Type annotation {problem}"), &span);
+                    }
+                }
             }
         }
 
         let return_annotations = self.return_annotations.clone();
         for (annotation, span) in return_annotations {
-            if let Some(annotation) = annotation {
-                if !annotation_allowed(&annotation, numeric_type) {
-                    self.push(
-                        "E018",
-                        format!(
-                            "Return type annotation '{annotation}' is not allowed; use one of: {allowed}"
-                        ),
-                        &span,
-                    );
-                }
+            let problem =
+                annotation.and_then(|annotation| self.annotation_problem(&annotation, &allowed));
+            if let Some(problem) = problem {
+                self.push("E018", format!("Return type annotation {problem}"), &span);
             }
+        }
+    }
+
+    fn annotation_problem(&self, annotation: &Annotation, allowed: &str) -> Option<String> {
+        let name = &annotation.name;
+        if !annotation_allowed(name, numeric_annotation_type(self.exact_numbers)) {
+            Some(format!("'{name}' is not allowed; use one of: {allowed}"))
+        } else if self.exact_numbers && !annotation.well_formed {
+            Some(format!(
+                "'{name}' cannot be enforced; write an unquoted type, list[T], set[T], \
+                 frozenset[T] or dict[K, V]"
+            ))
+        } else {
+            None
         }
     }
 
@@ -1151,6 +1165,35 @@ fn name_expr(expression: &SyntaxExpression) -> Option<&str> {
     match expression {
         SyntaxExpression::Name { id, .. } => Some(id),
         _ => None,
+    }
+}
+
+fn annotation(expression: &SyntaxExpression) -> Option<Annotation> {
+    annotation_name(expression).map(|name| Annotation {
+        name,
+        well_formed: is_well_formed_annotation(expression),
+    })
+}
+
+/// A quoted type is a string to the VM, which enforces nothing for it, and a
+/// container with the wrong number of types accepts no value.
+fn is_well_formed_annotation(expression: &SyntaxExpression) -> bool {
+    match expression {
+        SyntaxExpression::Subscript { value, slice, .. } => {
+            let types = match slice.as_ref() {
+                SyntaxExpression::Tuple { elements, .. } if elements.len() > 1 => elements,
+                single => std::slice::from_ref(single),
+            };
+            let expected = match name_expr(value) {
+                Some("list" | "set" | "frozenset") => 1,
+                Some("dict") => 2,
+                // Allowed inside a container, with any number of types.
+                Some("tuple") => types.len(),
+                _ => return false,
+            };
+            types.len() == expected && types.iter().all(is_well_formed_annotation)
+        }
+        _ => dotted_name(expression).is_some(),
     }
 }
 
@@ -1470,6 +1513,69 @@ mod tests {
             format!("params={SCHEMA}, event='E'"),
         ] {
             assert!(codes(&arguments).is_empty(), "{arguments}");
+        }
+    }
+
+    #[test]
+    fn lint_requires_annotations_the_vm_can_enforce() {
+        let export = |parameter: &str, returns: &str| {
+            format!("@export\ndef ping({parameter}) -> {returns}:\n    return 1\n")
+        };
+        for annotation in [
+            "'int'",
+            "'list[int]'",
+            "list['int']",
+            "list[1]",
+            "list[len(x)]",
+            "list[()]",
+            "list[int,]",
+            "list[int, int]",
+            "set[str, int]",
+            "frozenset[str, int]",
+            "dict[int]",
+            "dict[str, int, int]",
+            "dict[str, 'int']",
+            "dict[str, list['int']]",
+            "int[str]",
+            "Any[int]",
+            "list[int][int]",
+        ] {
+            for parameter in ["a: ", "*a: ", "**a: ", "*, a: "] {
+                assert_eq!(
+                    lint_source(&export(&format!("{parameter}{annotation}"), "int")),
+                    ["xian.lint.E016"],
+                    "{parameter}{annotation}"
+                );
+            }
+            assert_eq!(
+                lint_source(&export("", annotation)),
+                ["xian.lint.E018"],
+                "{annotation}"
+            );
+            assert!(
+                lint_v1_source(&format!("@export\ndef f(a: {annotation}):\n    return a\n"))
+                    .is_empty(),
+                "{annotation}"
+            );
+        }
+        for annotation in [
+            "int",
+            "Any",
+            "list",
+            "list[int]",
+            "list[list[Any]]",
+            "set[str]",
+            "frozenset[int]",
+            "dict[str, int]",
+            "dict[str, dict[str, decimal]]",
+            "set[tuple[decimal]]",
+            "list[tuple[int, str]]",
+            "list[tuple]",
+            "datetime.datetime",
+            "list[datetime.timedelta]",
+        ] {
+            let source = export(&format!("a: {annotation}"), annotation);
+            assert!(lint_source(&source).is_empty(), "{annotation}");
         }
     }
 
