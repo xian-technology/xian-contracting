@@ -96,12 +96,40 @@ pub(super) fn function_bindings(
     Ok(analysis.names)
 }
 
-fn comprehension_bindings(generators: &[Value]) -> Result<HashSet<String>, VmExecutionError> {
+/// The names a running frame binds: its function's, which every call shares,
+/// and the targets of the comprehensions it is evaluating.
+#[derive(Default)]
+pub(super) struct LocalNames {
+    function: function_table::LexicalBindings,
+    comprehensions: HashSet<String>,
+}
+
+impl LocalNames {
+    pub(super) fn of(function: function_table::LexicalBindings) -> Self {
+        Self {
+            function,
+            comprehensions: HashSet::new(),
+        }
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.function.contains(name) || self.comprehensions.contains(name)
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.function.is_empty() && self.comprehensions.is_empty()
+    }
+}
+
+/// The names a comprehension binds; every node of its targets is one unit.
+fn comprehension_targets(generators: &[Value]) -> Result<HashSet<String>, VmExecutionError> {
     let mut analysis = BindingAnalysis::default();
     for generator in generators {
         let generator = as_object(generator, "comprehension generator")?;
         analysis.target(required_value(generator, "target")?)?;
     }
+    crate::work_meter::count(analysis.visited as u64)?;
     Ok(analysis.names)
 }
 
@@ -115,7 +143,7 @@ impl VmInstance {
         if let Some(value) = scope.get(name) {
             return Ok(Some(value.clone()));
         }
-        if self.lexical_bindings.contains(name) {
+        if self.local_names.contains(name) {
             return Err(VmExecutionError::new(format!(
                 "cannot access local variable '{name}' where it is not associated with a value"
             )));
@@ -123,43 +151,46 @@ impl VmInstance {
         Ok(None)
     }
 
-    fn comprehension_scope(
-        &self,
-        scope: &HashMap<String, VmValue>,
-        targets: HashSet<String>,
-    ) -> (HashMap<String, VmValue>, function_table::LexicalBindings) {
-        let mut nested = scope.clone();
-        let mut bindings = (*self.lexical_bindings).clone();
-        for name in targets {
-            nested.remove(&name);
-            bindings.insert(name);
-        }
-        (nested, std::sync::Arc::new(bindings))
-    }
-
-    pub(super) fn prepare_comprehension(
+    /// Run a comprehension's `body` on its first iterator. The targets shadow
+    /// the enclosing scope meanwhile; the scope itself is never copied, so a
+    /// comprehension costs the same in a function with thousands of locals.
+    pub(super) fn in_comprehension<T>(
         &mut self,
         generators: &[Value],
-        scope: &HashMap<String, VmValue>,
+        scope: &mut HashMap<String, VmValue>,
         host: &mut dyn VmHost,
-    ) -> Result<
-        (
-            HashMap<String, VmValue>,
-            function_table::LexicalBindings,
+        body: impl FnOnce(
+            &mut Self,
+            &mut HashMap<String, VmValue>,
+            &mut dyn VmHost,
             VmValue,
-        ),
-        VmExecutionError,
-    > {
+        ) -> Result<T, VmExecutionError>,
+    ) -> Result<T, VmExecutionError> {
         let first = generators
             .first()
             .ok_or_else(|| VmExecutionError::new("missing comprehension generator"))?;
         let first = as_object(first, "comprehension generator")?;
-        let value =
-            self.eval_expression(required_value(first, "iter")?, &mut scope.clone(), host)?;
+        let value = self.eval_expression(required_value(first, "iter")?, scope, host)?;
         let iterator = crate::iteration::iter(&value, &self.heap)?;
-        let (nested, bindings) =
-            self.comprehension_scope(scope, comprehension_bindings(generators)?);
-        Ok((nested, bindings, iterator))
+        let shadowed = comprehension_targets(generators)?
+            .into_iter()
+            .map(|name| {
+                let added = self.local_names.comprehensions.insert(name.clone());
+                let outer = scope.remove(&name);
+                (name, added, outer)
+            })
+            .collect::<Vec<_>>();
+        let result = body(self, scope, host, iterator);
+        for (name, added, outer) in shadowed {
+            if added {
+                self.local_names.comprehensions.remove(&name);
+            }
+            match outer {
+                Some(value) => scope.insert(name, value),
+                None => scope.remove(&name),
+            };
+        }
+        result
     }
 
     pub(super) fn lexical_storage_target(
@@ -167,7 +198,7 @@ impl VmInstance {
         object: &Map<String, Value>,
     ) -> Result<Option<Value>, VmExecutionError> {
         let binding = required_string(object, "binding")?;
-        if !self.lexical_bindings.contains(binding) {
+        if !self.local_names.contains(binding) {
             return Ok(None);
         }
         Ok(Some(
@@ -176,7 +207,7 @@ impl VmInstance {
     }
 
     pub(super) fn optimized_call_is_local(&self, func: &Value) -> Result<bool, VmExecutionError> {
-        Ok(ir_root_name(func)?.is_some_and(|name| self.lexical_bindings.contains(name)))
+        Ok(ir_root_name(func)?.is_some_and(|name| self.local_names.contains(name)))
     }
 }
 
@@ -275,7 +306,7 @@ mod tests {
             run(&mut vm, "outer").unwrap().snapshot(),
             VmValue::Int(41.into())
         );
-        assert!(vm.lexical_bindings.is_empty());
+        assert!(vm.local_names.is_empty());
     }
 
     #[test]
@@ -335,7 +366,7 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("local variable 'value'"));
-        assert!(vm.lexical_bindings.is_empty());
+        assert!(vm.local_names.is_empty());
     }
 
     #[test]

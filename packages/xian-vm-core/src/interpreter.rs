@@ -170,12 +170,12 @@ pub(crate) fn vm_hash_storage_key(
     hash_storage_key(contract, binding, key)
 }
 
-fn vm_statement_gas_cost(
-    node: &str,
-    _object: &Map<String, Value>,
-) -> Result<u64, VmExecutionError> {
+fn vm_statement_gas_cost(node: &str, object: &Map<String, Value>) -> Result<u64, VmExecutionError> {
     Ok(match node {
-        "assign" => VM_GAS_STMT_ASSIGN,
+        "assign" => {
+            let targets = required_array(object, "targets")?.len().max(1) as u64;
+            VM_GAS_STMT_ASSIGN * targets
+        }
         "storage_set" => VM_GAS_STMT_STORAGE_SET,
         "storage_mutate" => VM_GAS_STMT_STORAGE_MUTATE,
         "aug_assign" => VM_GAS_STMT_AUG_ASSIGN,
@@ -562,7 +562,7 @@ pub struct VmInstance {
     module: std::sync::Arc<ModuleIr>,
     functions: HashMap<String, function_table::DefinedFunction>,
     function_defaults: HashMap<(String, String), VmValue>,
-    lexical_bindings: function_table::LexicalBindings,
+    local_names: lexical_scopes::LocalNames,
     imports: std::sync::Arc<HashMap<String, String>>,
     trace_calls: bool,
     trace_statements: bool,
@@ -611,7 +611,7 @@ impl VmInstance {
             module,
             functions: HashMap::with_capacity(validated.functions.len()),
             function_defaults: HashMap::new(),
-            lexical_bindings: function_table::LexicalBindings::default(),
+            local_names: lexical_scopes::LocalNames::default(),
             imports: validated.facts.imports.clone(),
             trace_calls: vm_trace_enabled("XIAN_VM_TRACE_CALLS"),
             trace_statements: vm_trace_enabled("XIAN_VM_TRACE_STATEMENTS"),
@@ -1091,9 +1091,10 @@ impl VmInstance {
         if let Some(annotations) = &annotations {
             annotations.bind_arguments(&function, &mut scope, &self.heap)?;
         }
-        let previous = std::mem::replace(&mut self.lexical_bindings, function.locals()?);
+        let locals = lexical_scopes::LocalNames::of(function.locals()?);
+        let previous = std::mem::replace(&mut self.local_names, locals);
         let execution = self.execute_block(&function.body, &mut scope, host);
-        self.lexical_bindings = previous;
+        self.local_names = previous;
         let mut result = match execution? {
             ControlFlow::Next => Ok(VmValue::None),
             ControlFlow::Return(value) => Ok(value),

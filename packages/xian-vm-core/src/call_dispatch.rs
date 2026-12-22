@@ -10,7 +10,7 @@ impl VmInstance {
         let Some(root) = ir_root_name(required_value(object, "value")?)? else {
             return Ok(false);
         };
-        Ok(self.lexical_bindings.contains(root)
+        Ok(self.local_names.contains(root)
             || scope.contains_key(root)
             || self.globals.contains_key(root))
     }
