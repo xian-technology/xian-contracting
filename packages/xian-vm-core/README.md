@@ -89,6 +89,12 @@ revision of the interface a node calls in this crate. It changes whenever a
 binding or crate API the node uses is added, removed or changes signature or
 semantics; xian-abci refuses to start unless it matches exactly.
 
+A `Hash` entry is an assignment target wherever a dict entry is one: in
+`h[a], h[b] = h[b], h[a]`, `h[a] = h[b] = v`, `for h[a] in values` and through
+a local name or a parameter of the same contract. Every write is recorded and
+charged like `h[k] = v`. A value loaded from storage stays a copy, so
+`h[k][x] = v` changes no storage. Foreign hashes stay read-only.
+
 An exported `*args: T` checks and promotes each extra positional argument
 as `T`, and `**kwargs: T` each extra keyword value; an unannotated star
 parameter takes any value.
@@ -127,6 +133,9 @@ expression or statement; one operation may perform at most 2^20 units before it
 is charged, and exceeding that fails the transaction. CPU time per charged chi
 of every operation family stays within a small constant factor of plain
 interpreter work (`tests/metering_bounds.rs`, `scripts/metering_calibration.py`).
+
+Declaring or emitting an event costs the work of its schema and payload, which
+grows with the square of the field count (`tests/event_metering.rs`).
 
 V2 dictionaries use a hash index. A lookup,
 membership test, `get`, insert, overwrite, `setdefault`, `update` entry, `pop` or

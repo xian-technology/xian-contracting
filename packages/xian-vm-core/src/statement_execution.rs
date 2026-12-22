@@ -272,6 +272,11 @@ impl VmInstance {
                 if matches!(container, VmValue::ForeignStorageRef(_)) {
                     return Err(VmExecutionError::new("cannot write to foreign storage"));
                 }
+                if let VmValue::StorageRef(hash) = &container {
+                    if hash.storage_type == "Hash" {
+                        return self.write_hash_value(&hash.binding, &index, value, host);
+                    }
+                }
                 if matches!(container, VmValue::Reference(_)) {
                     assign_subscript(container, &index, value)?;
                     return Ok(());
