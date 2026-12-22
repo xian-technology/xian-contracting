@@ -1,10 +1,12 @@
 //! Bounded Python-style rendering, including shared and recursive containers.
 use crate::{VmExecutionError, VmValue};
-#[derive(Default)]
+const MAX_RENDERED_BYTES: usize = 128 * 1024;
+
 struct Renderer {
     output: String,
     active: crate::heap::ObjectSet,
     nodes: usize,
+    limit: usize,
 }
 
 pub(crate) fn render(value: &VmValue) -> Result<String, VmExecutionError> {
@@ -19,9 +21,34 @@ pub(crate) fn render_repr(value: &VmValue) -> Result<String, VmExecutionError> {
     Ok(renderer.output)
 }
 
+/// At most `limit` bytes of `render(value)`, and whether that is all of it.
+pub(crate) fn render_prefix(value: &VmValue, limit: usize) -> (String, bool) {
+    let mut renderer = Renderer {
+        limit,
+        ..Renderer::default()
+    };
+    let complete = renderer.value(value, false, 0).is_ok();
+    (renderer.output, complete)
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self {
+            output: String::new(),
+            active: Default::default(),
+            nodes: 0,
+            limit: MAX_RENDERED_BYTES,
+        }
+    }
+}
+
 impl Renderer {
+    /// Append `text`, or as much of it as fits before the error.
     fn push(&mut self, text: &str) -> Result<(), VmExecutionError> {
-        if self.output.len() + text.len() > 128 * 1024 {
+        let room = self.limit - self.output.len();
+        if text.len() > room {
+            self.output
+                .push_str(&text[..text.floor_char_boundary(room)]);
             return Err(VmExecutionError::new(
                 "VM rendered value exceeds allocation limit",
             ));

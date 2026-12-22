@@ -8,7 +8,7 @@ from contracting.execution.errors import classify_execution_error
 from contracting.storage.driver import Driver
 
 
-def test_long_native_failure_is_returned_without_writes_and_next_call_succeeds(tmp_path):
+def test_long_native_failure_is_bounded_without_writes_and_next_call_succeeds(tmp_path):
     source = """stored = Variable()
 @export
 def fail():
@@ -36,7 +36,7 @@ def good():
         assert failed.status_code == 1
         assert type(failed.result) is AssertionError
         assert classify_execution_error(failed.result) == "contract_assertion"
-        assert failed.result.args == ("ValueError: " * 1500,)
+        assert failed.result.args == (("ValueError: " * 1500)[:4096],)
         assert failed.writes == {}
         assert failed.events == []
         assert driver.get_var("con_error", "stored") == 1

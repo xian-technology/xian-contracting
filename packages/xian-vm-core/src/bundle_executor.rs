@@ -267,7 +267,7 @@ impl<H: HostServices> BundleExecutor<H> {
             Err(error) => ExecutionOutcome {
                 status_code: 1,
                 exception: error.exception().cloned(),
-                result: VmValue::String(error.to_string()),
+                result: VmValue::String(error.failure_text()),
                 snapshots: Vec::new(),
                 storage_writes: BTreeMap::new(),
                 events: Vec::new(),
