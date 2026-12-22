@@ -22,6 +22,7 @@ pub use execution_stack::MAX_EXECUTION_DEPTH;
 mod dict_index;
 mod dict_slots;
 mod heap;
+mod heap_sizes;
 mod iteration;
 pub use iteration::{VmDictView, VmIterator, VmRange};
 mod rendering;

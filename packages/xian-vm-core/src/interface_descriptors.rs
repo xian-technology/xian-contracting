@@ -52,11 +52,7 @@ impl VmInterfaceDescriptor {
     pub(crate) fn allocation_bytes(&self) -> usize {
         self.attributes
             .keys()
-            .map(|name| {
-                name.len()
-                    + std::mem::size_of::<(String, VmValue)>()
-                    + 3 * std::mem::size_of::<usize>()
-            })
+            .map(|name| name.len() + crate::heap_sizes::DESCRIPTOR_FIELD)
             .sum()
     }
     fn field(&self, name: &str) -> Result<VmValue, VmExecutionError> {

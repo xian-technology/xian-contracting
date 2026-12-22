@@ -149,10 +149,10 @@ impl VmIterator {
     }
 
     pub(crate) fn allocation_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
+        crate::heap_sizes::ITERATOR
             + match &self.kind {
                 Kind::Map { inputs, .. } | Kind::Zip { inputs, .. } => {
-                    inputs.len() * std::mem::size_of::<VmValue>()
+                    inputs.len() * crate::heap_sizes::VALUE
                 }
                 Kind::Range { range, index } => {
                     range.allocation_bytes() + index.bits().div_ceil(8) as usize

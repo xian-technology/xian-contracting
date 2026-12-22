@@ -3,7 +3,7 @@ use crate::{VmExecutionError, VmValue};
 #[derive(Default)]
 struct Renderer {
     output: String,
-    active: crate::heap::AddressSet,
+    active: crate::heap::ObjectSet,
     nodes: usize,
 }
 

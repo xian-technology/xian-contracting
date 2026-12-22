@@ -756,6 +756,34 @@ mod tests {
     }
 
     #[test]
+    fn a_freed_handle_never_lends_its_cached_export_to_a_new_one() {
+        // `m.f is n.f` for two handles of a module that re-exports `f`. The
+        // first handle is gone when the second one is allocated, usually at
+        // the same address.
+        let mut vm = alias_instance();
+        let export = |vm: &mut VmInstance| {
+            let handle = vm
+                .heap
+                .capture(VmValue::ContractHandle(VmContractHandle {
+                    module: "forwarder".into(),
+                    origin: "dynamic_import".into(),
+                }))
+                .unwrap();
+            let descriptor = VmPublicCallable::Export {
+                module: "con_alias".into(),
+                function: "probe".into(),
+                identity: None,
+            };
+            vm.materialize_public_callable(handle, descriptor, &mut AliasHost)
+                .unwrap()
+        };
+        for _ in 0..64 {
+            let first = export(&mut vm);
+            assert!(!first.identical(&export(&mut vm)));
+        }
+    }
+
+    #[test]
     fn public_alias_static_ir_resolves_member_before_argument_effects() {
         let mut vm = alias_instance();
         let mut host = AliasHost;
