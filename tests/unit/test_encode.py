@@ -175,6 +175,11 @@ class TestEncode(TestCase):
 
         self.assertEqual(safe_repr(a), safe_repr(b))
 
+    def test_safe_repr_keeps_its_limit_when_it_drops_an_address(self):
+        text = "a" * 2000 + " at 0xff"
+        self.assertEqual(safe_repr(text), "'" + "a" * 1023)
+        self.assertEqual(safe_repr("bad at 0xff"), "'bad>")
+
     def test_safe_repr_decimal_object(self):
         a = Timedelta(weeks=1, days=1)
         b = Timedelta(weeks=1, days=1)

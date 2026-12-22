@@ -27,11 +27,8 @@ TYPES = set(RESERVED_TAGS)
 
 def safe_repr(obj, max_len=1024):
     try:
-        raw = obj.__repr__()
-        parts = raw.split(" at 0x")
-        if len(parts) > 1:
-            return parts[0] + ">"
-        return parts[0][:max_len]
+        prefix, address, _ = obj.__repr__().partition(" at 0x")
+        return (prefix + ">" if address else prefix)[:max_len]
     except Exception:
         return None
 
