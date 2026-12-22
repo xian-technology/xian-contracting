@@ -137,9 +137,22 @@ mod tests {
         fixture.view.record_chain(true);
         write(&fixture, "a", None);
         write(&fixture, "b", Some("2"));
+        write(&fixture, "c", Some("30"));
+        write(&fixture, "c", Some("30")); // still not the committed value
         assert_eq!(
             fixture.view.take_chain_receipt().unwrap().unwrap(),
-            r#"{"events":[],"state":[{"key":"a","value":null}]}"#
+            r#"{"events":[],"state":[{"key":"a","value":null},{"key":"c","value":30}]}"#
+        );
+    }
+
+    #[test]
+    fn an_event_needs_no_state_change() {
+        let fixture = fixture("chain_event");
+        fixture.view.record_chain(true);
+        fixture.view.chain_event(|| Ok("{}".into())).unwrap();
+        assert_eq!(
+            fixture.view.take_chain_receipt().unwrap().unwrap(),
+            r#"{"events":[{}],"state":[]}"#
         );
     }
 
