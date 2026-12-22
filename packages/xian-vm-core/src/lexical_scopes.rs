@@ -104,11 +104,45 @@ pub(super) struct LocalNames {
     comprehensions: HashSet<String>,
 }
 
+/// A name a comprehension binds, and what it hides meanwhile.
+struct Shadowed {
+    name: String,
+    /// No enclosing comprehension binds the name too.
+    added: bool,
+    outer: Option<VmValue>,
+}
+
 impl LocalNames {
     pub(super) fn of(function: function_table::LexicalBindings) -> Self {
         Self {
             function,
             comprehensions: HashSet::new(),
+        }
+    }
+
+    /// Hide the enclosing values of a comprehension's `targets`.
+    fn shadow(
+        &mut self,
+        targets: HashSet<String>,
+        scope: &mut HashMap<String, VmValue>,
+    ) -> Vec<Shadowed> {
+        let hide = |name: String| Shadowed {
+            added: self.comprehensions.insert(name.clone()),
+            outer: scope.remove(&name),
+            name,
+        };
+        targets.into_iter().map(hide).collect()
+    }
+
+    fn restore(&mut self, shadowed: Vec<Shadowed>, scope: &mut HashMap<String, VmValue>) {
+        for Shadowed { name, added, outer } in shadowed {
+            if added {
+                self.comprehensions.remove(&name);
+            }
+            match outer {
+                Some(value) => scope.insert(name, value),
+                None => scope.remove(&name),
+            };
         }
     }
 
@@ -172,24 +206,11 @@ impl VmInstance {
         let first = as_object(first, "comprehension generator")?;
         let value = self.eval_expression(required_value(first, "iter")?, scope, host)?;
         let iterator = crate::iteration::iter(&value, &self.heap)?;
-        let shadowed = comprehension_targets(generators)?
-            .into_iter()
-            .map(|name| {
-                let added = self.local_names.comprehensions.insert(name.clone());
-                let outer = scope.remove(&name);
-                (name, added, outer)
-            })
-            .collect::<Vec<_>>();
+        let shadowed = self
+            .local_names
+            .shadow(comprehension_targets(generators)?, scope);
         let result = body(self, scope, host, iterator);
-        for (name, added, outer) in shadowed {
-            if added {
-                self.local_names.comprehensions.remove(&name);
-            }
-            match outer {
-                Some(value) => scope.insert(name, value),
-                None => scope.remove(&name),
-            };
-        }
+        self.local_names.restore(shadowed, scope);
         result
     }
 

@@ -58,6 +58,54 @@ impl<'a> Arguments<'a> {
             None => Ok(keyword),
         }
     }
+
+    /// The argument for `parameter`; `None` leaves it to its default. The
+    /// star parameters take what is left, once all others are bound.
+    fn take(
+        &mut self,
+        function: &FunctionIr,
+        parameter: &crate::ParameterIr,
+    ) -> Result<Option<VmValue>, VmExecutionError> {
+        match parameter.kind.as_str() {
+            "positional_or_keyword" => self.positional_or_keyword(function, &parameter.name),
+            "keyword_only" => Ok(self.keyword(&parameter.name)),
+            "vararg" => Ok(Some(VmValue::Tuple(self.positional.by_ref().collect()))),
+            "kwarg" => {
+                let entries = std::mem::take(&mut self.extra)
+                    .into_iter()
+                    .map(|(key, value)| (VmValue::String(key), value));
+                Ok(Some(VmValue::Dict(entries.collect())))
+            }
+            other => Err(VmExecutionError::new(format!(
+                "unsupported parameter kind '{other}'"
+            ))),
+        }
+    }
+
+    /// Refuse the arguments no parameter took.
+    fn finish(mut self, function: &FunctionIr) -> Result<(), VmExecutionError> {
+        if self.positional.next().is_some() {
+            return Err(unpacking::argument_error(format!(
+                "too many positional arguments for '{}'",
+                function.name
+            )));
+        }
+        match self.extra.first() {
+            Some((unexpected, _)) => Err(unpacking::argument_error(format!(
+                "unexpected keyword argument '{unexpected}'"
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Binding order: the named parameters, then `*args`, then `**kwargs`.
+fn binding_rank(parameter: &crate::ParameterIr) -> u8 {
+    match parameter.kind.as_str() {
+        "vararg" => 1,
+        "kwarg" => 2,
+        _ => 0,
+    }
 }
 
 impl VmInstance {
@@ -68,60 +116,19 @@ impl VmInstance {
         kwargs: Vec<(String, VmValue)>,
     ) -> Result<HashMap<String, VmValue>, VmExecutionError> {
         let mut arguments = Arguments::new(function, args, kwargs)?;
+        let mut parameters: Vec<_> = function.parameters.iter().collect();
+        parameters.sort_by_key(|parameter| binding_rank(parameter));
         // Every value is captured in this order. Capturing charges and can
         // fail, so it must not follow a hash map's random order.
-        let mut bound = Vec::with_capacity(function.parameters.len());
-        let (mut vararg, mut kwarg) = (None, None);
-        for parameter in &function.parameters {
-            let value = match parameter.kind.as_str() {
-                "positional_or_keyword" => {
-                    arguments.positional_or_keyword(function, &parameter.name)?
-                }
-                "keyword_only" => arguments.keyword(&parameter.name),
-                "vararg" => {
-                    vararg = Some(&parameter.name);
-                    continue;
-                }
-                "kwarg" => {
-                    kwarg = Some(&parameter.name);
-                    continue;
-                }
-                other => {
-                    return Err(VmExecutionError::new(format!(
-                        "unsupported parameter kind '{other}'"
-                    )))
-                }
-            };
-            let value = match value {
+        let mut bound = Vec::with_capacity(parameters.len());
+        for parameter in parameters {
+            let value = match arguments.take(function, parameter)? {
                 Some(value) => value,
                 None => self.default_argument(function, parameter)?,
             };
             bound.push((&parameter.name, value));
         }
-        if let Some(name) = vararg {
-            bound.push((
-                name,
-                VmValue::Tuple(arguments.positional.by_ref().collect()),
-            ));
-        }
-        if arguments.positional.next().is_some() {
-            return Err(unpacking::argument_error(format!(
-                "too many positional arguments for '{}'",
-                function.name
-            )));
-        }
-        if let Some(name) = kwarg {
-            let entries = arguments
-                .extra
-                .into_iter()
-                .map(|(key, value)| (VmValue::String(key), value))
-                .collect();
-            bound.push((name, VmValue::Dict(entries)));
-        } else if let Some((unexpected, _)) = arguments.extra.first() {
-            return Err(unpacking::argument_error(format!(
-                "unexpected keyword argument '{unexpected}'"
-            )));
-        }
+        arguments.finish(function)?;
         bound
             .into_iter()
             .map(|(name, value)| Ok((name.clone(), self.heap.capture(value)?)))
