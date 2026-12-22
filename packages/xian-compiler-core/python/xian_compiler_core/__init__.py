@@ -6,6 +6,7 @@ from typing import Any
 from ._native import (
     CONTRACT_ARTIFACT_FORMAT_V1,
     DEFAULT_VM_PROFILE,
+    MAX_CONTRACT_NAME_BYTES,
     SUPPORTED_VM_PROFILES,
     VM_BUILTIN_CALLABLES,
     XIAN_VM_V1_PROFILE,
@@ -17,6 +18,7 @@ from ._native import (
     compiler_version_json,
     diagnose_contract_json,
     host_surface_json,
+    is_safe_contract_name,
     validate_contract_artifact_json,
 )
 from ._native import (
@@ -151,6 +153,7 @@ def validate_contract_artifact(
 __all__ = [
     "CONTRACT_ARTIFACT_FORMAT_V1",
     "DEFAULT_VM_PROFILE",
+    "MAX_CONTRACT_NAME_BYTES",
     "SUPPORTED_VM_PROFILES",
     "VM_BUILTIN_CALLABLES",
     "XIAN_VM_V1_PROFILE",
@@ -162,6 +165,7 @@ __all__ = [
     "compiler_version",
     "describe_vm_host_surface",
     "diagnose_contract",
+    "is_safe_contract_name",
     "lower_source_to_ir",
     "lower_source_to_ir_json",
     "normalize_source",

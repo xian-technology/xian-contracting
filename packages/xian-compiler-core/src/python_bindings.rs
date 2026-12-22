@@ -1,14 +1,15 @@
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyModule, PyTuple};
 use serde_json::json;
 
 use crate::artifact::{validate_contract_artifact, ContractArtifact};
 use crate::compiler::{compiler_version, diagnose_contract, CompileOptions};
 use crate::constants::{
-    CONTRACT_ARTIFACT_FORMAT_V1, DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, VM_BUILTIN_CALLABLES,
-    XIAN_VM_V1_PROFILE, XIAN_VM_V2_PROFILE,
+    CONTRACT_ARTIFACT_FORMAT_V1, DEFAULT_VM_PROFILE, MAX_CONTRACT_NAME_BYTES,
+    SUPPORTED_VM_PROFILES, VM_BUILTIN_CALLABLES, XIAN_VM_V1_PROFILE, XIAN_VM_V2_PROFILE,
 };
 use crate::diagnostic::CompilerDiagnostic;
 use crate::ir::{
@@ -102,6 +103,14 @@ fn allowed_annotation_types(py: Python<'_>, vm_profile: &str) -> PyResult<Py<PyT
     Ok(PyTuple::new(py, allowed)?.unbind())
 }
 
+/// Whether `name` is a string a contract can be deployed under.
+#[pyfunction]
+fn is_safe_contract_name(name: &Bound<'_, PyAny>) -> bool {
+    // A lone surrogate has no UTF-8 form, so it does not extract either.
+    name.extract::<PyBackedStr>()
+        .is_ok_and(|name| crate::constants::is_safe_contract_name(&name))
+}
+
 #[pymodule]
 fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CompilerError", py.get_type::<CompilerError>())?;
@@ -117,7 +126,9 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         "VM_BUILTIN_CALLABLES",
         PyTuple::new(py, VM_BUILTIN_CALLABLES)?,
     )?;
+    module.add("MAX_CONTRACT_NAME_BYTES", MAX_CONTRACT_NAME_BYTES)?;
     module.add_function(wrap_pyfunction!(allowed_annotation_types, module)?)?;
+    module.add_function(wrap_pyfunction!(is_safe_contract_name, module)?)?;
     module.add_function(wrap_pyfunction!(diagnose_contract_json, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_source_text, module)?)?;
     module.add_function(wrap_pyfunction!(lower_source_to_ir_json_py, module)?)?;
