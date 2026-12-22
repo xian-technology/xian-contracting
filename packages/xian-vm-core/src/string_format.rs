@@ -247,29 +247,23 @@ impl VmInstance {
         let mut output = String::new();
         let mut chars = template.chars().peekable();
         while let Some(character) = chars.next() {
-            let text = self.template_piece(host, character, &mut chars, arguments, depth)?;
-            checked_append(&mut output, &text)?;
+            let literal = match character {
+                '{' | '}' if chars.peek() == Some(&character) => {
+                    chars.next();
+                    character
+                }
+                '{' => {
+                    let field = parse_field(&mut chars)?;
+                    let text = self.render_field(host, field, arguments, depth)?;
+                    checked_append(&mut output, &text)?;
+                    continue;
+                }
+                '}' => return Err(error("unmatched closing brace")),
+                _ => character,
+            };
+            checked_append(&mut output, literal.encode_utf8(&mut [0; 4]))?;
         }
         Ok(output)
-    }
-
-    fn template_piece(
-        &mut self,
-        host: &mut dyn VmHost,
-        character: char,
-        chars: &mut Peekable<Chars<'_>>,
-        arguments: &mut Arguments,
-        depth: usize,
-    ) -> Result<String> {
-        match character {
-            '{' | '}' if chars.peek() == Some(&character) => {
-                chars.next();
-                Ok(character.to_string())
-            }
-            '{' => self.render_field(host, parse_field(chars)?, arguments, depth),
-            '}' => Err(error("unmatched closing brace")),
-            _ => Ok(character.to_string()),
-        }
     }
 
     fn render_field(

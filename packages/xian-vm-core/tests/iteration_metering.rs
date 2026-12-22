@@ -1,13 +1,12 @@
-//! Every item an iterator yields from a `bytes` or `bytearray` is charged.
+//! Every item an iterator yields is charged, whatever consumes it.
 //!
-//! Iterating a binary payload creates one integer per byte. Before
-//! revision 14 only the payload copy was charged (one element-work unit per
-//! 64 bytes), so a builtin consumer (`bytearray(b)`, `bytes(reversed(b))`,
-//! `bytes(map(abs, b))`) turned a 128 KiB payload into 128 Ki items for
-//! about two thousand units: 60 to 400 times the CPU time per chi of plain
-//! interpreter work. Each yielded byte now costs one unit, as each item of
-//! a list or string copy does. Comparing a payload `EXTRA` bytes longer
-//! cancels every per-call cost except the per-item work.
+//! A builtin consumer (`all`, `extend`, `bytes(reversed(b))`) charges
+//! nothing of its own per item. Yielding was free for ranges, so
+//! `all(range(1, 10**30))` never ended and never ran out of chi, and for
+//! views and sequences, which a loop can read again and again. Each yielded
+//! item costs one unit, as each item of a list or string copy does.
+//! Comparing a source `EXTRA` items longer cancels every per-call cost
+//! except the per-item work.
 use xian_compiler_core::{lower_source_to_ir, CompileOptions};
 use xian_vm_core::{ModuleIr, VmExecutionError, VmHost, VmInstance, VmValue};
 
@@ -36,6 +35,42 @@ def filtered(n: int):
 @export
 def listed(n: int):
     return len(list(b'a' * n))
+
+@export
+def all_range(n: int):
+    return all(range(1, n))
+
+@export
+def all_filtered(n: int):
+    return all(filter(None, range(1, n)))
+
+@export
+def all_zipped(n: int):
+    return all(zip(range(n), range(n)))
+
+@export
+def in_reversed(n: int):
+    return 0 in reversed(range(1, n))
+
+@export
+def extended(n: int):
+    items = []
+    items.extend(reversed(range(n)))
+    return len(items)
+
+@export
+def added(n: int):
+    items = []
+    items += reversed(range(n))
+    return len(items)
+
+@export
+def all_list(n: int):
+    return all([1] * n) and all(reversed([1] * n))
+
+@export
+def all_view(n: int):
+    return all({str(i): 1 for i in range(n)}.values())
 "#;
 
 #[derive(Default)]
@@ -55,14 +90,14 @@ fn module() -> ModuleIr {
     serde_json::from_value(ir).unwrap()
 }
 
-fn cost(module: &ModuleIr, function: &str, bytes: i64) -> u64 {
+fn cost(module: &ModuleIr, function: &str, items: i64) -> u64 {
     let mut host = MeteredHost::default();
     let mut instance = VmInstance::new(module.clone(), Default::default()).unwrap();
     instance
         .call_function(
             &mut host,
             function,
-            vec![VmValue::Int(bytes.into())],
+            vec![VmValue::Int(items.into())],
             vec![],
         )
         .unwrap();
@@ -70,13 +105,47 @@ fn cost(module: &ModuleIr, function: &str, bytes: i64) -> u64 {
 }
 
 #[test]
-fn each_byte_an_iterator_yields_is_one_unit_of_work() {
+fn each_item_an_iterator_yields_is_one_unit_of_work() {
     let module = module();
-    for function in ["construct", "reverse", "mapped", "filtered", "listed"] {
+    for function in [
+        "construct",
+        "reverse",
+        "mapped",
+        "filtered",
+        "listed",
+        "all_range",
+        "all_filtered",
+        "all_zipped",
+        "in_reversed",
+        "extended",
+        "added",
+        "all_list",
+        "all_view",
+    ] {
         let extra = cost(&module, function, BASE + EXTRA) - cost(&module, function, BASE);
         assert!(
             extra >= EXTRA as u64 * ELEMENT_WORK,
-            "{function}: {EXTRA} more bytes cost only {extra} raw chi"
+            "{function}: {EXTRA} more items cost only {extra} raw chi"
         );
+    }
+}
+
+#[test]
+fn an_endless_range_ends_at_the_work_limit() {
+    let module = module();
+    for function in ["all_range", "all_filtered", "in_reversed"] {
+        let error = VmInstance::new(module.clone(), Default::default())
+            .unwrap()
+            .call_function(
+                &mut MeteredHost::default(),
+                function,
+                vec![VmValue::Int(
+                    "1000000000000000000000000000000".parse().unwrap(),
+                )],
+                vec![],
+            )
+            .unwrap_err();
+        let expected = "operation exceeds the element work limit";
+        assert_eq!(error.to_string(), expected, "{function}");
     }
 }

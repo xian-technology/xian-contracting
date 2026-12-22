@@ -292,18 +292,20 @@ pub(super) fn bind_numeric_annotation(
     Ok(())
 }
 
-fn numeric_annotation(t: &TypeAnnotation) -> bool {
-    matches!(t.base.as_str(), "int" | "decimal") || t.args.iter().any(numeric_annotation)
-}
-
 fn promote(value: &VmValue, t: &TypeAnnotation) -> Result<Option<VmValue>, VmExecutionError> {
-    if !numeric_annotation(t) {
+    if !t.numeric {
         return Ok(None);
     }
-    let v = value.snapshot();
-    match (t.base.as_str(), &v) {
+    value.with_resolved(|value| promote_resolved(value, t))
+}
+
+fn promote_resolved(
+    value: &VmValue,
+    t: &TypeAnnotation,
+) -> Result<Option<VmValue>, VmExecutionError> {
+    match (t.base.as_str(), value) {
         ("int", VmValue::Int(_)) | ("decimal", VmValue::Decimal(_)) => Ok(None),
-        ("decimal", VmValue::Int(_)) => new_decimal(&v).map(Some),
+        ("decimal", VmValue::Int(_)) => new_decimal(value).map(Some),
         ("list", VmValue::List(items))
         | ("set", VmValue::Set(items))
         | ("frozenset", VmValue::FrozenSet(items))
@@ -313,6 +315,8 @@ fn promote(value: &VmValue, t: &TypeAnnotation) -> Result<Option<VmValue>, VmExe
             promote_sequence(items, t)
         }
         ("dict", VmValue::Dict(entries)) if t.args.len() == 2 => {
+            // A shared member is visited once for every path to it.
+            crate::work_meter::count(entries.len() as u64)?;
             let mut changed = false;
             let entries = entries
                 .iter()
@@ -325,7 +329,7 @@ fn promote(value: &VmValue, t: &TypeAnnotation) -> Result<Option<VmValue>, VmExe
                 .collect::<Result<Vec<_>, VmExecutionError>>()?;
             Ok(changed.then_some(VmValue::Dict(entries)))
         }
-        _ => Err(typecheck_error("ABI value", t, &v)),
+        _ => Err(typecheck_error("ABI value", t, value)),
     }
 }
 
@@ -333,6 +337,7 @@ fn promote_sequence(
     items: &[VmValue],
     t: &TypeAnnotation,
 ) -> Result<Option<VmValue>, VmExecutionError> {
+    crate::work_meter::count(items.len() as u64)?;
     let mut changed = false;
     let items = items
         .iter()

@@ -85,6 +85,12 @@ pub(super) fn duplicate_keyword(function: Option<&str>, key: &str) -> VmExecutio
     let label = function
         .map(|name| format!("__{name}()"))
         .unwrap_or_else(|| "call".to_owned());
-    let message = format!("{label} got multiple values for keyword argument '{key}'");
+    argument_error(format!(
+        "{label} got multiple values for keyword argument '{key}'"
+    ))
+}
+
+/// A call whose arguments do not fit the function.
+pub(super) fn argument_error(message: String) -> VmExecutionError {
     VmExecutionError::described("TypeError", format!("TypeError({message:?})"), message)
 }

@@ -328,8 +328,9 @@ impl VmInstance {
             return self.execute_assign(as_object(&statement, "assignment")?, scope, host);
         }
         let binding = required_string(object, "binding")?;
-        let key = self.eval_expression(required_value(object, "key")?, scope, host)?;
+        // As in Python, the value comes first: it can change what the key reads.
         let value = self.eval_expression(required_value(object, "value")?, scope, host)?;
+        let key = self.eval_expression(required_value(object, "key")?, scope, host)?;
         self.write_hash_value(binding, &key, value, host)?;
         Ok(ControlFlow::Next)
     }

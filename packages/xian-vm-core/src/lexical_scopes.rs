@@ -96,12 +96,74 @@ pub(super) fn function_bindings(
     Ok(analysis.names)
 }
 
-fn comprehension_bindings(generators: &[Value]) -> Result<HashSet<String>, VmExecutionError> {
+/// The names a running frame binds: its function's, which every call shares,
+/// and the targets of the comprehensions it is evaluating.
+#[derive(Default)]
+pub(super) struct LocalNames {
+    function: function_table::LexicalBindings,
+    comprehensions: HashSet<String>,
+}
+
+/// A name a comprehension binds, and what it hides meanwhile.
+struct Shadowed {
+    name: String,
+    /// No enclosing comprehension binds the name too.
+    added: bool,
+    outer: Option<VmValue>,
+}
+
+impl LocalNames {
+    pub(super) fn of(function: function_table::LexicalBindings) -> Self {
+        Self {
+            function,
+            comprehensions: HashSet::new(),
+        }
+    }
+
+    /// Hide the enclosing values of a comprehension's `targets`.
+    fn shadow(
+        &mut self,
+        targets: HashSet<String>,
+        scope: &mut HashMap<String, VmValue>,
+    ) -> Vec<Shadowed> {
+        let hide = |name: String| Shadowed {
+            added: self.comprehensions.insert(name.clone()),
+            outer: scope.remove(&name),
+            name,
+        };
+        targets.into_iter().map(hide).collect()
+    }
+
+    fn restore(&mut self, shadowed: Vec<Shadowed>, scope: &mut HashMap<String, VmValue>) {
+        for Shadowed { name, added, outer } in shadowed {
+            if added {
+                self.comprehensions.remove(&name);
+            }
+            match outer {
+                Some(value) => scope.insert(name, value),
+                None => scope.remove(&name),
+            };
+        }
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.function.contains(name) || self.comprehensions.contains(name)
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.function.is_empty() && self.comprehensions.is_empty()
+    }
+}
+
+/// The names a comprehension binds; every node of its targets is one unit.
+fn comprehension_targets(generators: &[Value]) -> Result<HashSet<String>, VmExecutionError> {
     let mut analysis = BindingAnalysis::default();
     for generator in generators {
         let generator = as_object(generator, "comprehension generator")?;
         analysis.target(required_value(generator, "target")?)?;
     }
+    crate::work_meter::count(analysis.visited as u64)?;
     Ok(analysis.names)
 }
 
@@ -115,7 +177,7 @@ impl VmInstance {
         if let Some(value) = scope.get(name) {
             return Ok(Some(value.clone()));
         }
-        if self.lexical_bindings.contains(name) {
+        if self.local_names.contains(name) {
             return Err(VmExecutionError::new(format!(
                 "cannot access local variable '{name}' where it is not associated with a value"
             )));
@@ -123,43 +185,33 @@ impl VmInstance {
         Ok(None)
     }
 
-    fn comprehension_scope(
-        &self,
-        scope: &HashMap<String, VmValue>,
-        targets: HashSet<String>,
-    ) -> (HashMap<String, VmValue>, function_table::LexicalBindings) {
-        let mut nested = scope.clone();
-        let mut bindings = (*self.lexical_bindings).clone();
-        for name in targets {
-            nested.remove(&name);
-            bindings.insert(name);
-        }
-        (nested, std::sync::Arc::new(bindings))
-    }
-
-    pub(super) fn prepare_comprehension(
+    /// Run a comprehension's `body` on its first iterator. The targets shadow
+    /// the enclosing scope meanwhile; the scope itself is never copied, so a
+    /// comprehension costs the same in a function with thousands of locals.
+    pub(super) fn in_comprehension<T>(
         &mut self,
         generators: &[Value],
-        scope: &HashMap<String, VmValue>,
+        scope: &mut HashMap<String, VmValue>,
         host: &mut dyn VmHost,
-    ) -> Result<
-        (
-            HashMap<String, VmValue>,
-            function_table::LexicalBindings,
+        body: impl FnOnce(
+            &mut Self,
+            &mut HashMap<String, VmValue>,
+            &mut dyn VmHost,
             VmValue,
-        ),
-        VmExecutionError,
-    > {
+        ) -> Result<T, VmExecutionError>,
+    ) -> Result<T, VmExecutionError> {
         let first = generators
             .first()
             .ok_or_else(|| VmExecutionError::new("missing comprehension generator"))?;
         let first = as_object(first, "comprehension generator")?;
-        let value =
-            self.eval_expression(required_value(first, "iter")?, &mut scope.clone(), host)?;
+        let value = self.eval_expression(required_value(first, "iter")?, scope, host)?;
         let iterator = crate::iteration::iter(&value, &self.heap)?;
-        let (nested, bindings) =
-            self.comprehension_scope(scope, comprehension_bindings(generators)?);
-        Ok((nested, bindings, iterator))
+        let shadowed = self
+            .local_names
+            .shadow(comprehension_targets(generators)?, scope);
+        let result = body(self, scope, host, iterator);
+        self.local_names.restore(shadowed, scope);
+        result
     }
 
     pub(super) fn lexical_storage_target(
@@ -167,7 +219,7 @@ impl VmInstance {
         object: &Map<String, Value>,
     ) -> Result<Option<Value>, VmExecutionError> {
         let binding = required_string(object, "binding")?;
-        if !self.lexical_bindings.contains(binding) {
+        if !self.local_names.contains(binding) {
             return Ok(None);
         }
         Ok(Some(
@@ -176,7 +228,7 @@ impl VmInstance {
     }
 
     pub(super) fn optimized_call_is_local(&self, func: &Value) -> Result<bool, VmExecutionError> {
-        Ok(ir_root_name(func)?.is_some_and(|name| self.lexical_bindings.contains(name)))
+        Ok(ir_root_name(func)?.is_some_and(|name| self.local_names.contains(name)))
     }
 }
 
@@ -275,7 +327,7 @@ mod tests {
             run(&mut vm, "outer").unwrap().snapshot(),
             VmValue::Int(41.into())
         );
-        assert!(vm.lexical_bindings.is_empty());
+        assert!(vm.local_names.is_empty());
     }
 
     #[test]
@@ -325,17 +377,26 @@ mod tests {
             VmValue::List(vec![VmValue::Int(3.into())])
         );
         let comp = json!({"node":"list_comp", "element":name("x"), "generators":[{"target":name("x"),"iter":{"node":"list","elements":[integer(1)]},"ifs":[name("value")]},{"target":name("value"),"iter":{"node":"list","elements":[integer(2)]},"ifs":[]}]});
-        vm.define_function(
-            function("bad", vec![assign("value", integer(1)), returned(comp)]).into(),
-            &mut NoopHost {},
-        )
-        .unwrap();
         vm.globals.insert("value".into(), VmValue::Bool(true));
-        assert!(run(&mut vm, "bad")
-            .unwrap_err()
-            .to_string()
-            .contains("local variable 'value'"));
-        assert!(vm.lexical_bindings.is_empty());
+        // An inner comprehension that binds the same name does not free it.
+        let mut after_inner = comp.clone();
+        let inner = json!({"node":"list_comp", "element":name("value"), "generators":[{"target":name("value"),"iter":{"node":"list","elements":[integer(1)]},"ifs":[]}]});
+        after_inner["generators"][0]["ifs"] = json!([inner, name("value")]);
+        // The target is unbound in the first filter, whether the function
+        // binds the name itself or only the comprehension does.
+        for body in [
+            vec![assign("value", integer(1)), returned(comp.clone())],
+            vec![returned(comp)],
+            vec![returned(after_inner)],
+        ] {
+            vm.define_function(function("bad", body).into(), &mut NoopHost {})
+                .unwrap();
+            assert!(run(&mut vm, "bad")
+                .unwrap_err()
+                .to_string()
+                .contains("local variable 'value'"));
+        }
+        assert!(vm.local_names.is_empty());
     }
 
     #[test]

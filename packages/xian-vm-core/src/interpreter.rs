@@ -74,6 +74,8 @@ mod interface_descriptors;
 mod module_aliases;
 pub use interface_descriptors::{VmInterfaceDescriptor, VmInterfaceKind, VmInterfaceMember};
 pub use module_aliases::VmPublicCallable;
+#[path = "argument_binding.rs"]
+mod argument_binding;
 #[path = "attributes.rs"]
 mod attributes;
 #[path = "event_methods.rs"]
@@ -135,10 +137,13 @@ pub(crate) use support::normalize_set_items as normalize_set_members;
 pub(crate) use support::python_is_printable;
 #[path = "syscall_dispatch.rs"]
 mod syscall_dispatch;
+#[path = "type_annotations.rs"]
+mod type_annotations;
 #[path = "unpacking.rs"]
 mod unpacking;
 use crate::values::*;
 use support::*;
+use type_annotations::{typecheck_error, TypeAnnotation};
 
 const SUBMISSION_CONTRACT: &str = "submission";
 const SUBMISSION_ONLY_SYSCALLS: [&str; 3] = [
@@ -165,12 +170,12 @@ pub(crate) fn vm_hash_storage_key(
     hash_storage_key(contract, binding, key)
 }
 
-fn vm_statement_gas_cost(
-    node: &str,
-    _object: &Map<String, Value>,
-) -> Result<u64, VmExecutionError> {
+fn vm_statement_gas_cost(node: &str, object: &Map<String, Value>) -> Result<u64, VmExecutionError> {
     Ok(match node {
-        "assign" => VM_GAS_STMT_ASSIGN,
+        "assign" => {
+            let targets = required_array(object, "targets")?.len().max(1) as u64;
+            VM_GAS_STMT_ASSIGN * targets
+        }
         "storage_set" => VM_GAS_STMT_STORAGE_SET,
         "storage_mutate" => VM_GAS_STMT_STORAGE_MUTATE,
         "aug_assign" => VM_GAS_STMT_AUG_ASSIGN,
@@ -266,384 +271,6 @@ pub(crate) fn function_entry_gas_cost(function: &FunctionIr) -> u64 {
     complexity
         .saturating_sub(VM_GAS_FUNCTION_ENTRY_COMPLEXITY_FLOOR)
         .saturating_mul(VM_GAS_FUNCTION_ENTRY_EXCESS_NODE)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct TypeAnnotation {
-    base: String,
-    args: Vec<TypeAnnotation>,
-}
-
-impl TypeAnnotation {
-    fn source(&self) -> String {
-        if self.args.is_empty() {
-            return self.base.clone();
-        }
-        format!(
-            "{}[{}]",
-            self.base,
-            self.args
-                .iter()
-                .map(TypeAnnotation::source)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    }
-}
-
-fn parse_type_annotation(annotation: &str) -> Option<TypeAnnotation> {
-    let trimmed = annotation.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    let Some(open_index) = trimmed.find('[') else {
-        if trimmed.contains([']', ',']) {
-            return None;
-        }
-        return Some(TypeAnnotation {
-            base: trimmed.to_owned(),
-            args: Vec::new(),
-        });
-    };
-
-    let base = trimmed[..open_index].trim();
-    if base.is_empty() {
-        return None;
-    }
-
-    let mut depth = 0i32;
-    let mut close_index = None;
-    for (index, ch) in trimmed
-        .char_indices()
-        .skip_while(|(index, _)| *index < open_index)
-    {
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth < 0 {
-                    return None;
-                }
-                if depth == 0 {
-                    close_index = Some(index);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    let close_index = close_index?;
-    if close_index != trimmed.len() - 1 {
-        return None;
-    }
-
-    let args = split_type_annotation_args(&trimmed[open_index + 1..close_index])?;
-    Some(TypeAnnotation {
-        base: base.to_owned(),
-        args,
-    })
-}
-
-fn split_type_annotation_args(input: &str) -> Option<Vec<TypeAnnotation>> {
-    let mut args = Vec::new();
-    let mut depth = 0i32;
-    let mut start = 0usize;
-
-    for (index, ch) in input.char_indices() {
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth < 0 {
-                    return None;
-                }
-            }
-            ',' if depth == 0 => {
-                args.push(parse_type_annotation(input[start..index].trim())?);
-                start = index + ch.len_utf8();
-            }
-            _ => {}
-        }
-    }
-
-    if depth != 0 {
-        return None;
-    }
-
-    let tail = input[start..].trim();
-    if tail.is_empty() {
-        return None;
-    }
-    args.push(parse_type_annotation(tail)?);
-    Some(args)
-}
-
-fn export_typecheck_enabled(function: &FunctionIr) -> bool {
-    let Some(decorator) = &function.decorator else {
-        return false;
-    };
-    if decorator.name != "export" {
-        return false;
-    }
-
-    decorator.keywords.iter().any(|keyword| {
-        let Some(object) = keyword.as_object() else {
-            return false;
-        };
-        if object.get("arg").and_then(Value::as_str) != Some("typecheck") {
-            return false;
-        }
-        let Some(value) = object.get("value").and_then(Value::as_object) else {
-            return false;
-        };
-        value.get("node").and_then(Value::as_str) == Some("constant")
-            && value.get("value_type").and_then(Value::as_str) == Some("bool")
-            && value.get("value").and_then(Value::as_bool) == Some(true)
-    })
-}
-
-fn typecheck_error(label: &str, annotation: &TypeAnnotation, value: &VmValue) -> VmExecutionError {
-    let message = format!(
-        "{label} must be {}, got {}!",
-        annotation_label(annotation),
-        value_typecheck_name(value)
-    );
-    VmExecutionError::described("TypeError", format!("TypeError({message:?})"), message)
-}
-
-fn annotation_label(annotation: &TypeAnnotation) -> String {
-    if !annotation.args.is_empty() {
-        return annotation.source();
-    }
-    match annotation.base.as_str() {
-        "Any" => "Any".to_owned(),
-        "datetime.datetime" => "datetime.datetime".to_owned(),
-        "datetime.timedelta" => "datetime.timedelta".to_owned(),
-        "set" => "set".to_owned(),
-        "frozenset" => "frozenset".to_owned(),
-        "int" => "<class 'int'>".to_owned(),
-        "bytes" => "<class 'bytes'>".to_owned(),
-        "bytearray" => "<class 'bytearray'>".to_owned(),
-        base => format!("<class '{base}'>"),
-    }
-}
-
-fn value_typecheck_name(value: &VmValue) -> &'static str {
-    match value {
-        VmValue::None => "NoneType",
-        VmValue::Decimal(_) => "ContractingDecimal",
-        VmValue::DateTime(_) => "Datetime",
-        VmValue::TimeDelta(_) => "Timedelta",
-        other => other.type_name(),
-    }
-}
-
-fn check_function_arguments(
-    function: &FunctionIr,
-    scope: &HashMap<String, VmValue>,
-) -> Result<(), VmExecutionError> {
-    for parameter in &function.parameters {
-        let Some(value) = scope.get(&parameter.name) else {
-            continue;
-        };
-        if optional_none(parameter, value) {
-            continue;
-        }
-        let Some(parsed) = bound_parameter_annotation(parameter).map_err(|annotation| {
-            VmExecutionError::new(format!("unsupported type annotation '{annotation}'"))
-        })?
-        else {
-            continue;
-        };
-        check_typed_value(value, &parsed, &format!("Argument '{}'", parameter.name))?;
-    }
-    Ok(())
-}
-
-/// A parameter whose default is `None` accepts `None` whatever its annotation.
-fn optional_none(parameter: &crate::ParameterIr, value: &VmValue) -> bool {
-    matches!(value, VmValue::None)
-        && parameter
-            .default
-            .as_ref()
-            .is_some_and(|default| default["value_type"] == "none")
-}
-
-/// The annotation a parameter's bound value must satisfy. As in Python typing,
-/// `*args: T` annotates each element, so the bound tuple is `tuple[T]`, and
-/// `**kwargs: T` each value, so the bound dict is `dict[str, T]`.
-/// An annotation that does not parse is the error.
-fn bound_parameter_annotation(parameter: &crate::ParameterIr) -> Result<Option<TypeAnnotation>, &str> {
-    let Some(annotation) = &parameter.annotation else {
-        return Ok(None);
-    };
-    let element = parse_type_annotation(annotation).ok_or(&annotation[..])?;
-    let wrap = |base: &str, mut args: Vec<TypeAnnotation>| {
-        args.push(element.clone());
-        TypeAnnotation {
-            base: base.to_owned(),
-            args,
-        }
-    };
-    Ok(Some(match parameter.kind.as_str() {
-        "vararg" => wrap("tuple", Vec::new()),
-        "kwarg" => wrap("dict", vec![parse_type_annotation("str").expect("str")]),
-        _ => element,
-    }))
-}
-
-fn check_function_return(function: &FunctionIr, value: &VmValue) -> Result<(), VmExecutionError> {
-    let Some(annotation) = &function.returns else {
-        return Ok(());
-    };
-    let parsed = parse_type_annotation(annotation).ok_or_else(|| {
-        VmExecutionError::new(format!("unsupported type annotation '{annotation}'"))
-    })?;
-    check_typed_value(value, &parsed, "Return value")
-}
-
-fn check_typed_value(
-    value: &VmValue,
-    annotation: &TypeAnnotation,
-    label: &str,
-) -> Result<(), VmExecutionError> {
-    let value = &value.snapshot();
-    if annotation.base == "Any" {
-        return Ok(());
-    }
-
-    match annotation.base.as_str() {
-        "list" | "tuple" => {
-            let (VmValue::List(items) | VmValue::Tuple(items)) = value else {
-                return Err(typecheck_error(label, annotation, value));
-            };
-            if (annotation.base == "list") != matches!(value, VmValue::List(_)) {
-                return Err(typecheck_error(label, annotation, value));
-            }
-            if let Some(item_annotation) = annotation.args.first() {
-                for (index, item) in items.iter().enumerate() {
-                    check_typed_value(item, item_annotation, &format!("{label}[{index}]"))?;
-                }
-            }
-            Ok(())
-        }
-        "dict" => {
-            let VmValue::Dict(entries) = value else {
-                return Err(typecheck_error(label, annotation, value));
-            };
-            if annotation.args.len() >= 2 {
-                let key_annotation = &annotation.args[0];
-                let value_annotation = &annotation.args[1];
-                for (key, item) in entries {
-                    check_typed_value(key, key_annotation, &format!("{label} key"))?;
-                    check_typed_value(
-                        item,
-                        value_annotation,
-                        &format!("{label}[{}]", typecheck_dict_key_repr(key)),
-                    )?;
-                }
-            }
-            Ok(())
-        }
-        "set" => {
-            let VmValue::Set(items) = value else {
-                return Err(typecheck_error(label, annotation, value));
-            };
-            if let Some(item_annotation) = annotation.args.first() {
-                for (index, item) in items.iter().enumerate() {
-                    check_typed_value(item, item_annotation, &format!("{label}[{index}]"))?;
-                }
-            }
-            Ok(())
-        }
-        "frozenset" => {
-            let VmValue::FrozenSet(items) = value else {
-                return Err(typecheck_error(label, annotation, value));
-            };
-            if let Some(item_annotation) = annotation.args.first() {
-                for (index, item) in items.iter().enumerate() {
-                    check_typed_value(item, item_annotation, &format!("{label}[{index}]"))?;
-                }
-            }
-            Ok(())
-        }
-        "bool" => {
-            if matches!(value, VmValue::Bool(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "int" => {
-            if matches!(value, VmValue::Int(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "decimal" => {
-            if matches!(value, VmValue::Decimal(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "float" => {
-            if matches!(value, VmValue::Int(_) | VmValue::Decimal(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "str" => {
-            if matches!(value, VmValue::String(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "bytes" => {
-            if matches!(value, VmValue::Bytes(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "bytearray" => {
-            if matches!(value, VmValue::ByteArray(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "datetime.datetime" => {
-            if matches!(value, VmValue::DateTime(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        "datetime.timedelta" => {
-            if matches!(value, VmValue::TimeDelta(_)) {
-                Ok(())
-            } else {
-                Err(typecheck_error(label, annotation, value))
-            }
-        }
-        _ => Err(VmExecutionError::new(format!(
-            "unsupported type annotation '{}'",
-            annotation.source()
-        ))),
-    }
-}
-
-fn typecheck_dict_key_repr(key: &VmValue) -> String {
-    match &key.snapshot() {
-        VmValue::String(value) => ascii_string_repr(value),
-        other => other.python_repr(),
-    }
 }
 
 /// Charge one entry of a whole-hash scan: its bytes and a fixed cost.
@@ -935,7 +562,7 @@ pub struct VmInstance {
     module: std::sync::Arc<ModuleIr>,
     functions: HashMap<String, function_table::DefinedFunction>,
     function_defaults: HashMap<(String, String), VmValue>,
-    lexical_bindings: function_table::LexicalBindings,
+    local_names: lexical_scopes::LocalNames,
     imports: std::sync::Arc<HashMap<String, String>>,
     trace_calls: bool,
     trace_statements: bool,
@@ -984,7 +611,7 @@ impl VmInstance {
             module,
             functions: HashMap::with_capacity(validated.functions.len()),
             function_defaults: HashMap::new(),
-            lexical_bindings: function_table::LexicalBindings::default(),
+            local_names: lexical_scopes::LocalNames::default(),
             imports: validated.facts.imports.clone(),
             trace_calls: vm_trace_enabled("XIAN_VM_TRACE_CALLS"),
             trace_statements: vm_trace_enabled("XIAN_VM_TRACE_STATEMENTS"),
@@ -1368,7 +995,7 @@ impl VmInstance {
                 let params = event_methods::declaration_schema(&event_name, &params)?;
                 self.globals.insert(
                     binding.clone(),
-                    VmValue::EventRef(Box::new(VmEventDefinition {
+                    VmValue::EventRef(std::rc::Rc::new(VmEventDefinition {
                         binding,
                         event_name,
                         params,
@@ -1459,30 +1086,15 @@ impl VmInstance {
             .cloned()
             .ok_or_else(|| VmExecutionError::new(format!("unknown function '{name}'")))?;
         host.charge_execution_cost(function.entry_cost())?;
-        let mut scope = self.bind_function_arguments(&function, args, kwargs, host)?;
-        let public = matches!(function.visibility.as_str(), "export" | "construct");
-        if public {
-            for parameter in &function.parameters {
-                let Some(value) = scope.get_mut(&parameter.name) else {
-                    continue;
-                };
-                if optional_none(parameter, value) {
-                    continue;
-                }
-                if let Some(annotation) = bound_parameter_annotation(parameter)
-                    .map_err(|_| VmExecutionError::new("invalid ABI annotation"))?
-                {
-                    numeric_v2::bind_numeric_annotation(value, &annotation, &self.heap)?;
-                }
-            }
+        let mut scope = self.bind_function_arguments(&function, args, kwargs)?;
+        let annotations = function.annotations()?;
+        if let Some(annotations) = &annotations {
+            annotations.bind_arguments(&function, &mut scope, &self.heap)?;
         }
-        let typecheck = export_typecheck_enabled(&function);
-        if typecheck {
-            check_function_arguments(&function, &scope)?;
-        }
-        let previous = std::mem::replace(&mut self.lexical_bindings, function.locals()?);
+        let locals = lexical_scopes::LocalNames::of(function.locals()?);
+        let previous = std::mem::replace(&mut self.local_names, locals);
         let execution = self.execute_block(&function.body, &mut scope, host);
-        self.lexical_bindings = previous;
+        self.local_names = previous;
         let mut result = match execution? {
             ControlFlow::Next => Ok(VmValue::None),
             ControlFlow::Return(value) => Ok(value),
@@ -1490,15 +1102,8 @@ impl VmInstance {
                 "function '{name}' leaked loop control"
             ))),
         }?;
-        if public {
-            if let Some(annotation) = &function.returns {
-                let annotation = parse_type_annotation(annotation)
-                    .ok_or_else(|| VmExecutionError::new("invalid ABI annotation"))?;
-                numeric_v2::bind_numeric_annotation(&mut result, &annotation, &self.heap)?;
-            }
-        }
-        if typecheck {
-            check_function_return(&function, &result)?;
+        if let Some(annotations) = &annotations {
+            annotations.bind_return(&mut result, &self.heap)?;
         }
         Ok(result)
     }
@@ -1543,143 +1148,6 @@ impl VmInstance {
                 other.type_name()
             ))),
         }
-    }
-
-    fn bind_function_arguments(
-        &mut self,
-        function: &FunctionIr,
-        args: Vec<VmValue>,
-        kwargs: Vec<(String, VmValue)>,
-        _host: &mut dyn VmHost,
-    ) -> Result<HashMap<String, VmValue>, VmExecutionError> {
-        let type_error = |message: String| {
-            VmExecutionError::described("TypeError", format!("TypeError({message:?})"), message)
-        };
-        let mut remaining_args = args;
-        let mut remaining_kwargs = Vec::new();
-        for (key, value) in kwargs {
-            if remaining_kwargs
-                .iter()
-                .any(|(existing, _)| existing == &key)
-            {
-                return Err(type_error(format!(
-                    "__{}() got multiple values for keyword argument '{}'",
-                    function.name, key
-                )));
-            }
-            remaining_kwargs.push((key, value));
-        }
-        let mut bound = HashMap::new();
-        let mut vararg_name = None;
-        let mut kwarg_name = None;
-
-        for parameter in &function.parameters {
-            match parameter.kind.as_str() {
-                "positional_or_keyword" => {
-                    if !remaining_args.is_empty() {
-                        if remaining_kwargs
-                            .iter()
-                            .any(|(key, _)| key == &parameter.name)
-                        {
-                            return Err(type_error(format!(
-                                "__{}() got multiple values for keyword argument '{}'",
-                                function.name, parameter.name
-                            )));
-                        }
-                        bound.insert(parameter.name.clone(), remaining_args.remove(0));
-                        continue;
-                    }
-                    if let Some(index) = remaining_kwargs
-                        .iter()
-                        .position(|(key, _)| key == &parameter.name)
-                    {
-                        let (_, value) = remaining_kwargs.remove(index);
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    if parameter.default.is_some() {
-                        let value = self
-                            .function_defaults
-                            .get(&(function.name.clone(), parameter.name.clone()))
-                            .cloned()
-                            .ok_or_else(|| {
-                                VmExecutionError::new("function default was not initialized")
-                            })?;
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    return Err(type_error(format!(
-                        "missing required argument '{}'",
-                        parameter.name
-                    )));
-                }
-                "keyword_only" => {
-                    if let Some(index) = remaining_kwargs
-                        .iter()
-                        .position(|(key, _)| key == &parameter.name)
-                    {
-                        let (_, value) = remaining_kwargs.remove(index);
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    if parameter.default.is_some() {
-                        let value = self
-                            .function_defaults
-                            .get(&(function.name.clone(), parameter.name.clone()))
-                            .cloned()
-                            .ok_or_else(|| {
-                                VmExecutionError::new("function default was not initialized")
-                            })?;
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    return Err(type_error(format!(
-                        "missing required keyword-only argument '{}'",
-                        parameter.name
-                    )));
-                }
-                "vararg" => {
-                    vararg_name = Some(parameter.name.clone());
-                }
-                "kwarg" => {
-                    kwarg_name = Some(parameter.name.clone());
-                }
-                other => {
-                    return Err(VmExecutionError::new(format!(
-                        "unsupported parameter kind '{other}'"
-                    )))
-                }
-            }
-        }
-
-        if let Some(name) = vararg_name {
-            bound.insert(name, VmValue::Tuple(remaining_args));
-            remaining_args = Vec::new();
-        }
-
-        if !remaining_args.is_empty() {
-            return Err(type_error(format!(
-                "too many positional arguments for '{}'",
-                function.name
-            )));
-        }
-
-        if let Some(name) = kwarg_name {
-            let mut entries = Vec::new();
-            for (key, value) in remaining_kwargs.drain(..) {
-                entries.push((VmValue::String(key), value));
-            }
-            bound.insert(name, VmValue::Dict(entries));
-        } else if let Some(unexpected) = remaining_kwargs.first().map(|(key, _)| key) {
-            return Err(type_error(format!(
-                "unexpected keyword argument '{unexpected}'"
-            )));
-        }
-
-        bound
-            .into_iter()
-            .map(|(k, v)| Ok((k, self.heap.capture(v)?)))
-            .collect()
     }
 }
 

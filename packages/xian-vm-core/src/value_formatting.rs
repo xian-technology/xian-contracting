@@ -113,6 +113,7 @@ struct RenderCost {
 impl RenderCost {
     fn value(&mut self, value: &VmValue, depth: usize) -> Result<usize> {
         self.nodes += 1;
+        crate::work_meter::count(1)?;
         if depth > 128 || self.nodes > LIMIT {
             return Err(limit());
         }
@@ -501,27 +502,19 @@ mod tests {
         host.0 / crate::work_meter::VM_GAS_ELEMENT_WORK
     }
 
-    /// Formatting a referenced value charges no extra copy of it (revision
-    /// 14; the copy belonged to a removed check for binary floats): its
-    /// conversions cost one resolution by the renderer, its format cost
-    /// notes no element work.
+    /// Formatting reads a referenced value in place: it costs one unit per
+    /// rendered node, as an unreferenced value does.
     #[test]
-    fn formatting_a_referenced_value_charges_no_extra_copy() {
+    fn formatting_a_referenced_value_charges_its_nodes_only() {
         let items = VmValue::List((0..200).map(|n| VmValue::Int(n.into())).collect());
         let heap = crate::heap::VmHeap::default();
         let referenced = heap.capture(items.clone()).unwrap();
         assert!(matches!(referenced, VmValue::Reference(_)));
         for conversion in [Some('s'), Some('r'), Some('a')] {
-            let plain = units(|| {
-                convert(&items, conversion).unwrap();
-            });
             let shared = units(|| {
                 convert(&referenced, conversion).unwrap();
             });
-            // The renderer resolves the reference once (one copy of its 200
-            // members); the second copy, charged for a removed float check,
-            // is gone (400 before).
-            assert_eq!(shared - plain, 200, "{conversion:?}");
+            assert_eq!(shared, 201, "{conversion:?}");
         }
         for spec in ["", ">5"] {
             let plain = units(|| {
@@ -530,7 +523,7 @@ mod tests {
             let shared = units(|| {
                 format_work_cost(&referenced, spec).unwrap();
             });
-            assert_eq!((shared, plain), (0, 0), "{spec:?}");
+            assert_eq!((shared, plain), (201, 201), "{spec:?}");
         }
     }
 

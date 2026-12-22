@@ -21,11 +21,6 @@ use std::collections::HashMap;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-/// Accounted heap bytes the index adds to each entry: one bucket slot and
-/// one entry id.
-pub(crate) const INDEX_BYTES_PER_ENTRY: usize =
-    std::mem::size_of::<(u64, Bucket)>() + std::mem::size_of::<u64>();
-
 /// Hash of a dictionary key under V2 equality. Counts one unit of element
 /// work per visited key node and one per 8 hashed payload bytes.
 pub(crate) fn key_hash(key: &VmValue) -> Result<u64, VmExecutionError> {

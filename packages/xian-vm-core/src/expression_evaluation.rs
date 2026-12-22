@@ -80,7 +80,11 @@ impl VmInstance {
         host.charge_execution_cost(vm_expression_gas_cost(node, object)?)?;
         match node {
             "name" => self.eval_name(object, scope),
-            "constant" => self.eval_constant(object),
+            "constant" => {
+                let value = self.eval_constant(object)?;
+                crate::work_meter::count(crate::work_meter::copied(&value))?;
+                Ok(value)
+            }
             "list" => {
                 let values =
                     self.expand_values(required_array(object, "elements")?, scope, host)?;
@@ -141,20 +145,17 @@ impl VmInstance {
         let element = required_value(object, "element")?;
         let generators = required_array(object, "generators")?;
         let mut results = Vec::new();
-        let (mut nested, bindings, iterator) =
-            self.prepare_comprehension(generators, scope, host)?;
-        let previous = std::mem::replace(&mut self.lexical_bindings, bindings);
-        let result = self.eval_list_comprehension_generator(
-            generators,
-            0,
-            element,
-            &mut nested,
-            host,
-            &mut results,
-            Some(iterator),
-        );
-        self.lexical_bindings = previous;
-        result?;
+        self.in_comprehension(generators, scope, host, |vm, scope, host, iterator| {
+            vm.eval_list_comprehension_generator(
+                generators,
+                0,
+                element,
+                scope,
+                host,
+                &mut results,
+                Some(iterator),
+            )
+        })?;
         Ok(VmValue::List(results))
     }
 
@@ -231,21 +232,18 @@ impl VmInstance {
         let value = required_value(object, "value")?;
         let generators = required_array(object, "generators")?;
         let mut results = DictBuilder::default();
-        let (mut nested, bindings, iterator) =
-            self.prepare_comprehension(generators, scope, host)?;
-        let previous = std::mem::replace(&mut self.lexical_bindings, bindings);
-        let result = self.eval_dict_comprehension_generator(
-            generators,
-            0,
-            key,
-            value,
-            &mut nested,
-            host,
-            &mut results,
-            Some(iterator),
-        );
-        self.lexical_bindings = previous;
-        result?;
+        self.in_comprehension(generators, scope, host, |vm, scope, host, iterator| {
+            vm.eval_dict_comprehension_generator(
+                generators,
+                0,
+                key,
+                value,
+                scope,
+                host,
+                &mut results,
+                Some(iterator),
+            )
+        })?;
         Ok(VmValue::Dict(results.into_entries()))
     }
 

@@ -1,6 +1,6 @@
 //! Execution-local object identity. Only detached values cross storage and public
 //! host boundaries. The heap breaks container cycles when execution ends.
-use crate::{VmExecutionError, VmValue};
+use crate::{heap_sizes, VmExecutionError, VmValue};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::fmt;
@@ -15,9 +15,12 @@ const MAX_VALUE_NODES: usize = 1024 * 128;
 struct Usage {
     bytes: usize,
     objects: usize,
+    /// Objects ever created: the next object's id.
+    created: usize,
 }
 
 struct Object {
+    id: usize,
     value: RefCell<VmValue>,
     dict_slots: RefCell<Option<crate::dict_slots::DictSlots>>,
     /// V2 lookup index of a dictionary; `None` until an indexed operation
@@ -102,6 +105,14 @@ impl VmReference {
         result
     }
 
+    /// Advance the iterator held by this reference in place.
+    pub(crate) fn change_iterator<T>(&self, change: impl FnOnce(&mut crate::VmIterator) -> T) -> T {
+        self.change(|value| match value {
+            VmValue::Iterator(state) => change(state),
+            _ => unreachable!("iterator reference changed type"),
+        })
+    }
+
     fn change_dict<T>(&self, change: impl FnOnce(&mut Vec<(VmValue, VmValue)>) -> T) -> T {
         self.change(|value| match value {
             VmValue::Dict(entries) => change(entries),
@@ -110,9 +121,13 @@ impl VmReference {
     }
 
     pub(crate) fn append_sequence(&self, item: VmValue) -> Result<(), VmExecutionError> {
+        // Read before the receiver is borrowed for writing: the item can be the
+        // receiver itself (`b.append(b)`).
+        let is_bytes = self.with_value(|value| matches!(value, VmValue::ByteArray(_)));
+        let byte = is_bytes.then(|| appended_byte(&item)).transpose()?;
         let mut value = self.0.value.borrow_mut();
         let (length, growth) = match &*value {
-            VmValue::List(items) => (items.len(), std::mem::size_of::<VmValue>()),
+            VmValue::List(items) => (items.len(), heap_sizes::VALUE),
             VmValue::ByteArray(bytes) => (bytes.len(), 1),
             _ => return Err(VmExecutionError::new("expected a mutable sequence")),
         };
@@ -124,14 +139,7 @@ impl VmReference {
         }
         match &mut *value {
             VmValue::List(items) => items.push(item),
-            VmValue::ByteArray(bytes) => {
-                if !resolves_to!(item, VmValue::Int(_) | VmValue::Bool(_)) {
-                    return Err(VmExecutionError::new("byte requires an integer"));
-                }
-                let byte = u8::try_from(item.as_i64()?)
-                    .map_err(|_| VmExecutionError::new("byte must be in range(0, 256)"))?;
-                bytes.push(byte);
-            }
+            VmValue::ByteArray(bytes) => bytes.extend(byte),
             _ => unreachable!(),
         }
         self.0.version.set(self.0.version.get().saturating_add(1));
@@ -163,7 +171,7 @@ impl VmReference {
         item: VmValue,
         hash: u64,
     ) -> Result<(), VmExecutionError> {
-        let growth = dict_entry_bytes();
+        let growth = heap_sizes::DICT_ENTRY;
         let mut usage = self.0.usage.borrow_mut();
         if usage.bytes + growth > MAX_HEAP_BYTES {
             return Err(VmExecutionError::new("VM heap byte limit exceeded"));
@@ -185,7 +193,7 @@ impl VmReference {
             slots.positions.remove(position);
         }
         let entry = self.change_dict(|entries| entries.remove(position));
-        let shrink = dict_entry_bytes();
+        let shrink = heap_sizes::DICT_ENTRY;
         self.0.usage.borrow_mut().bytes -= shrink;
         self.0.bytes.set(self.0.bytes.get() - shrink);
         entry
@@ -214,9 +222,18 @@ impl VmReference {
         self.0.version.get()
     }
 
+    /// The object's number in creation order. Unlike its address, it is the
+    /// same on every node and is never reused after the object is freed.
     pub(crate) fn id(&self) -> usize {
-        Rc::as_ptr(&self.0) as usize
+        self.0.id
     }
+}
+
+fn appended_byte(item: &VmValue) -> Result<u8, VmExecutionError> {
+    if !resolves_to!(item, VmValue::Int(_) | VmValue::Bool(_)) {
+        return Err(VmExecutionError::new("byte requires an integer"));
+    }
+    u8::try_from(item.as_i64()?).map_err(|_| VmExecutionError::new("byte must be in range(0, 256)"))
 }
 
 #[derive(Default)]
@@ -308,6 +325,8 @@ impl VmHeap {
         }
         usage.objects += 1;
         usage.bytes += bytes;
+        let id = usage.created;
+        usage.created += 1;
         drop(usage);
         let mutable = matches!(
             value,
@@ -325,6 +344,7 @@ impl VmHeap {
             _ => None,
         };
         let object = VmReference(Rc::new(Object {
+            id,
             dict_slots: RefCell::new(dict_slots),
             dict_index: RefCell::default(),
             value: RefCell::new(value),
@@ -363,38 +383,28 @@ fn immutable_depth(value: &VmValue) -> usize {
 }
 
 fn shallow_bytes(value: &VmValue) -> usize {
-    let base = std::mem::size_of::<Object>();
-    base + match value {
-        VmValue::List(v)
-        | VmValue::Tuple(v)
-        | VmValue::Set(v)
-        | VmValue::BuiltinSet(v)
-        | VmValue::FrozenSet(v) => v.len() * std::mem::size_of::<VmValue>(),
-        VmValue::Dict(v) => v.len() * dict_entry_bytes(),
-        VmValue::ContractHandle(v) => v.module.len() + v.origin.len(),
-        VmValue::String(v) => v.len(),
-        VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len(),
-        VmValue::Int(v) => v.bits().div_ceil(8) as usize,
-        VmValue::Decimal(v) => v.scaled.bits().div_ceil(8) as usize,
-        VmValue::Iterator(v) => v.allocation_bytes(),
-        VmValue::Range(v) => v.allocation_bytes(),
-        VmValue::View(_) => std::mem::size_of::<crate::VmDictView>(),
-        VmValue::BoundMethod(bound) => {
-            std::mem::size_of::<crate::VmBoundMethod>() + bound.method.len()
+    heap_sizes::OBJECT
+        + match value {
+            VmValue::List(v)
+            | VmValue::Tuple(v)
+            | VmValue::Set(v)
+            | VmValue::BuiltinSet(v)
+            | VmValue::FrozenSet(v) => v.len() * heap_sizes::VALUE,
+            VmValue::Dict(v) => v.len() * heap_sizes::DICT_ENTRY,
+            VmValue::ContractHandle(v) => v.module.len() + v.origin.len(),
+            VmValue::String(v) => v.len(),
+            VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len(),
+            VmValue::Int(v) => v.bits().div_ceil(8) as usize,
+            VmValue::Decimal(v) => v.scaled.bits().div_ceil(8) as usize,
+            VmValue::Iterator(v) => v.allocation_bytes(),
+            VmValue::Range(v) => v.allocation_bytes(),
+            VmValue::View(_) => heap_sizes::VIEW,
+            VmValue::BoundMethod(bound) => heap_sizes::BOUND_METHOD + bound.method.len(),
+            VmValue::MappingProxy(_) => heap_sizes::VALUE,
+            VmValue::InterfaceDescriptor(descriptor) => descriptor.allocation_bytes(),
+            VmValue::InterfaceSubject(subject) => subject.allocation_bytes(),
+            _ => 0,
         }
-        VmValue::MappingProxy(_) => std::mem::size_of::<VmValue>(),
-        VmValue::InterfaceDescriptor(descriptor) => descriptor.allocation_bytes(),
-        VmValue::InterfaceSubject(subject) => subject.allocation_bytes(),
-        _ => 0,
-    }
-}
-
-/// Accounted bytes of one dictionary entry: the key/value pair, its
-/// insertion slot and its share of the lookup index.
-fn dict_entry_bytes() -> usize {
-    std::mem::size_of::<(VmValue, VmValue)>()
-        + std::mem::size_of::<usize>()
-        + crate::dict_index::INDEX_BYTES_PER_ENTRY
 }
 
 fn map_children(
@@ -633,7 +643,7 @@ mod tests {
         );
         assert_eq!(
             expected(),
-            shallow_bytes(&VmValue::Dict(vec![])) + 3 * dict_entry_bytes()
+            shallow_bytes(&VmValue::Dict(vec![])) + 3 * heap_sizes::DICT_ENTRY
         );
         let removed = dict.remove_dict_entry(1, 1);
         assert_eq!(removed, (crate::vm_int(1), VmValue::None));
@@ -642,19 +652,77 @@ mod tests {
             dict.dictionary_slots(|slots| slots.positions.clone()),
             vec![0, 2]
         );
-        // V2 entries also pay for their share of the index.
-        assert_eq!(
-            dict_entry_bytes(),
-            std::mem::size_of::<(VmValue, VmValue)>()
-                + std::mem::size_of::<usize>()
-                + crate::dict_index::INDEX_BYTES_PER_ENTRY
-        );
         // A full heap refuses the entry without changing the dictionary.
         heap.0.usage.borrow_mut().bytes = MAX_HEAP_BYTES;
         assert!(dict
             .push_dict_entry(crate::vm_int(9), VmValue::None, 9)
             .is_err());
         assert_eq!(dict.with_value(crate::work_meter::members), 2);
+    }
+
+    #[test]
+    fn accounted_sizes_cover_the_64_bit_layout() {
+        use std::mem::size_of;
+        let accounted = [
+            heap_sizes::OBJECT,
+            heap_sizes::VALUE,
+            heap_sizes::DICT_ENTRY,
+            heap_sizes::VIEW,
+            heap_sizes::ITERATOR,
+            heap_sizes::BOUND_METHOD,
+            heap_sizes::DESCRIPTOR_FIELD,
+        ];
+        let index_entry = size_of::<(u64, crate::dict_index::Bucket)>() + size_of::<u64>();
+        let actual = [
+            size_of::<Object>(),
+            size_of::<VmValue>(),
+            size_of::<(VmValue, VmValue)>() + size_of::<usize>() + index_entry,
+            size_of::<crate::VmDictView>(),
+            size_of::<crate::VmIterator>(),
+            size_of::<crate::VmBoundMethod>(),
+            size_of::<(String, VmValue)>() + 3 * size_of::<usize>(),
+        ];
+        assert_eq!(accounted, actual);
+    }
+
+    #[test]
+    fn a_sequence_can_be_offered_to_itself() {
+        let heap = VmHeap::default();
+        let bytes = heap.capture(VmValue::ByteArray(vec![1])).unwrap();
+        let list = heap.capture(VmValue::List(vec![])).unwrap();
+        let append = |receiver: &VmValue, item: &VmValue| {
+            let VmValue::Reference(reference) = receiver else {
+                unreachable!()
+            };
+            reference
+                .append_sequence(item.clone())
+                .map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            append(&bytes, &bytes),
+            Err("byte requires an integer".into())
+        );
+        assert_eq!(append(&list, &list), Ok(()));
+        assert_eq!(append(&bytes, &crate::vm_int(255)), Ok(()));
+        assert_eq!(bytes.snapshot(), VmValue::ByteArray(vec![1, 255]));
+        for value in [256, -1] {
+            let error = append(&bytes, &crate::vm_int(value)).unwrap_err();
+            assert_eq!(error, "byte must be in range(0, 256)");
+        }
+    }
+
+    #[test]
+    fn a_freed_object_leaves_its_id_unused() {
+        let heap = VmHeap::default();
+        let id = || {
+            let value = heap.capture(VmValue::Tuple(vec![])).unwrap();
+            let VmValue::Reference(reference) = &value else {
+                unreachable!()
+            };
+            reference.id()
+        };
+        let ids = (0..64).map(|_| id()).collect::<HashSet<_>>();
+        assert_eq!(ids.len(), 64);
     }
 
     #[test]
@@ -861,29 +929,29 @@ fn validate_boundary_values<'a>(
     }
     Ok(())
 }
-/// Hashes object addresses with one multiplication. Address sets only answer
+/// Hashes object ids with one multiplication. Object sets only answer
 /// membership, so their hasher cannot change any result.
 #[derive(Default)]
-pub(crate) struct AddressHasher(u64);
+pub(crate) struct ObjectIdHasher(u64);
 
-/// Set of visited heap objects, keyed by address.
-pub(crate) type AddressSet = HashSet<usize, std::hash::BuildHasherDefault<AddressHasher>>;
+/// Set of visited heap objects, keyed by id.
+pub(crate) type ObjectSet = HashSet<usize, std::hash::BuildHasherDefault<ObjectIdHasher>>;
 
-impl std::hash::Hasher for AddressHasher {
+impl std::hash::Hasher for ObjectIdHasher {
     fn finish(&self) -> u64 {
         self.0
     }
     fn write(&mut self, _bytes: &[u8]) {
-        unreachable!("only object addresses are hashed")
+        unreachable!("only object ids are hashed")
     }
-    fn write_usize(&mut self, address: usize) {
-        self.0 = (address as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    fn write_usize(&mut self, id: usize) {
+        self.0 = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     }
 }
 
 struct ContractValueVisitor {
     boundary: &'static str,
-    seen: AddressSet,
+    seen: ObjectSet,
     nodes: usize,
 }
 impl ContractValueVisitor {
@@ -1014,7 +1082,7 @@ mod contract_boundary_tests {
                 storage_type: "Variable".into(),
             }),
             VmValue::FunctionRef("private_helper".into()),
-            VmValue::EventRef(Box::new(crate::VmEventDefinition {
+            VmValue::EventRef(std::rc::Rc::new(crate::VmEventDefinition {
                 binding: "event".into(),
                 event_name: "Notice".into(),
                 params: VmValue::Dict(vec![]),

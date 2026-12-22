@@ -11,15 +11,15 @@ use crate::{
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// What a VM execution needs from its host beyond the executor's own state:
-/// module IR, storage the execution has not touched, contract owners and
-/// host syscalls. The block host (`block_host::BlockHost`) implements it.
 /// The refusal of a call to an owned contract by anyone but its owner.
 pub(crate) fn not_owner() -> VmExecutionError {
     let message = "Caller is not the owner!";
     VmExecutionError::described("Exception", format!("Exception({message:?})"), message)
 }
 
+/// What a VM execution needs from its host beyond the executor's own state:
+/// module IR, storage the execution has not touched, contract owners and
+/// host syscalls. The block host (`block_host::BlockHost`) implements it.
 pub(crate) trait HostServices {
     fn account_record(&mut self, owner: &str) -> Result<Option<VmValue>, VmExecutionError>;
 
@@ -267,7 +267,7 @@ impl<H: HostServices> BundleExecutor<H> {
             Err(error) => ExecutionOutcome {
                 status_code: 1,
                 exception: error.exception().cloned(),
-                result: VmValue::String(error.to_string()),
+                result: VmValue::String(error.failure_text()),
                 snapshots: Vec::new(),
                 storage_writes: BTreeMap::new(),
                 events: Vec::new(),

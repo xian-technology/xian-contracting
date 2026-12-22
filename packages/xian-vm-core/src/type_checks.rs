@@ -28,6 +28,7 @@ fn walk(
         return reference.with_value(|value| walk(value, depth, nodes, check));
     }
     *nodes += 1;
+    crate::work_meter::count(1)?;
     if depth > MAX_CLASSINFO_DEPTH || *nodes > MAX_CLASSINFO_NODES {
         return Err(VmExecutionError::new("classinfo traversal limit exceeded"));
     }
@@ -202,7 +203,7 @@ mod tests {
                 "ForeignHash",
             ),
             (
-                VmValue::EventRef(Box::new(VmEventDefinition {
+                VmValue::EventRef(std::rc::Rc::new(VmEventDefinition {
                     binding: "event".into(),
                     event_name: "Seen".into(),
                     params: VmValue::Dict(vec![]),

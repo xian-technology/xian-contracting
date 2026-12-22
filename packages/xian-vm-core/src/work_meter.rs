@@ -73,6 +73,8 @@ pub(crate) fn members(value: &crate::VmValue) -> u64 {
         | VmValue::BuiltinSet(items)
         | VmValue::FrozenSet(items) => items.len(),
         VmValue::Dict(entries) => entries.len(),
+        VmValue::Exception(exception) => exception.args.len(),
+        VmValue::InterfaceDescriptor(descriptor) => descriptor.attributes.len(),
         _ => 0,
     }) as u64
 }

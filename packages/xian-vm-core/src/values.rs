@@ -511,7 +511,8 @@ pub enum VmValue {
     DeploymentHandle,
     StorageRef(VmStorageRef),
     ForeignStorageRef(VmForeignStorageRef),
-    EventRef(Box<VmEventDefinition>),
+    /// Shared: its schema can be long, and reading the name `E` copies the value.
+    EventRef(std::rc::Rc<VmEventDefinition>),
     BoundMethod(Box<crate::VmBoundMethod>),
     MappingProxy(Box<VmValue>),
     HostCallable(crate::VmHostCallable),
@@ -831,11 +832,27 @@ pub struct VmContractHandle {
     pub origin: String,
 }
 
-/// An exception argument as a plain value: the exception outlives the
+/// Bytes of a failure's text or rendered arguments that outlive the execution:
+/// a receipt shows at most 1,024 characters of four bytes.
+const MAX_FAILURE_BYTES: usize = 4 * 1024;
+
+/// Exception arguments as plain values: the exception outlives the
 /// execution's heap, so a list or dict it holds by reference is copied out
-/// now. A value that cannot be detached (a cycle) keeps its reference.
-fn detached_argument(value: VmValue) -> VmValue {
-    value.detached().unwrap_or(value)
+/// now. An argument that is too long to show, or that cannot be copied (a
+/// cycle), becomes its text; nothing is kept beyond `MAX_FAILURE_BYTES`.
+fn failure_arguments(args: Vec<VmValue>) -> Vec<VmValue> {
+    let mut left = MAX_FAILURE_BYTES;
+    let mut kept = Vec::new();
+    for value in args {
+        if left == 0 {
+            break;
+        }
+        let (text, complete) = crate::rendering::render_prefix(&value, left);
+        left = left.saturating_sub(text.len() + 2);
+        let plain = complete.then(|| value.detached().ok()).flatten();
+        kept.push(plain.unwrap_or(VmValue::String(text)));
+    }
+    kept
 }
 
 fn python_exception_arg_repr(value: &VmValue) -> String {
@@ -982,7 +999,7 @@ impl VmExecutionError {
     pub fn raised(name: impl Into<String>, args: Vec<VmValue>) -> Self {
         let exception = VmException {
             name: name.into(),
-            args: args.into_iter().map(detached_argument).collect(),
+            args: failure_arguments(args),
         };
         Self {
             message: exception.python_repr(),
@@ -1001,9 +1018,15 @@ impl VmExecutionError {
             message: text.into(),
             exception: Some(Box::new(VmException {
                 name: name.to_owned(),
-                args: vec![VmValue::String(message.into())],
+                args: failure_arguments(vec![VmValue::String(message.into())]),
             })),
         }
+    }
+
+    /// The text an execution's outcome keeps of this error.
+    #[cfg(any(feature = "engine", test))]
+    pub(crate) fn failure_text(&self) -> String {
+        self.message[..self.message.floor_char_boundary(MAX_FAILURE_BYTES)].to_owned()
     }
 
     pub(crate) fn with_exception(mut self, exception: VmException) -> Self {
@@ -1028,7 +1051,24 @@ impl fmt::Display for VmExecutionError {
 
 #[cfg(test)]
 mod tests {
-    use super::{VmDecimal, VmValue};
+    use super::{VmDecimal, VmExecutionError, VmValue, MAX_FAILURE_BYTES};
+
+    #[test]
+    fn a_failure_keeps_a_bounded_text_and_bounded_arguments() {
+        let text = |length: usize| VmValue::String("a".repeat(length));
+        let half = MAX_FAILURE_BYTES / 2;
+        let error = VmExecutionError::raised("E", vec![text(half), text(half), text(1)]);
+        let kept = &error.exception().unwrap().args;
+        // Each argument also counts the two bytes that separate it.
+        assert_eq!(kept, &vec![text(half), text(half - 2)]);
+
+        // The cut never splits a character.
+        let long = VmExecutionError::new("é".repeat(MAX_FAILURE_BYTES) + "é");
+        assert_eq!(long.failure_text().len(), MAX_FAILURE_BYTES);
+        let odd = VmExecutionError::new("a".to_owned() + &"é".repeat(MAX_FAILURE_BYTES));
+        assert_eq!(odd.failure_text().len(), MAX_FAILURE_BYTES - 1);
+        assert_eq!(VmExecutionError::new("short").failure_text(), "short");
+    }
 
     #[test]
     fn stored_dictionaries_take_only_plain_string_keys() {

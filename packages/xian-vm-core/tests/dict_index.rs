@@ -121,7 +121,7 @@ fn every_entry_point_keeps_python_dictionary_semantics() {
             int(4)
         ]))
     );
-    assert_eq!(cost, 324_466);
+    assert_eq!(cost, 326_290);
 }
 
 #[test]
