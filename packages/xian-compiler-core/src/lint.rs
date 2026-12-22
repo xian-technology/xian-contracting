@@ -1,3 +1,6 @@
+use rustpython_parser::lexer::lex;
+use rustpython_parser::source_code::LinearLocator;
+use rustpython_parser::{Mode, Tok};
 use std::collections::HashSet;
 use xian_contract_abi::is_wire_identifier;
 
@@ -176,6 +179,13 @@ const DISALLOWED_STDLIB_IMPORTS: &[&str] = &[
     "uuid",
 ];
 
+#[derive(Debug, Clone)]
+struct Annotation {
+    name: String,
+    // Whether it has the form of a type the VM checks values against.
+    well_formed: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct SyntaxLinter {
     // Set for xian_vm_v2, which also enables the V2-only admission rules.
@@ -184,18 +194,72 @@ pub struct SyntaxLinter {
     diagnostics: Vec<CompilerDiagnostic>,
     orm_names: HashSet<String>,
     module_function_names: HashSet<String>,
-    // The ORM call that is the whole value of the module declaration being visited.
+    // The whole value of the module-level statement being visited, if it is `name = value`.
     declaration_call: Option<*const SyntaxExpression>,
     export_args: Vec<(String, SourceRange)>,
-    arg_annotations: Vec<(Option<String>, SourceRange)>,
-    return_annotations: Vec<(Option<String>, SourceRange)>,
+    arg_annotations: Vec<(Option<Annotation>, SourceRange)>,
+    return_annotations: Vec<(Option<Annotation>, SourceRange)>,
     has_export: bool,
     has_construct: bool,
     first_function_span: Option<SourceRange>,
+    // The loops of the current function (or of the module) around the statement being visited.
+    loop_depth: usize,
 }
 
 pub fn lint_syntax(module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
     SyntaxLinter::default().lint(module)
+}
+
+/// Statements whose place in the program is not the indentation a reader sees
+/// (E028). The lexer measures a statement's indentation on the line where its
+/// first token follows a line continuation, or after a form feed, so an
+/// indented statement can stand outside the function it appears to be in.
+pub(crate) fn lint_statement_indentation(source: &str) -> Vec<CompilerDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let mut locator = LinearLocator::new(source);
+    let mut starts_statement = true;
+    for (token, range) in lex(source, Mode::Module).map_while(Result::ok) {
+        match token {
+            Tok::Newline => starts_statement = true,
+            Tok::Indent | Tok::Dedent | Tok::EndOfFile => {}
+            _ if starts_statement => {
+                starts_statement = false;
+                let before = &source[..range.start().to_usize()];
+                let line_start = before.rfind(['\n', '\r']).map_or(0, |end| end + 1);
+                let indentation = &before[line_start..];
+                if indentation.contains('\x0c') || ends_in_bare_continuation(&before[..line_start])
+                {
+                    let line = locator.locate(range.start()).row.get();
+                    diagnostics.push(
+                        CompilerDiagnostic::error(
+                            "xian.lint.E028",
+                            "A statement cannot start after a line continuation or a form feed: \
+                             its indentation would not be what the source shows",
+                        )
+                        .with_range(SourceRange {
+                            start_line: line,
+                            start_column: 0,
+                            end_line: line,
+                            end_column: indentation.chars().count() as u32,
+                        }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    diagnostics
+}
+
+/// Whether the last of these whole lines holds nothing but a line continuation.
+fn ends_in_bare_continuation(lines: &str) -> bool {
+    let last = lines
+        .strip_suffix("\r\n")
+        .or_else(|| lines.strip_suffix(['\n', '\r']))
+        .unwrap_or(lines);
+    last.rsplit(['\n', '\r'])
+        .next()
+        .is_some_and(|line| line.trim_matches([' ', '\t', '\x0c']) == "\\")
 }
 
 fn declared_function_names(statements: &[SyntaxStatement]) -> impl Iterator<Item = &str> {
@@ -266,7 +330,10 @@ impl SyntaxLinter {
         self.module_function_names = declared_function_names(&module.body)
             .map(str::to_owned)
             .collect();
-        self.visit_statements(&module.body, 0);
+        for statement in &module.body {
+            self.declaration_call = declared_value(statement);
+            self.visit_statement(statement, 0);
+        }
         self.run_final_checks();
         self.diagnostics
             .sort_by(|left, right| diagnostic_sort_key(left).cmp(&diagnostic_sort_key(right)));
@@ -312,9 +379,14 @@ impl SyntaxLinter {
                         self.visit_expression(default);
                     }
                 }
+                let module_loops = std::mem::take(&mut self.loop_depth);
                 self.visit_statements(body, function_depth + 1);
+                self.loop_depth = module_loops;
             }
-            SyntaxStatement::Return { value, .. } => {
+            SyntaxStatement::Return { span, value } => {
+                if function_depth == 0 {
+                    self.push_misplaced("'return' outside function", span);
+                }
                 if let Some(value) = value {
                     self.visit_expression(value);
                 }
@@ -328,11 +400,7 @@ impl SyntaxLinter {
                 for target in targets {
                     self.visit_expression(target);
                 }
-                if function_depth == 0 && targets.len() == 1 && name_expr(&targets[0]).is_some() {
-                    self.declaration_call = Some(value as *const SyntaxExpression);
-                }
                 self.visit_expression(value);
-                self.declaration_call = None;
             }
             SyntaxStatement::AugAssign {
                 span,
@@ -346,6 +414,12 @@ impl SyntaxLinter {
                         "Illegal syntax: Augmented multiplication is not allowed; use x = x * y",
                         span,
                     );
+                }
+                if matches!(
+                    target,
+                    SyntaxExpression::Tuple { .. } | SyntaxExpression::List { .. }
+                ) {
+                    self.push_misplaced("a tuple or list cannot be an augmented target", span);
                 }
                 self.visit_expression(target);
                 self.visit_expression(value);
@@ -361,7 +435,7 @@ impl SyntaxLinter {
                 self.check_single_line_body(*span, orelse);
                 self.visit_expression(target);
                 self.visit_expression(iter);
-                self.visit_statements(body, function_depth);
+                self.visit_loop_body(body, function_depth);
                 self.visit_statements(orelse, function_depth);
             }
             SyntaxStatement::While {
@@ -369,8 +443,14 @@ impl SyntaxLinter {
                 test,
                 body,
                 orelse,
+            } => {
+                self.check_single_line_body(*span, body);
+                self.check_single_line_body(*span, orelse);
+                self.visit_expression(test);
+                self.visit_loop_body(body, function_depth);
+                self.visit_statements(orelse, function_depth);
             }
-            | SyntaxStatement::If {
+            SyntaxStatement::If {
                 span,
                 test,
                 body,
@@ -408,9 +488,28 @@ impl SyntaxLinter {
                 }
             }
             SyntaxStatement::Expr { value, .. } => self.visit_expression(value),
-            SyntaxStatement::Pass { .. }
-            | SyntaxStatement::Break { .. }
-            | SyntaxStatement::Continue { .. } => {}
+            SyntaxStatement::Break { span } => self.check_jump("break", span),
+            SyntaxStatement::Continue { span } => self.check_jump("continue", span),
+            SyntaxStatement::Pass { .. } => {}
+        }
+    }
+
+    fn visit_loop_body(&mut self, body: &[SyntaxStatement], function_depth: usize) {
+        self.loop_depth += 1;
+        self.visit_statements(body, function_depth);
+        self.loop_depth -= 1;
+    }
+
+    fn check_jump(&mut self, jump: &str, span: &SourceRange) {
+        if self.loop_depth == 0 {
+            self.push_misplaced(&format!("'{jump}' outside loop"), span);
+        }
+    }
+
+    /// Syntax Python itself refuses to compile. V1 admission keeps accepting it.
+    fn push_misplaced(&mut self, problem: &str, span: &SourceRange) {
+        if self.exact_numbers {
+            self.push("E029", format!("Illegal syntax: {problem}"), span);
         }
     }
 
@@ -556,13 +655,13 @@ impl SyntaxLinter {
             self.export_args
                 .push((parameter.name.clone(), parameter.span.clone()));
             self.arg_annotations.push((
-                parameter.annotation.as_ref().and_then(annotation_name),
+                parameter.annotation.as_ref().and_then(annotation),
                 parameter.span.clone(),
             ));
         }
         if let Some(returns) = returns {
             self.return_annotations
-                .push((annotation_name(returns), function_span.clone()));
+                .push((annotation(returns), function_span.clone()));
         }
     }
 
@@ -661,8 +760,16 @@ impl SyntaxLinter {
         for keyword in keywords {
             self.check_storage_keyword(name, foreign, keyword);
         }
-        // LogEvent takes its event name and params positionally; storage does not.
-        if name != "LogEvent" && !args.is_empty() {
+        if name == "LogEvent" {
+            if !is_event_name_and_schema(args, keywords) {
+                self.push(
+                    "E023",
+                    "Invalid LogEvent arguments: pass exactly an event name and a params schema, \
+                     both positional or as 'event=' and 'params='",
+                    span,
+                );
+            }
+        } else if !args.is_empty() {
             self.push(
                 "E023",
                 format!("Invalid {name} arguments: use keyword arguments only"),
@@ -702,9 +809,11 @@ impl SyntaxLinter {
                 );
                 return;
             }
-            Some(arg @ ("contract" | "name")) => format!("'{arg}' is not accepted"),
+            // Its two arguments are checked together.
+            Some(_) if name == "LogEvent" => return,
+            Some(arg) if storage_options(name).contains(&arg) => return,
+            Some(arg) => format!("'{arg}' is not accepted"),
             None => "'**' unpacking is not allowed".to_string(),
-            Some(_) => return,
         };
         self.push(
             "E023",
@@ -963,28 +1072,35 @@ impl SyntaxLinter {
                     "All @export function arguments must have type annotations",
                     &span,
                 ),
-                Some(annotation) if !annotation_allowed(&annotation, numeric_type) => self.push(
-                    "E016",
-                    format!("Type annotation '{annotation}' is not allowed; use one of: {allowed}"),
-                    &span,
-                ),
-                Some(_) => {}
+                Some(annotation) => {
+                    if let Some(problem) = self.annotation_problem(&annotation, &allowed) {
+                        self.push("E016", format!("Type annotation {problem}"), &span);
+                    }
+                }
             }
         }
 
         let return_annotations = self.return_annotations.clone();
         for (annotation, span) in return_annotations {
-            if let Some(annotation) = annotation {
-                if !annotation_allowed(&annotation, numeric_type) {
-                    self.push(
-                        "E018",
-                        format!(
-                            "Return type annotation '{annotation}' is not allowed; use one of: {allowed}"
-                        ),
-                        &span,
-                    );
-                }
+            let problem =
+                annotation.and_then(|annotation| self.annotation_problem(&annotation, &allowed));
+            if let Some(problem) = problem {
+                self.push("E018", format!("Return type annotation {problem}"), &span);
             }
+        }
+    }
+
+    fn annotation_problem(&self, annotation: &Annotation, allowed: &str) -> Option<String> {
+        let name = &annotation.name;
+        if !annotation_allowed(name, numeric_annotation_type(self.exact_numbers)) {
+            Some(format!("'{name}' is not allowed; use one of: {allowed}"))
+        } else if self.exact_numbers && !annotation.well_formed {
+            Some(format!(
+                "'{name}' cannot be enforced; write an unquoted type, list[T], set[T], \
+                 frozenset[T] or dict[K, V]"
+            ))
+        } else {
+            None
         }
     }
 
@@ -993,6 +1109,40 @@ impl SyntaxLinter {
             CompilerDiagnostic::error(format!("xian.lint.{}", code.as_ref()), message.into())
                 .with_range(span.clone()),
         );
+    }
+}
+
+/// The keyword arguments the VM reads for a storage declaration.
+fn storage_options(name: &str) -> &'static [&'static str] {
+    match name {
+        "Variable" => &["default_value", "t"],
+        "Hash" => &["default_value"],
+        _ => FOREIGN_STORAGE_KEYWORDS,
+    }
+}
+
+/// The value `statement` declares when it is `name = value`.
+fn declared_value(statement: &SyntaxStatement) -> Option<*const SyntaxExpression> {
+    match statement {
+        SyntaxStatement::Assign { targets, value, .. }
+            if matches!(targets.as_slice(), [SyntaxExpression::Name { .. }]) =>
+        {
+            Some(value)
+        }
+        _ => None,
+    }
+}
+
+fn is_event_name_and_schema(args: &[SyntaxExpression], keywords: &[SyntaxKeyword]) -> bool {
+    match (args, keywords) {
+        (args @ [_, _], []) => !args
+            .iter()
+            .any(|arg| matches!(arg, SyntaxExpression::Starred { .. })),
+        ([], [first, second]) => matches!(
+            (first.arg.as_deref(), second.arg.as_deref()),
+            (Some("event"), Some("params")) | (Some("params"), Some("event"))
+        ),
+        _ => false,
     }
 }
 
@@ -1015,6 +1165,35 @@ fn name_expr(expression: &SyntaxExpression) -> Option<&str> {
     match expression {
         SyntaxExpression::Name { id, .. } => Some(id),
         _ => None,
+    }
+}
+
+fn annotation(expression: &SyntaxExpression) -> Option<Annotation> {
+    annotation_name(expression).map(|name| Annotation {
+        name,
+        well_formed: is_well_formed_annotation(expression),
+    })
+}
+
+/// A quoted type is a string to the VM, which enforces nothing for it, and a
+/// container with the wrong number of types accepts no value.
+fn is_well_formed_annotation(expression: &SyntaxExpression) -> bool {
+    match expression {
+        SyntaxExpression::Subscript { value, slice, .. } => {
+            let types = match slice.as_ref() {
+                SyntaxExpression::Tuple { elements, .. } if elements.len() > 1 => elements,
+                single => std::slice::from_ref(single),
+            };
+            let expected = match name_expr(value) {
+                Some("list" | "set" | "frozenset") => 1,
+                Some("dict") => 2,
+                // Allowed inside a container, with any number of types.
+                Some("tuple") => types.len(),
+                _ => return false,
+            };
+            types.len() == expected && types.iter().all(is_well_formed_annotation)
+        }
+        _ => dotted_name(expression).is_some(),
     }
 }
 
@@ -1261,6 +1440,18 @@ mod tests {
             ("Hash()\n", "xian.lint.E022"),
             ("def g():\n    v = Variable()\n", "xian.lint.E022"),
             ("def g():\n    e = LogEvent('E', {'a': {'type': str}})\n", "xian.lint.E022"),
+            ("a = b = Hash()\n", "xian.lint.E022"),
+            ("if True:\n    h = Hash()\n", "xian.lint.E022"),
+            ("for i in [1]:\n    v = Variable()\n", "xian.lint.E022"),
+            ("while False:\n    pass\nelse:\n    v = Variable()\n", "xian.lint.E022"),
+            ("if True:\n    e = LogEvent('E', {'a': {'type': str}})\n", "xian.lint.E022"),
+            ("h = Hash(default_vaule=0)\n", "xian.lint.E023"),
+            ("h = Hash(t=int)\n", "xian.lint.E023"),
+            ("v = Variable(default=5)\n", "xian.lint.E023"),
+            (
+                "f = ForeignHash(foreign_contract='con_other', foreign_name='h', default_value=0)\n",
+                "xian.lint.E023",
+            ),
             ("f = ForeignHash(foreign_contract='con_other')\n", "xian.lint.E023"),
             (
                 "f = ForeignHash(foreign_contract='con_other', foreign_name='h', name='x')\n",
@@ -1275,6 +1466,116 @@ mod tests {
             let diagnostics = lint_source(&source);
 
             assert!(diagnostics.contains(&code.to_string()), "{source}: {diagnostics:?}");
+        }
+    }
+
+    #[test]
+    fn lint_accepts_every_storage_option_the_vm_reads() {
+        for declaration in [
+            "Variable()",
+            "Variable(t=int, default_value=0)",
+            "Hash(default_value=0)",
+            "ForeignVariable(foreign_contract='con_other', foreign_name='v')",
+            "ForeignHash(foreign_contract='con_other', foreign_name='h')",
+        ] {
+            let source =
+                format!("s = {declaration}\n\n@export\ndef ping() -> int:\n    return 1\n");
+            assert!(lint_source(&source).is_empty(), "{declaration}");
+        }
+    }
+
+    #[test]
+    fn lint_requires_exactly_an_event_name_and_a_schema() {
+        const SCHEMA: &str = "{'a': {'type': str}}";
+        let codes = |arguments: &str| {
+            lint_source(&format!(
+                "e = LogEvent({arguments})\n\n@export\ndef ping() -> int:\n    return 1\n"
+            ))
+        };
+        for arguments in [
+            format!("'E', {SCHEMA}, {SCHEMA}"),
+            format!("'E', {SCHEMA}, params={SCHEMA}"),
+            format!("'E', {SCHEMA}, bogus=1"),
+            format!("'E', {SCHEMA}, *[1]"),
+            format!("'E', *[{SCHEMA}]"),
+            format!("'X', event='E', params={SCHEMA}"),
+            format!("'E', params={SCHEMA}"),
+            format!("event='E', params={SCHEMA}, bogus=1"),
+            "event='E', bogus=1".to_owned(),
+            "'E'".to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(codes(&arguments), ["xian.lint.E023"], "{arguments}");
+        }
+        for arguments in [
+            format!("'E', {SCHEMA}"),
+            format!("event='E', params={SCHEMA}"),
+            format!("params={SCHEMA}, event='E'"),
+        ] {
+            assert!(codes(&arguments).is_empty(), "{arguments}");
+        }
+    }
+
+    #[test]
+    fn lint_requires_annotations_the_vm_can_enforce() {
+        let export = |parameter: &str, returns: &str| {
+            format!("@export\ndef ping({parameter}) -> {returns}:\n    return 1\n")
+        };
+        for annotation in [
+            "'int'",
+            "'list[int]'",
+            "list['int']",
+            "list[1]",
+            "list[len(x)]",
+            "list[()]",
+            "list[int,]",
+            "list[int, int]",
+            "set[str, int]",
+            "frozenset[str, int]",
+            "dict[int]",
+            "dict[str, int, int]",
+            "dict[str, 'int']",
+            "dict[str, list['int']]",
+            "int[str]",
+            "Any[int]",
+            "list[int][int]",
+        ] {
+            for parameter in ["a: ", "*a: ", "**a: ", "*, a: "] {
+                assert_eq!(
+                    lint_source(&export(&format!("{parameter}{annotation}"), "int")),
+                    ["xian.lint.E016"],
+                    "{parameter}{annotation}"
+                );
+            }
+            assert_eq!(
+                lint_source(&export("", annotation)),
+                ["xian.lint.E018"],
+                "{annotation}"
+            );
+            assert!(
+                lint_v1_source(&format!("@export\ndef f(a: {annotation}):\n    return a\n"))
+                    .is_empty(),
+                "{annotation}"
+            );
+        }
+        for annotation in [
+            "int",
+            "Any",
+            "list",
+            "list[int]",
+            "list[list[Any]]",
+            "set[str]",
+            "frozenset[int]",
+            "dict[str, int]",
+            "dict[str, dict[str, decimal]]",
+            "set[tuple[decimal]]",
+            "list[tuple[int, str]]",
+            "list[tuple]",
+            "datetime.datetime",
+            "list[datetime.timedelta]",
+        ] {
+            let source = export(&format!("a: {annotation}"), annotation);
+            assert!(lint_source(&source).is_empty(), "{annotation}");
         }
     }
 

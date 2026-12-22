@@ -3,7 +3,7 @@ use std::fmt::{Arguments, Write};
 use crate::compiler::CompileOptions;
 use crate::diagnostic::{CompilerDiagnostic, SourceRange};
 use crate::frontend::parse_source;
-use crate::lint::{lint_syntax, span_of_expression, span_of_statement};
+use crate::lint::{lint_statement_indentation, lint_syntax, span_of_expression, span_of_statement};
 use crate::source::SourceUnit;
 use crate::source_map::{remap_diagnostics, SourceOrigin};
 use crate::syntax::{
@@ -11,6 +11,7 @@ use crate::syntax::{
     SyntaxComprehension, SyntaxConstant, SyntaxDictEntry, SyntaxExpression, SyntaxKeyword,
     SyntaxModule, SyntaxParameter, SyntaxParameterKind, SyntaxStatement, SyntaxUnaryOperator,
 };
+use crate::XIAN_VM_V2_PROFILE;
 
 const INDENT: &str = "    ";
 
@@ -42,7 +43,10 @@ pub(crate) fn lint_source_to_syntax(
     };
     let parsed = parse_source(&unit)?;
     let syntax = build_syntax_tree(&parsed)?;
-    let diagnostics = lint_syntax(&syntax);
+    let mut diagnostics = lint_syntax(&syntax);
+    if options.vm_profile == XIAN_VM_V2_PROFILE {
+        diagnostics.extend(lint_statement_indentation(source));
+    }
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
