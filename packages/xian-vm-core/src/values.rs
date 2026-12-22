@@ -1051,7 +1051,24 @@ impl fmt::Display for VmExecutionError {
 
 #[cfg(test)]
 mod tests {
-    use super::{VmDecimal, VmValue};
+    use super::{VmDecimal, VmExecutionError, VmValue, MAX_FAILURE_BYTES};
+
+    #[test]
+    fn a_failure_keeps_a_bounded_text_and_bounded_arguments() {
+        let text = |length: usize| VmValue::String("a".repeat(length));
+        let half = MAX_FAILURE_BYTES / 2;
+        let error = VmExecutionError::raised("E", vec![text(half), text(half), text(1)]);
+        let kept = &error.exception().unwrap().args;
+        // Each argument also counts the two bytes that separate it.
+        assert_eq!(kept, &vec![text(half), text(half - 2)]);
+
+        // The cut never splits a character.
+        let long = VmExecutionError::new("é".repeat(MAX_FAILURE_BYTES) + "é");
+        assert_eq!(long.failure_text().len(), MAX_FAILURE_BYTES);
+        let odd = VmExecutionError::new("a".to_owned() + &"é".repeat(MAX_FAILURE_BYTES));
+        assert_eq!(odd.failure_text().len(), MAX_FAILURE_BYTES - 1);
+        assert_eq!(VmExecutionError::new("short").failure_text(), "short");
+    }
 
     #[test]
     fn stored_dictionaries_take_only_plain_string_keys() {

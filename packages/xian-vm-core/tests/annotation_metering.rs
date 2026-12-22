@@ -69,30 +69,28 @@ fn a_shared_container_cannot_be_walked_without_limit() {
 
 #[test]
 fn every_visited_member_is_charged() {
-    let flat = |decorator: &str, annotation: &str| {
-        format!(
+    // Raw chi of 1,000 more members of `items` passed to an annotated export.
+    let extra = |decorator: &str, annotation: &str, items: &str| {
+        let source = format!(
             "{decorator}\ndef take(x: {annotation}):\n    return 1\n\n\
-             @export\ndef go(n: int):\n    a = ['x'] * n\n    return take(a)\n"
-        )
-    };
-    let extra = |decorator: &str, annotation: &str| {
-        let source = flat(decorator, annotation);
+             @export\ndef go(n: int):\n    return take({items})\n"
+        );
         call(&source, 2_000).1 - call(&source, 1_000).1
     };
-    let unchecked = extra("@export", "Any");
-    let checked = extra("@export(typecheck=True)", "list[str]");
-    assert!(
-        checked - unchecked >= 1_000 * ELEMENT,
-        "{checked} {unchecked}"
-    );
-
-    let numbers = |annotation: &str| flat("@export", annotation).replace("['x']", "[1]");
-    let extra = |annotation: &str| {
-        let source = numbers(annotation);
-        call(&source, 2_000).1 - call(&source, 1_000).1
-    };
-    let (plain, bound) = (extra("Any"), extra("list[int]"));
-    assert!(bound - plain >= 1_000 * ELEMENT, "{bound} {plain}");
+    let (checked, bound) = ("@export(typecheck=True)", "@export");
+    for (decorator, annotation, items) in [
+        (checked, "list[str]", "['x'] * n"),
+        (checked, "dict[Any, str]", "{i: 'x' for i in range(n)}"),
+        (bound, "list[int]", "[1] * n"),
+        (bound, "dict[Any, int]", "{i: 1 for i in range(n)}"),
+    ] {
+        let visited = extra(decorator, annotation, items);
+        let ignored = extra("@export", "Any", items);
+        assert!(
+            visited - ignored >= 1_000 * ELEMENT,
+            "{decorator} {annotation}: {visited} {ignored}"
+        );
+    }
 }
 
 #[test]

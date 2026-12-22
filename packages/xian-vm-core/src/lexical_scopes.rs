@@ -377,16 +377,25 @@ mod tests {
             VmValue::List(vec![VmValue::Int(3.into())])
         );
         let comp = json!({"node":"list_comp", "element":name("x"), "generators":[{"target":name("x"),"iter":{"node":"list","elements":[integer(1)]},"ifs":[name("value")]},{"target":name("value"),"iter":{"node":"list","elements":[integer(2)]},"ifs":[]}]});
-        vm.define_function(
-            function("bad", vec![assign("value", integer(1)), returned(comp)]).into(),
-            &mut NoopHost {},
-        )
-        .unwrap();
         vm.globals.insert("value".into(), VmValue::Bool(true));
-        assert!(run(&mut vm, "bad")
-            .unwrap_err()
-            .to_string()
-            .contains("local variable 'value'"));
+        // An inner comprehension that binds the same name does not free it.
+        let mut after_inner = comp.clone();
+        let inner = json!({"node":"list_comp", "element":name("value"), "generators":[{"target":name("value"),"iter":{"node":"list","elements":[integer(1)]},"ifs":[]}]});
+        after_inner["generators"][0]["ifs"] = json!([inner, name("value")]);
+        // The target is unbound in the first filter, whether the function
+        // binds the name itself or only the comprehension does.
+        for body in [
+            vec![assign("value", integer(1)), returned(comp.clone())],
+            vec![returned(comp)],
+            vec![returned(after_inner)],
+        ] {
+            vm.define_function(function("bad", body).into(), &mut NoopHost {})
+                .unwrap();
+            assert!(run(&mut vm, "bad")
+                .unwrap_err()
+                .to_string()
+                .contains("local variable 'value'"));
+        }
         assert!(vm.local_names.is_empty());
     }
 
