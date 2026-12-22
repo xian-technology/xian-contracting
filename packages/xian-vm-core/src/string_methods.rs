@@ -107,7 +107,7 @@ pub(in crate::interpreter) fn scan_units(value: &str, method: &str, args: &[VmVa
         .fold(value.len(), usize::saturating_add);
     let default_separator = args
         .first()
-        .is_none_or(|separator| matches!(separator.snapshot(), VmValue::None));
+        .is_none_or(|separator| resolves_to!(separator, VmValue::None));
     match method {
         "upper" | "lower" | "isalpha" | "isdigit" | "islower" | "isalnum" => {
             crate::work_meter::characters(text)
@@ -120,14 +120,14 @@ pub(in crate::interpreter) fn scan_units(value: &str, method: &str, args: &[VmVa
     }
 }
 fn text_argument_bytes(value: &VmValue) -> usize {
-    match value.snapshot() {
+    value.with_resolved(|value| match value {
         VmValue::String(text) => text.len(),
         VmValue::Tuple(items) => items
             .iter()
             .map(text_argument_bytes)
             .fold(0, usize::saturating_add),
         _ => 0,
-    }
+    })
 }
 fn expansion_work(value: &str, method: &str, args: &[VmValue]) -> Result<u64> {
     let input = value.len() as u64;
@@ -147,18 +147,18 @@ fn expansion_work(value: &str, method: &str, args: &[VmValue]) -> Result<u64> {
     Ok(expansion)
 }
 fn argument_work(value: &VmValue) -> u64 {
-    match value.snapshot() {
+    value.with_resolved(|value| match value {
         VmValue::String(text) => text.len() as u64,
         VmValue::Dict(values) => values.len() as u64,
         VmValue::List(values) | VmValue::Tuple(values) => values.len() as u64,
         VmValue::Range(value) => value.allocation_bytes() as u64,
-        VmValue::MappingProxy(value) => argument_work(&value),
+        VmValue::MappingProxy(value) => argument_work(value),
         _ => 1,
-    }
+    })
 }
 fn translation_work(input: u64, table: &VmValue) -> u64 {
-    match table.snapshot() {
-        VmValue::MappingProxy(value) => translation_work(input, &value),
+    table.with_resolved(|table| match table {
+        VmValue::MappingProxy(value) => translation_work(input, value),
         VmValue::Dict(values) => {
             let replacement = values
                 .iter()
@@ -170,7 +170,7 @@ fn translation_work(input: u64, table: &VmValue) -> u64 {
         VmValue::String(text) => input.saturating_mul(text.len() as u64 + 4),
         VmValue::Range(range) => input.saturating_mul(range.allocation_bytes() as u64 + 4),
         _ => input.saturating_mul(4),
-    }
+    })
 }
 
 pub(in crate::interpreter) fn call(value: &str, method: &str, args: &[VmValue]) -> Result<VmValue> {
@@ -427,7 +427,7 @@ fn splitlines(value: &str, args: &[VmValue]) -> Result<Vec<String>> {
 fn lookup_translation(table: &VmValue, ch: char) -> Result<Option<VmValue>> {
     let code = ch as usize;
     match table {
-        VmValue::MappingProxy(value) => lookup_translation(&value.snapshot(), ch),
+        VmValue::MappingProxy(value) => value.with_resolved(|value| lookup_translation(value, ch)),
         VmValue::Dict(entries) => dictionary::dict_get(entries, &vm_int(code)),
         VmValue::List(values) | VmValue::Tuple(values) => Ok(values.get(code).cloned()),
         VmValue::Range(range) => Ok(range.get(&BigInt::from(code))),

@@ -27,13 +27,29 @@ impl VmInstance {
         ) {
             return self.dispatch_host_syscall(syscall_id, args, kwargs, host);
         }
+        if syscall_id == "contract.export_call" {
+            let function_name = required_string(object, "function_name")?;
+            let target =
+                target.ok_or_else(|| VmExecutionError::new("missing resolved contract target"))?;
+            return host.call_contract_shared(VmContractCall {
+                target,
+                function: function_name.to_owned(),
+                args,
+                kwargs,
+                caller_contract: self.context.this.clone(),
+                signer: self.context.signer.clone(),
+                entry: self.context.entry.clone(),
+                submission_name: self.context.submission_name.clone(),
+                now: self.context.now.clone(),
+                block_num: self.context.block_num.clone(),
+                block_hash: self.context.block_hash.clone(),
+                chain_id: self.context.chain_id.clone(),
+                input_hash: self.context.input_hash.clone(),
+            });
+        }
         let shared_args = args.clone();
         let shared_kwargs = kwargs.clone();
-        let args = args.iter().map(VmValue::snapshot).collect::<Vec<_>>();
-        let kwargs = kwargs
-            .into_iter()
-            .map(|(k, v)| (k, v.snapshot()))
-            .collect::<Vec<_>>();
+        let (args, kwargs) = resolved_arguments(&args, kwargs)?;
         match syscall_id {
             "storage.foreign_hash.new" => {
                 foreign_storage::new_reference("ForeignHash", args, kwargs)
@@ -58,27 +74,6 @@ impl VmInstance {
                 self.hash_all(binding, &args, host)
             }
             "event.log.emit" => self.syscall_emit_event(object, args, kwargs, host),
-            "contract.export_call" => {
-                let function_name = required_string(object, "function_name")?;
-
-                let target = target
-                    .ok_or_else(|| VmExecutionError::new("missing resolved contract target"))?;
-                host.call_contract_shared(VmContractCall {
-                    target,
-                    function: function_name.to_owned(),
-                    args: shared_args,
-                    kwargs: shared_kwargs,
-                    caller_contract: self.context.this.clone(),
-                    signer: self.context.signer.clone(),
-                    entry: self.context.entry.clone(),
-                    submission_name: self.context.submission_name.clone(),
-                    now: self.context.now.clone(),
-                    block_num: self.context.block_num.clone(),
-                    block_hash: self.context.block_hash.clone(),
-                    chain_id: self.context.chain_id.clone(),
-                    input_hash: self.context.input_hash.clone(),
-                })
-            }
             _ => self.dispatch_host_syscall(syscall_id, shared_args, shared_kwargs, host),
         }
     }
@@ -112,11 +107,7 @@ impl VmInstance {
         }
         let shared_args = args.clone();
         let shared_kwargs = kwargs.clone();
-        let args = args.iter().map(VmValue::snapshot).collect::<Vec<_>>();
-        let kwargs = kwargs
-            .into_iter()
-            .map(|(k, v)| (k, v.snapshot()))
-            .collect::<Vec<_>>();
+        let (args, kwargs) = resolved_arguments(&args, kwargs)?;
         match syscall_id {
             "numeric.decimal.new" => {
                 if !kwargs.is_empty() || args.len() != 1 {

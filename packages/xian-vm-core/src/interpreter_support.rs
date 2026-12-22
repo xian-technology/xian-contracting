@@ -725,6 +725,25 @@ pub(super) fn apply_compare_operator(
     }
 }
 
+/// Resolve call arguments. One large container can be passed any number of
+/// times (`len(*[a] * n)`), so the copies are checked while they are made.
+pub(super) fn resolved_arguments(
+    args: &[VmValue],
+    kwargs: Vec<(String, VmValue)>,
+) -> Result<(Vec<VmValue>, Vec<(String, VmValue)>), VmExecutionError> {
+    let resolved = |value: &VmValue| {
+        let value = value.snapshot();
+        crate::work_meter::count(0)?;
+        Ok(value)
+    };
+    let args = args.iter().map(resolved).collect::<Result<_, _>>()?;
+    let kwargs = kwargs
+        .into_iter()
+        .map(|(name, value)| Ok((name, resolved(&value)?)))
+        .collect::<Result<_, VmExecutionError>>()?;
+    Ok((args, kwargs))
+}
+
 /// Whether `ordering` (left against right) satisfies the order operator.
 fn ordering_holds(operator: &str, ordering: std::cmp::Ordering) -> bool {
     match operator {
@@ -1669,19 +1688,15 @@ pub(super) fn split_string(
 }
 
 pub(super) fn type_matches(value: &VmValue, marker: &VmValue) -> bool {
-    let value = &value.snapshot();
-    let marker = &marker.snapshot();
-    match marker {
-        VmValue::TypeMarker(name) => type_matches_name(value, name),
-        VmValue::Builtin(name) => type_matches_name(value, name),
+    marker.with_resolved(|marker| match marker {
+        VmValue::TypeMarker(name) | VmValue::Builtin(name) => type_matches_name(value, name),
         VmValue::Tuple(markers) => markers.iter().any(|marker| type_matches(value, marker)),
         _ => false,
-    }
+    })
 }
 
 pub(super) fn type_matches_name(value: &VmValue, name: &str) -> bool {
-    let value = &value.snapshot();
-    match name {
+    value.with_resolved(|value| match name {
         "Any" => true,
         "bool" => matches!(value, VmValue::Bool(_)),
         "int" => matches!(value, VmValue::Int(_)),
@@ -1697,7 +1712,7 @@ pub(super) fn type_matches_name(value: &VmValue, name: &str) -> bool {
         "set" => matches!(value, VmValue::Set(_)),
         "frozenset" => matches!(value, VmValue::FrozenSet(_)),
         _ => false,
-    }
+    })
 }
 
 pub(super) fn ascii_string_repr(value: &str) -> String {

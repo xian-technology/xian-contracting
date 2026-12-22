@@ -50,11 +50,7 @@ impl VmInstance {
         }
         let shared_args = args.clone();
         let shared_kwargs = kwargs.clone();
-        let args = args.iter().map(VmValue::snapshot).collect::<Vec<_>>();
-        let kwargs = kwargs
-            .into_iter()
-            .map(|(k, v)| (k, v.snapshot()))
-            .collect::<Vec<_>>();
+        let (args, kwargs) = resolved_arguments(&args, kwargs)?;
         match name {
             "mul_div_floor" | "mul_div_ceil" | "quantize" | "sqrt" => {
                 numeric_v2::helper(name, args, kwargs, host)

@@ -819,18 +819,18 @@ pub(in crate::interpreter) fn work_cost(receiver: &VmValue, method: &str, args: 
         return 0;
     }
 
-    let size = match receiver.snapshot() {
+    let size = receiver.with_resolved(|receiver| match receiver {
         VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len(),
         VmValue::String(v) => v.len(),
         _ => 0,
-    } as u64;
+    }) as u64;
     let operand = args.iter().fold(0u64, |cost, value| {
-        let amount = match value.snapshot() {
+        let amount = value.with_resolved(|value| match value {
             VmValue::Tuple(values) if matches!(method, "startswith" | "endswith") => values
                 .iter()
                 .fold(0u64, |sum, value| sum.saturating_add(operand_size(value))),
             _ => operand_size(value),
-        };
+        });
         cost.saturating_add(amount)
     });
     if matches!(
@@ -861,12 +861,12 @@ fn has_legacy_work_charge(receiver: &VmValue, method: &str, args: &[VmValue]) ->
 }
 
 fn operand_size(value: &VmValue) -> u64 {
-    match value.snapshot() {
+    value.with_resolved(|value| match value {
         VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len() as u64,
         VmValue::String(v) => v.len() as u64,
         VmValue::Int(v) => v.to_u64().unwrap_or(0).min(LIMIT as u64),
         _ => 0,
-    }
+    })
 }
 
 #[cfg(test)]
