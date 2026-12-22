@@ -80,7 +80,11 @@ impl VmInstance {
         host.charge_execution_cost(vm_expression_gas_cost(node, object)?)?;
         match node {
             "name" => self.eval_name(object, scope),
-            "constant" => self.eval_constant(object),
+            "constant" => {
+                let value = self.eval_constant(object)?;
+                crate::work_meter::count(crate::work_meter::copied(&value))?;
+                Ok(value)
+            }
             "list" => {
                 let values =
                     self.expand_values(required_array(object, "elements")?, scope, host)?;

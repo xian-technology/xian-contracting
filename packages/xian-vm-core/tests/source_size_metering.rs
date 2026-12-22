@@ -58,3 +58,14 @@ fn every_target_of_an_assignment_and_a_comprehension_is_charged() {
     assert!(one(&format!("{} = 1", names(" = "))) > 1_000 * 64);
     assert!(one(&format!("x = [1 for ({}) in []]", names(", "))) > 1_000 * 24);
 }
+
+#[test]
+fn a_literal_is_charged_by_its_size() {
+    let one = |text: &str| {
+        let body = format!("x = '{text}'");
+        cost(1, &body, 2).0 - cost(1, &body, 1).0
+    };
+    let short = one("a");
+    assert_eq!(one(&"a".repeat(63)), short);
+    assert_eq!(one(&"a".repeat(64_000)), short + 1_000 * 24);
+}
