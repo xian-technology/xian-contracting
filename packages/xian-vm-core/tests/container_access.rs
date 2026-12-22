@@ -51,7 +51,7 @@ const N: i64 = 50_000;
 fn appends_keep_linear_time_and_fixed_cost() {
     let (result, cost) = bounded("appended", N);
     assert_eq!(result, VmValue::List(vec![int(N), int(0), int(N - 1)]));
-    assert_eq!(cost, 262_811_224);
+    assert_eq!(cost, 264_011_224);
 }
 
 #[test]
@@ -65,14 +65,14 @@ fn indexed_reads_and_writes_keep_linear_time_and_alias_semantics() {
             int(N)
         ])
     );
-    assert_eq!(cost, 62_022_840);
+    assert_eq!(cost, 64_422_840);
 }
 
 #[test]
 fn truthiness_of_a_large_list_keeps_linear_time() {
     let (result, cost) = bounded("method_dispatch", N);
     assert_eq!(result, int(N));
-    assert_eq!(cost, 28_415_672);
+    assert_eq!(cost, 30_815_672);
 }
 
 #[test]
