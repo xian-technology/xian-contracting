@@ -1,3 +1,6 @@
+use rustpython_parser::lexer::lex;
+use rustpython_parser::source_code::LinearLocator;
+use rustpython_parser::{Mode, Tok};
 use std::collections::HashSet;
 use xian_contract_abi::is_wire_identifier;
 
@@ -192,10 +195,64 @@ pub struct SyntaxLinter {
     has_export: bool,
     has_construct: bool,
     first_function_span: Option<SourceRange>,
+    // The loops of the current function (or of the module) around the statement being visited.
+    loop_depth: usize,
 }
 
 pub fn lint_syntax(module: &SyntaxModule) -> Vec<CompilerDiagnostic> {
     SyntaxLinter::default().lint(module)
+}
+
+/// Statements whose place in the program is not the indentation a reader sees
+/// (E028). The lexer measures a statement's indentation on the line where its
+/// first token follows a line continuation, or after a form feed, so an
+/// indented statement can stand outside the function it appears to be in.
+pub(crate) fn lint_statement_indentation(source: &str) -> Vec<CompilerDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let mut locator = LinearLocator::new(source);
+    let mut starts_statement = true;
+    for (token, range) in lex(source, Mode::Module).map_while(Result::ok) {
+        match token {
+            Tok::Newline => starts_statement = true,
+            Tok::Indent | Tok::Dedent | Tok::EndOfFile => {}
+            _ if starts_statement => {
+                starts_statement = false;
+                let before = &source[..range.start().to_usize()];
+                let line_start = before.rfind(['\n', '\r']).map_or(0, |end| end + 1);
+                let indentation = &before[line_start..];
+                if indentation.contains('\x0c') || ends_in_bare_continuation(&before[..line_start])
+                {
+                    let line = locator.locate(range.start()).row.get();
+                    diagnostics.push(
+                        CompilerDiagnostic::error(
+                            "xian.lint.E028",
+                            "A statement cannot start after a line continuation or a form feed: \
+                             its indentation would not be what the source shows",
+                        )
+                        .with_range(SourceRange {
+                            start_line: line,
+                            start_column: 0,
+                            end_line: line,
+                            end_column: indentation.chars().count() as u32,
+                        }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    diagnostics
+}
+
+/// Whether the last of these whole lines holds nothing but a line continuation.
+fn ends_in_bare_continuation(lines: &str) -> bool {
+    let last = lines
+        .strip_suffix("\r\n")
+        .or_else(|| lines.strip_suffix(['\n', '\r']))
+        .unwrap_or(lines);
+    last.rsplit(['\n', '\r'])
+        .next()
+        .is_some_and(|line| line.trim_matches([' ', '\t', '\x0c']) == "\\")
 }
 
 fn declared_function_names(statements: &[SyntaxStatement]) -> impl Iterator<Item = &str> {
@@ -312,9 +369,14 @@ impl SyntaxLinter {
                         self.visit_expression(default);
                     }
                 }
+                let module_loops = std::mem::take(&mut self.loop_depth);
                 self.visit_statements(body, function_depth + 1);
+                self.loop_depth = module_loops;
             }
-            SyntaxStatement::Return { value, .. } => {
+            SyntaxStatement::Return { span, value } => {
+                if function_depth == 0 {
+                    self.push_misplaced("'return' outside function", span);
+                }
                 if let Some(value) = value {
                     self.visit_expression(value);
                 }
@@ -347,6 +409,12 @@ impl SyntaxLinter {
                         span,
                     );
                 }
+                if matches!(
+                    target,
+                    SyntaxExpression::Tuple { .. } | SyntaxExpression::List { .. }
+                ) {
+                    self.push_misplaced("a tuple or list cannot be an augmented target", span);
+                }
                 self.visit_expression(target);
                 self.visit_expression(value);
             }
@@ -361,7 +429,7 @@ impl SyntaxLinter {
                 self.check_single_line_body(*span, orelse);
                 self.visit_expression(target);
                 self.visit_expression(iter);
-                self.visit_statements(body, function_depth);
+                self.visit_loop_body(body, function_depth);
                 self.visit_statements(orelse, function_depth);
             }
             SyntaxStatement::While {
@@ -369,8 +437,14 @@ impl SyntaxLinter {
                 test,
                 body,
                 orelse,
+            } => {
+                self.check_single_line_body(*span, body);
+                self.check_single_line_body(*span, orelse);
+                self.visit_expression(test);
+                self.visit_loop_body(body, function_depth);
+                self.visit_statements(orelse, function_depth);
             }
-            | SyntaxStatement::If {
+            SyntaxStatement::If {
                 span,
                 test,
                 body,
@@ -408,9 +482,28 @@ impl SyntaxLinter {
                 }
             }
             SyntaxStatement::Expr { value, .. } => self.visit_expression(value),
-            SyntaxStatement::Pass { .. }
-            | SyntaxStatement::Break { .. }
-            | SyntaxStatement::Continue { .. } => {}
+            SyntaxStatement::Break { span } => self.check_jump("break", span),
+            SyntaxStatement::Continue { span } => self.check_jump("continue", span),
+            SyntaxStatement::Pass { .. } => {}
+        }
+    }
+
+    fn visit_loop_body(&mut self, body: &[SyntaxStatement], function_depth: usize) {
+        self.loop_depth += 1;
+        self.visit_statements(body, function_depth);
+        self.loop_depth -= 1;
+    }
+
+    fn check_jump(&mut self, jump: &str, span: &SourceRange) {
+        if self.loop_depth == 0 {
+            self.push_misplaced(&format!("'{jump}' outside loop"), span);
+        }
+    }
+
+    /// Syntax Python itself refuses to compile. V1 admission keeps accepting it.
+    fn push_misplaced(&mut self, problem: &str, span: &SourceRange) {
+        if self.exact_numbers {
+            self.push("E029", format!("Illegal syntax: {problem}"), span);
         }
     }
 
