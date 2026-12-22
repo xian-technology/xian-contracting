@@ -20,6 +20,7 @@ EXPRESSIONS = [
     "str(-2 * datetime.timedelta(days=1, seconds=7))",
     "str(datetime.timedelta(seconds='5'))",
     "str(datetime.timedelta(seconds=decimal('-1.5')))",
+    "str(datetime.datetime(2026, 1, 2, 0, 0, 5) - datetime.datetime(2026, 1, 1, 23))",
     "str(datetime.datetime(2024, 1, 2, 3, 4, 5, 6))",
 ]
 

@@ -274,7 +274,8 @@ def test_datetime_fields_text_and_arithmetic():
     assert ((moment - start).seconds, (start - moment).seconds) == (97445, -97446)
     assert moment + Timedelta(days=1) == Datetime(2020, 1, 3, 3, 4, 5, 6)
     assert Timedelta(days=1) + moment == Datetime(2020, 1, 3, 3, 4, 5, 6)
-    assert Timedelta(seconds=-1) - start == Datetime(2020, 1, 1, 0, 0, 1)
+    with pytest.raises(TypeError):
+        Timedelta(seconds=-1) - start
     with pytest.raises(TypeError):
         moment - Timedelta(days=1)
     with pytest.raises(OverflowError, match="date value out of range"):

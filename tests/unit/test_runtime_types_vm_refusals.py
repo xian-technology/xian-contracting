@@ -35,6 +35,8 @@ REFUSED = [
     "datetime.datetime(2024, 1, 1, hour=False)",
     "datetime.timedelta(seconds=5) * True",
     "True * datetime.timedelta(seconds=5)",
+    "datetime.timedelta(days=1) - datetime.datetime(2026, 1, 2)",
+    "datetime.datetime(2026, 1, 2) - datetime.timedelta(days=1)",
 ]
 ANSWERED = [
     "decimal('1') == True",

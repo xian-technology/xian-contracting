@@ -153,8 +153,6 @@ class Timedelta(_Ordered):
     def __sub__(self, other):
         if isinstance(other, Timedelta):
             return Timedelta(seconds=self._raw_seconds - other._raw_seconds)
-        if isinstance(other, Datetime):
-            return Datetime._from_datetime(other._datetime - self._timedelta)
         return NotImplemented
 
     def __mul__(self, other):
