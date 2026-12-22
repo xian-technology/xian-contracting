@@ -5,7 +5,7 @@
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
 use crate::block_state::BlockState;
 use crate::committed_store::{storage_key_error, CommittedStore};
-use crate::state_root::{leaf_hash, Hash, StateRootTree};
+use crate::state_root::{leaf_hash, DuplicateKey, Hash, StateRootTree};
 
 /// A stored JSON `null`: the key reads as absent, as the driver reads it.
 const ABSENT: &[u8] = b"null";
@@ -125,7 +125,10 @@ pub fn storage_state_root(
         .map_err(StorageRootError::Store)?;
     match not_text {
         Some(key) => Err(StorageRootError::KeyNotText(key)),
-        None => Ok(StateRootTree::from_leaves(leaves).expect("stores yield each key once")),
+        // An intact store holds each key once; a damaged one may not.
+        None => StateRootTree::from_leaves(leaves).map_err(|DuplicateKey(key)| {
+            StorageRootError::Store(format!("damaged storage: key '{key}' is stored twice"))
+        }),
     }
 }
 
@@ -283,6 +286,33 @@ mod tests {
         assert!(matches!(
             storage_state_root(&env, &hashed_keys()),
             Err(StorageRootError::KeyNotText(key)) if key == b"con.\xff"
+        ));
+    }
+
+    /// A damaged tree can lead one scan to the same page twice.
+    struct RepeatingStore;
+
+    impl CommittedStore for RepeatingStore {
+        fn read(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>)) -> Result<(), String> {
+            unreachable!("the root only scans")
+        }
+
+        fn scan_from(
+            &self,
+            _: &[u8],
+            visit: &mut dyn FnMut(&[u8], &[u8]) -> Result<bool, String>,
+        ) -> Result<(), String> {
+            visit(b"con.a", b"1")?;
+            visit(b"con.a", b"1").map(drop)
+        }
+    }
+
+    #[test]
+    fn a_store_that_repeats_a_key_reports_the_storage_error() {
+        assert!(matches!(
+            storage_state_root(&RepeatingStore, &hashed_keys()),
+            Err(StorageRootError::Store(text))
+                if text == "damaged storage: key 'con.a' is stored twice"
         ));
     }
 
