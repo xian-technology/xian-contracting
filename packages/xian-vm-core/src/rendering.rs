@@ -7,6 +7,8 @@ struct Renderer {
     active: crate::heap::ObjectSet,
     nodes: usize,
     limit: usize,
+    /// Whether each rendered node counts as element work.
+    metered: bool,
 }
 
 pub(crate) fn render(value: &VmValue) -> Result<String, VmExecutionError> {
@@ -22,9 +24,12 @@ pub(crate) fn render_repr(value: &VmValue) -> Result<String, VmExecutionError> {
 }
 
 /// At most `limit` bytes of `render(value)`, and whether that is all of it.
+/// Not metered: it also reports a transaction that has run out of chi, and
+/// `limit` bounds the work.
 pub(crate) fn render_prefix(value: &VmValue, limit: usize) -> (String, bool) {
     let mut renderer = Renderer {
         limit,
+        metered: false,
         ..Renderer::default()
     };
     let complete = renderer.value(value, false, 0).is_ok();
@@ -38,6 +43,7 @@ impl Default for Renderer {
             active: Default::default(),
             nodes: 0,
             limit: MAX_RENDERED_BYTES,
+            metered: true,
         }
     }
 }
@@ -64,6 +70,9 @@ impl Renderer {
         depth: usize,
     ) -> Result<(), VmExecutionError> {
         self.nodes += 1;
+        if self.metered {
+            crate::work_meter::count(1)?;
+        }
         if depth > 128 || self.nodes > 128 * 1024 {
             return Err(VmExecutionError::new(
                 "VM rendering traversal limit exceeded",
@@ -72,13 +81,13 @@ impl Renderer {
         if let VmValue::Reference(reference) = value {
             let id = reference.id();
             if !self.active.insert(id) {
-                return self.push(match reference.value() {
+                return self.push(reference.with_value(|value| match value {
                     VmValue::Dict(_) => "{...}",
                     VmValue::Tuple(_) => "(...)",
                     _ => "[...]",
-                });
+                }));
             }
-            let result = self.value(&reference.value(), nested, depth);
+            let result = reference.with_value(|value| self.contents(value, nested, depth));
             self.active.remove(&id);
             return result;
         }
