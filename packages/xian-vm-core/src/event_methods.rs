@@ -44,10 +44,10 @@ fn indexed_tuple_members(
     }
 }
 
+/// `value_work` of a dict already counts one pass over the fields per field.
 pub(super) fn work_cost(schema: &VmValue, payload: Option<&VmValue>) -> u64 {
     mapping_views::value_work(schema)
         .saturating_add(payload.map(mapping_views::value_work).unwrap_or(0))
-        .saturating_mul(event_field_count(schema))
         .saturating_mul(32)
 }
 
@@ -160,14 +160,6 @@ fn validate_payload(schema: &VmValue, payload: &VmValue) -> Result<(), VmExecuti
         }
     }
     Ok(())
-}
-
-fn event_field_count(schema: &VmValue) -> u64 {
-    match schema {
-        VmValue::Reference(reference) => reference.with_value(event_field_count),
-        VmValue::Dict(entries) => entries.len().max(1) as u64,
-        _ => 1,
-    }
 }
 
 fn charge_event_fields(
