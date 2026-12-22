@@ -187,7 +187,7 @@ pub struct SyntaxLinter {
     diagnostics: Vec<CompilerDiagnostic>,
     orm_names: HashSet<String>,
     module_function_names: HashSet<String>,
-    // The ORM call that is the whole value of the module declaration being visited.
+    // The whole value of the module-level statement being visited, if it is `name = value`.
     declaration_call: Option<*const SyntaxExpression>,
     export_args: Vec<(String, SourceRange)>,
     arg_annotations: Vec<(Option<String>, SourceRange)>,
@@ -323,7 +323,10 @@ impl SyntaxLinter {
         self.module_function_names = declared_function_names(&module.body)
             .map(str::to_owned)
             .collect();
-        self.visit_statements(&module.body, 0);
+        for statement in &module.body {
+            self.declaration_call = declared_value(statement);
+            self.visit_statement(statement, 0);
+        }
         self.run_final_checks();
         self.diagnostics
             .sort_by(|left, right| diagnostic_sort_key(left).cmp(&diagnostic_sort_key(right)));
@@ -390,11 +393,7 @@ impl SyntaxLinter {
                 for target in targets {
                     self.visit_expression(target);
                 }
-                if function_depth == 0 && targets.len() == 1 && name_expr(&targets[0]).is_some() {
-                    self.declaration_call = Some(value as *const SyntaxExpression);
-                }
                 self.visit_expression(value);
-                self.declaration_call = None;
             }
             SyntaxStatement::AugAssign {
                 span,
@@ -754,8 +753,16 @@ impl SyntaxLinter {
         for keyword in keywords {
             self.check_storage_keyword(name, foreign, keyword);
         }
-        // LogEvent takes its event name and params positionally; storage does not.
-        if name != "LogEvent" && !args.is_empty() {
+        if name == "LogEvent" {
+            if !is_event_name_and_schema(args, keywords) {
+                self.push(
+                    "E023",
+                    "Invalid LogEvent arguments: pass exactly an event name and a params schema, \
+                     both positional or as 'event=' and 'params='",
+                    span,
+                );
+            }
+        } else if !args.is_empty() {
             self.push(
                 "E023",
                 format!("Invalid {name} arguments: use keyword arguments only"),
@@ -795,9 +802,11 @@ impl SyntaxLinter {
                 );
                 return;
             }
-            Some(arg @ ("contract" | "name")) => format!("'{arg}' is not accepted"),
+            // Its two arguments are checked together.
+            Some(_) if name == "LogEvent" => return,
+            Some(arg) if storage_options(name).contains(&arg) => return,
+            Some(arg) => format!("'{arg}' is not accepted"),
             None => "'**' unpacking is not allowed".to_string(),
-            Some(_) => return,
         };
         self.push(
             "E023",
@@ -1089,6 +1098,40 @@ impl SyntaxLinter {
     }
 }
 
+/// The keyword arguments the VM reads for a storage declaration.
+fn storage_options(name: &str) -> &'static [&'static str] {
+    match name {
+        "Variable" => &["default_value", "t"],
+        "Hash" => &["default_value"],
+        _ => FOREIGN_STORAGE_KEYWORDS,
+    }
+}
+
+/// The value `statement` declares when it is `name = value`.
+fn declared_value(statement: &SyntaxStatement) -> Option<*const SyntaxExpression> {
+    match statement {
+        SyntaxStatement::Assign { targets, value, .. }
+            if matches!(targets.as_slice(), [SyntaxExpression::Name { .. }]) =>
+        {
+            Some(value)
+        }
+        _ => None,
+    }
+}
+
+fn is_event_name_and_schema(args: &[SyntaxExpression], keywords: &[SyntaxKeyword]) -> bool {
+    match (args, keywords) {
+        (args @ [_, _], []) => !args
+            .iter()
+            .any(|arg| matches!(arg, SyntaxExpression::Starred { .. })),
+        ([], [first, second]) => matches!(
+            (first.arg.as_deref(), second.arg.as_deref()),
+            (Some("event"), Some("params")) | (Some("params"), Some("event"))
+        ),
+        _ => false,
+    }
+}
+
 fn decorator_name(expression: &SyntaxExpression) -> Option<&str> {
     match expression {
         SyntaxExpression::Name { id, .. } => Some(id),
@@ -1354,6 +1397,18 @@ mod tests {
             ("Hash()\n", "xian.lint.E022"),
             ("def g():\n    v = Variable()\n", "xian.lint.E022"),
             ("def g():\n    e = LogEvent('E', {'a': {'type': str}})\n", "xian.lint.E022"),
+            ("a = b = Hash()\n", "xian.lint.E022"),
+            ("if True:\n    h = Hash()\n", "xian.lint.E022"),
+            ("for i in [1]:\n    v = Variable()\n", "xian.lint.E022"),
+            ("while False:\n    pass\nelse:\n    v = Variable()\n", "xian.lint.E022"),
+            ("if True:\n    e = LogEvent('E', {'a': {'type': str}})\n", "xian.lint.E022"),
+            ("h = Hash(default_vaule=0)\n", "xian.lint.E023"),
+            ("h = Hash(t=int)\n", "xian.lint.E023"),
+            ("v = Variable(default=5)\n", "xian.lint.E023"),
+            (
+                "f = ForeignHash(foreign_contract='con_other', foreign_name='h', default_value=0)\n",
+                "xian.lint.E023",
+            ),
             ("f = ForeignHash(foreign_contract='con_other')\n", "xian.lint.E023"),
             (
                 "f = ForeignHash(foreign_contract='con_other', foreign_name='h', name='x')\n",
@@ -1368,6 +1423,53 @@ mod tests {
             let diagnostics = lint_source(&source);
 
             assert!(diagnostics.contains(&code.to_string()), "{source}: {diagnostics:?}");
+        }
+    }
+
+    #[test]
+    fn lint_accepts_every_storage_option_the_vm_reads() {
+        for declaration in [
+            "Variable()",
+            "Variable(t=int, default_value=0)",
+            "Hash(default_value=0)",
+            "ForeignVariable(foreign_contract='con_other', foreign_name='v')",
+            "ForeignHash(foreign_contract='con_other', foreign_name='h')",
+        ] {
+            let source =
+                format!("s = {declaration}\n\n@export\ndef ping() -> int:\n    return 1\n");
+            assert!(lint_source(&source).is_empty(), "{declaration}");
+        }
+    }
+
+    #[test]
+    fn lint_requires_exactly_an_event_name_and_a_schema() {
+        const SCHEMA: &str = "{'a': {'type': str}}";
+        let codes = |arguments: &str| {
+            lint_source(&format!(
+                "e = LogEvent({arguments})\n\n@export\ndef ping() -> int:\n    return 1\n"
+            ))
+        };
+        for arguments in [
+            format!("'E', {SCHEMA}, {SCHEMA}"),
+            format!("'E', {SCHEMA}, params={SCHEMA}"),
+            format!("'E', {SCHEMA}, bogus=1"),
+            format!("'E', {SCHEMA}, *[1]"),
+            format!("'E', *[{SCHEMA}]"),
+            format!("'X', event='E', params={SCHEMA}"),
+            format!("'E', params={SCHEMA}"),
+            format!("event='E', params={SCHEMA}, bogus=1"),
+            "event='E', bogus=1".to_owned(),
+            "'E'".to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(codes(&arguments), ["xian.lint.E023"], "{arguments}");
+        }
+        for arguments in [
+            format!("'E', {SCHEMA}"),
+            format!("event='E', params={SCHEMA}"),
+            format!("params={SCHEMA}, event='E'"),
+        ] {
+            assert!(codes(&arguments).is_empty(), "{arguments}");
         }
     }
 
