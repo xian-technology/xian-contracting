@@ -113,6 +113,10 @@ impl VmReference {
     }
 
     pub(crate) fn append_sequence(&self, item: VmValue) -> Result<(), VmExecutionError> {
+        // Read before the receiver is borrowed for writing: the item can be the
+        // receiver itself (`b.append(b)`).
+        let is_bytes = self.with_value(|value| matches!(value, VmValue::ByteArray(_)));
+        let byte = is_bytes.then(|| appended_byte(&item)).transpose()?;
         let mut value = self.0.value.borrow_mut();
         let (length, growth) = match &*value {
             VmValue::List(items) => (items.len(), heap_sizes::VALUE),
@@ -127,14 +131,7 @@ impl VmReference {
         }
         match &mut *value {
             VmValue::List(items) => items.push(item),
-            VmValue::ByteArray(bytes) => {
-                if !resolves_to!(item, VmValue::Int(_) | VmValue::Bool(_)) {
-                    return Err(VmExecutionError::new("byte requires an integer"));
-                }
-                let byte = u8::try_from(item.as_i64()?)
-                    .map_err(|_| VmExecutionError::new("byte must be in range(0, 256)"))?;
-                bytes.push(byte);
-            }
+            VmValue::ByteArray(bytes) => bytes.extend(byte),
             _ => unreachable!(),
         }
         self.0.version.set(self.0.version.get().saturating_add(1));
@@ -222,6 +219,13 @@ impl VmReference {
     pub(crate) fn id(&self) -> usize {
         self.0.id
     }
+}
+
+fn appended_byte(item: &VmValue) -> Result<u8, VmExecutionError> {
+    if !resolves_to!(item, VmValue::Int(_) | VmValue::Bool(_)) {
+        return Err(VmExecutionError::new("byte requires an integer"));
+    }
+    u8::try_from(item.as_i64()?).map_err(|_| VmExecutionError::new("byte must be in range(0, 256)"))
 }
 
 #[derive(Default)]
@@ -671,6 +675,32 @@ mod tests {
             size_of::<(String, VmValue)>() + 3 * size_of::<usize>(),
         ];
         assert_eq!(accounted, actual);
+    }
+
+    #[test]
+    fn a_sequence_can_be_offered_to_itself() {
+        let heap = VmHeap::default();
+        let bytes = heap.capture(VmValue::ByteArray(vec![1])).unwrap();
+        let list = heap.capture(VmValue::List(vec![])).unwrap();
+        let append = |receiver: &VmValue, item: &VmValue| {
+            let VmValue::Reference(reference) = receiver else {
+                unreachable!()
+            };
+            reference
+                .append_sequence(item.clone())
+                .map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            append(&bytes, &bytes),
+            Err("byte requires an integer".into())
+        );
+        assert_eq!(append(&list, &list), Ok(()));
+        assert_eq!(append(&bytes, &crate::vm_int(255)), Ok(()));
+        assert_eq!(bytes.snapshot(), VmValue::ByteArray(vec![1, 255]));
+        for value in [256, -1] {
+            let error = append(&bytes, &crate::vm_int(value)).unwrap_err();
+            assert_eq!(error, "byte must be in range(0, 256)");
+        }
     }
 
     #[test]
