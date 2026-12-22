@@ -321,7 +321,7 @@ pub fn validate_module_ir(module: &ModuleIr) -> Result<(), IrValidationError> {
             module.host_catalog_version
         )));
     }
-    ensure_non_empty("module_name", &module.module_name)?;
+    ensure_name("module_name", &module.module_name)?;
     ensure_hex_hash("source_hash", &module.source_hash)?;
 
     let mut seen_imports = HashSet::new();
@@ -381,18 +381,18 @@ fn validate_import(import: &ImportIr) -> Result<(), IrValidationError> {
         return Err(IrValidationError::new("import node must be 'import'"));
     }
     validate_span(&import.span)?;
-    ensure_non_empty("import.module", &import.module)?;
+    ensure_name("import.module", &import.module)?;
     if let Some(alias) = &import.alias {
-        ensure_non_empty("import.alias", alias)?;
+        ensure_name("import.alias", alias)?;
     }
     Ok(())
 }
 
 fn validate_host_dependency(dependency: &HostDependency) -> Result<(), IrValidationError> {
-    ensure_non_empty("host_dependency.binding", &dependency.binding)?;
-    ensure_non_empty("host_dependency.id", &dependency.id)?;
-    ensure_non_empty("host_dependency.kind", &dependency.kind)?;
-    ensure_non_empty("host_dependency.category", &dependency.category)?;
+    ensure_name("host_dependency.binding", &dependency.binding)?;
+    ensure_name("host_dependency.id", &dependency.id)?;
+    ensure_name("host_dependency.kind", &dependency.kind)?;
+    ensure_name("host_dependency.category", &dependency.category)?;
     ensure_allowed(
         "host_dependency.kind",
         &dependency.kind,
@@ -411,7 +411,7 @@ fn validate_function(function: &FunctionIr, profile: IrProfile) -> Result<(), Ir
         return Err(IrValidationError::new("function node must be 'function'"));
     }
     validate_span(&function.span)?;
-    ensure_non_empty("function.name", &function.name)?;
+    ensure_name("function.name", &function.name)?;
     ensure_allowed(
         "function.visibility",
         &function.visibility,
@@ -423,7 +423,7 @@ fn validate_function(function: &FunctionIr, profile: IrProfile) -> Result<(), Ir
             return Err(IrValidationError::new("decorator node must be 'decorator'"));
         }
         validate_span(&decorator.span)?;
-        ensure_non_empty("decorator.name", &decorator.name)?;
+        ensure_name("decorator.name", &decorator.name)?;
         for value in &decorator.args {
             validate_expression(value, profile)?;
         }
@@ -447,7 +447,7 @@ fn validate_parameter(
     parameter: &ParameterIr,
     profile: IrProfile,
 ) -> Result<(), IrValidationError> {
-    ensure_non_empty("parameter.name", &parameter.name)?;
+    ensure_name("parameter.name", &parameter.name)?;
     ensure_allowed(
         "parameter.kind",
         &parameter.kind,
@@ -468,15 +468,15 @@ fn validate_global_declaration(
     let node = expect_string_field(object, "node")?;
     validate_object_span(object)?;
     let name = expect_string_field(object, "name")?.to_owned();
-    ensure_non_empty("global_declaration.name", &name)?;
+    ensure_name("global_declaration.name", &name)?;
 
     match node {
         "storage_decl" => {
-            ensure_non_empty(
+            ensure_name(
                 "storage_decl.storage_type",
                 expect_string_field(object, "storage_type")?,
             )?;
-            ensure_non_empty(
+            ensure_name(
                 "storage_decl.syscall_id",
                 expect_string_field(object, "syscall_id")?,
             )?;
@@ -488,11 +488,11 @@ fn validate_global_declaration(
             }
         }
         "event_decl" => {
-            ensure_non_empty(
+            ensure_name(
                 "event_decl.syscall_id",
                 expect_string_field(object, "syscall_id")?,
             )?;
-            ensure_non_empty(
+            ensure_name(
                 "event_decl.event_name",
                 expect_string_field(object, "event_name")?,
             )?;
@@ -627,7 +627,7 @@ fn validate_storage_access_base(
     syscall_field: &str,
     allowed_syscalls: &[&str],
 ) -> Result<(), IrValidationError> {
-    ensure_non_empty("storage.binding", expect_string_field(object, "binding")?)?;
+    ensure_name("storage.binding", expect_string_field(object, "binding")?)?;
     ensure_allowed(
         "storage.storage_type",
         expect_string_field(object, "storage_type")?,
@@ -659,10 +659,10 @@ fn validate_target(target: &Value, profile: IrProfile) -> Result<(), IrValidatio
     validate_object_span(object)?;
 
     match node {
-        "name" => ensure_non_empty("target.name.id", expect_string_field(object, "id")?),
+        "name" => ensure_name("target.name.id", expect_string_field(object, "id")?),
         "attribute" => {
             validate_expression(expect_value_field(object, "value")?, profile)?;
-            ensure_non_empty(
+            ensure_name(
                 "target.attribute.attr",
                 expect_string_field(object, "attr")?,
             )?;
@@ -761,7 +761,7 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
     validate_object_span(object)?;
 
     match node {
-        "name" => ensure_non_empty("expression.name.id", expect_string_field(object, "id")?),
+        "name" => ensure_name("expression.name.id", expect_string_field(object, "id")?),
         "constant" => validate_constant(object, profile),
         "list" | "tuple" => {
             for value in expect_array_field(object, "elements")? {
@@ -816,7 +816,7 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
         }
         "attribute" => {
             validate_expression(expect_value_field(object, "value")?, profile)?;
-            ensure_non_empty(
+            ensure_name(
                 "expression.attribute.attr",
                 expect_string_field(object, "attr")?,
             )?;
@@ -851,12 +851,12 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
             for keyword in expect_array_field(object, "keywords")? {
                 validate_keyword(keyword, profile)?;
             }
-            validate_optional_non_empty_string(object.get("syscall_id"))?;
-            validate_optional_non_empty_string(object.get("event_binding"))?;
-            validate_optional_non_empty_string(object.get("receiver_binding"))?;
-            validate_optional_non_empty_string(object.get("receiver_type"))?;
-            validate_optional_non_empty_string(object.get("method"))?;
-            validate_optional_non_empty_string(object.get("function_name"))?;
+            validate_optional_name(object.get("syscall_id"))?;
+            validate_optional_name(object.get("event_binding"))?;
+            validate_optional_name(object.get("receiver_binding"))?;
+            validate_optional_name(object.get("receiver_type"))?;
+            validate_optional_name(object.get("method"))?;
+            validate_optional_name(object.get("function_name"))?;
             validate_optional_contract_target(object.get("contract_target"), profile)?;
 
             if let Some(syscall_id) = object.get("syscall_id").and_then(Value::as_str) {
@@ -864,7 +864,7 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
                     "storage.variable.get"
                     | "storage.variable.set"
                     | "storage.foreign_variable.get" => {
-                        ensure_non_empty(
+                        ensure_name(
                             "call.receiver_binding",
                             expect_string_field(object, "receiver_binding")?,
                         )?;
@@ -873,10 +873,10 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
                             expect_string_field(object, "receiver_type")?,
                             &["Variable", "ForeignVariable"],
                         )?;
-                        ensure_non_empty("call.method", expect_string_field(object, "method")?)?;
+                        ensure_name("call.method", expect_string_field(object, "method")?)?;
                     }
                     "storage.hash.all" | "storage.foreign_hash.all" => {
-                        ensure_non_empty(
+                        ensure_name(
                             "call.receiver_binding",
                             expect_string_field(object, "receiver_binding")?,
                         )?;
@@ -885,10 +885,10 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
                             expect_string_field(object, "receiver_type")?,
                             &["Hash", "ForeignHash"],
                         )?;
-                        ensure_non_empty("call.method", expect_string_field(object, "method")?)?;
+                        ensure_name("call.method", expect_string_field(object, "method")?)?;
                     }
                     "contract.export_call" => {
-                        ensure_non_empty(
+                        ensure_name(
                             "call.function_name",
                             expect_string_field(object, "function_name")?,
                         )?;
@@ -898,7 +898,7 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
                         )?;
                     }
                     "event.log.emit" => {
-                        ensure_non_empty(
+                        ensure_name(
                             "call.event_binding",
                             expect_string_field(object, "event_binding")?,
                         )?;
@@ -966,7 +966,7 @@ fn validate_expression(expression: &Value, profile: IrProfile) -> Result<(), IrV
         }
         "formatted_value" => {
             validate_expression(expect_value_field(object, "value")?, profile)?;
-            validate_optional_non_empty_string(object.get("conversion"))?;
+            validate_optional_name(object.get("conversion"))?;
             validate_optional_expression(object.get("format_spec"), profile)?;
             Ok(())
         }
@@ -998,7 +998,7 @@ fn validate_keyword(keyword: &Value, profile: IrProfile) -> Result<(), IrValidat
         .unwrap_or("keyword")
     {
         "keyword" => {
-            ensure_non_empty("keyword.arg", expect_string_field(object, "arg")?)?;
+            ensure_name("keyword.arg", expect_string_field(object, "arg")?)?;
             validate_expression(expect_value_field(object, "value")?, profile)?;
             Ok(())
         }
@@ -1039,13 +1039,13 @@ fn validate_contract_target(value: &Value, profile: IrProfile) -> Result<(), IrV
 
     match kind {
         "static_import" => {
-            ensure_non_empty(
+            ensure_name(
                 "contract_target.binding",
                 expect_string_field(object, "binding")?,
             )?;
         }
         "local_handle" => {
-            ensure_non_empty(
+            ensure_name(
                 "contract_target.binding",
                 expect_string_field(object, "binding")?,
             )?;
@@ -1055,7 +1055,7 @@ fn validate_contract_target(value: &Value, profile: IrProfile) -> Result<(), IrV
             validate_expression(expect_value_field(object, "source")?, profile)?;
         }
         "factory_call" => {
-            ensure_non_empty(
+            ensure_name(
                 "contract_target.factory",
                 expect_string_field(object, "factory")?,
             )?;
@@ -1082,6 +1082,20 @@ fn validate_object_span(object: &Map<String, Value>) -> Result<(), IrValidationE
     let span: Span = serde_json::from_value(span_value.clone())
         .map_err(|err| IrValidationError::new(err.to_string()))?;
     validate_span(&span)
+}
+
+/// Longest name in a module's IR, in bytes. Every use of a name hashes and
+/// copies it at the constant price of its expression, so its length is bounded:
+/// no storage name can be longer than a storage key.
+const MAX_NAME_BYTES: usize = committed_store::MAX_STORAGE_KEY_BYTES;
+
+fn ensure_name(label: &str, value: &str) -> Result<(), IrValidationError> {
+    if value.len() > MAX_NAME_BYTES {
+        return Err(IrValidationError::new(format!(
+            "{label} exceeds {MAX_NAME_BYTES} bytes"
+        )));
+    }
+    ensure_non_empty(label, value)
 }
 
 fn ensure_non_empty(label: &str, value: &str) -> Result<(), IrValidationError> {
@@ -1166,12 +1180,12 @@ fn expect_array_field<'a>(
         .ok_or_else(|| IrValidationError::new(format!("{} must be an array", field)))
 }
 
-fn validate_optional_non_empty_string(value: Option<&Value>) -> Result<(), IrValidationError> {
+fn validate_optional_name(value: Option<&Value>) -> Result<(), IrValidationError> {
     if let Some(value) = value {
         if value.is_null() {
             return Ok(());
         }
-        ensure_non_empty("optional string", expect_string(value, "optional string")?)?;
+        ensure_name("optional string", expect_string(value, "optional string")?)?;
     }
     Ok(())
 }

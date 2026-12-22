@@ -69,3 +69,14 @@ fn a_literal_is_charged_by_its_size() {
     assert_eq!(one(&"a".repeat(63)), short);
     assert_eq!(one(&"a".repeat(64_000)), short + 1_000 * 24);
 }
+
+#[test]
+fn a_name_has_a_bounded_length() {
+    let source = |length: usize| {
+        let name = "q".repeat(length);
+        format!("@export\ndef go():\n    {name} = 1\n    return {name}\n")
+    };
+    assert!(load(&source(511)).is_ok());
+    let error = load(&source(512)).err().unwrap();
+    assert!(error.contains("exceeds 511 bytes"), "{error}");
+}
