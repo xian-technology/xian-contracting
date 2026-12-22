@@ -74,6 +74,8 @@ mod interface_descriptors;
 mod module_aliases;
 pub use interface_descriptors::{VmInterfaceDescriptor, VmInterfaceKind, VmInterfaceMember};
 pub use module_aliases::VmPublicCallable;
+#[path = "argument_binding.rs"]
+mod argument_binding;
 #[path = "attributes.rs"]
 mod attributes;
 #[path = "event_methods.rs"]
@@ -1084,7 +1086,7 @@ impl VmInstance {
             .cloned()
             .ok_or_else(|| VmExecutionError::new(format!("unknown function '{name}'")))?;
         host.charge_execution_cost(function.entry_cost())?;
-        let mut scope = self.bind_function_arguments(&function, args, kwargs, host)?;
+        let mut scope = self.bind_function_arguments(&function, args, kwargs)?;
         let annotations = function.annotations()?;
         if let Some(annotations) = &annotations {
             annotations.bind_arguments(&function, &mut scope, &self.heap)?;
@@ -1145,143 +1147,6 @@ impl VmInstance {
                 other.type_name()
             ))),
         }
-    }
-
-    fn bind_function_arguments(
-        &mut self,
-        function: &FunctionIr,
-        args: Vec<VmValue>,
-        kwargs: Vec<(String, VmValue)>,
-        _host: &mut dyn VmHost,
-    ) -> Result<HashMap<String, VmValue>, VmExecutionError> {
-        let type_error = |message: String| {
-            VmExecutionError::described("TypeError", format!("TypeError({message:?})"), message)
-        };
-        let mut remaining_args = args;
-        let mut remaining_kwargs = Vec::new();
-        for (key, value) in kwargs {
-            if remaining_kwargs
-                .iter()
-                .any(|(existing, _)| existing == &key)
-            {
-                return Err(type_error(format!(
-                    "__{}() got multiple values for keyword argument '{}'",
-                    function.name, key
-                )));
-            }
-            remaining_kwargs.push((key, value));
-        }
-        let mut bound = HashMap::new();
-        let mut vararg_name = None;
-        let mut kwarg_name = None;
-
-        for parameter in &function.parameters {
-            match parameter.kind.as_str() {
-                "positional_or_keyword" => {
-                    if !remaining_args.is_empty() {
-                        if remaining_kwargs
-                            .iter()
-                            .any(|(key, _)| key == &parameter.name)
-                        {
-                            return Err(type_error(format!(
-                                "__{}() got multiple values for keyword argument '{}'",
-                                function.name, parameter.name
-                            )));
-                        }
-                        bound.insert(parameter.name.clone(), remaining_args.remove(0));
-                        continue;
-                    }
-                    if let Some(index) = remaining_kwargs
-                        .iter()
-                        .position(|(key, _)| key == &parameter.name)
-                    {
-                        let (_, value) = remaining_kwargs.remove(index);
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    if parameter.default.is_some() {
-                        let value = self
-                            .function_defaults
-                            .get(&(function.name.clone(), parameter.name.clone()))
-                            .cloned()
-                            .ok_or_else(|| {
-                                VmExecutionError::new("function default was not initialized")
-                            })?;
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    return Err(type_error(format!(
-                        "missing required argument '{}'",
-                        parameter.name
-                    )));
-                }
-                "keyword_only" => {
-                    if let Some(index) = remaining_kwargs
-                        .iter()
-                        .position(|(key, _)| key == &parameter.name)
-                    {
-                        let (_, value) = remaining_kwargs.remove(index);
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    if parameter.default.is_some() {
-                        let value = self
-                            .function_defaults
-                            .get(&(function.name.clone(), parameter.name.clone()))
-                            .cloned()
-                            .ok_or_else(|| {
-                                VmExecutionError::new("function default was not initialized")
-                            })?;
-                        bound.insert(parameter.name.clone(), value);
-                        continue;
-                    }
-                    return Err(type_error(format!(
-                        "missing required keyword-only argument '{}'",
-                        parameter.name
-                    )));
-                }
-                "vararg" => {
-                    vararg_name = Some(parameter.name.clone());
-                }
-                "kwarg" => {
-                    kwarg_name = Some(parameter.name.clone());
-                }
-                other => {
-                    return Err(VmExecutionError::new(format!(
-                        "unsupported parameter kind '{other}'"
-                    )))
-                }
-            }
-        }
-
-        if let Some(name) = vararg_name {
-            bound.insert(name, VmValue::Tuple(remaining_args));
-            remaining_args = Vec::new();
-        }
-
-        if !remaining_args.is_empty() {
-            return Err(type_error(format!(
-                "too many positional arguments for '{}'",
-                function.name
-            )));
-        }
-
-        if let Some(name) = kwarg_name {
-            let mut entries = Vec::new();
-            for (key, value) in remaining_kwargs.drain(..) {
-                entries.push((VmValue::String(key), value));
-            }
-            bound.insert(name, VmValue::Dict(entries));
-        } else if let Some(unexpected) = remaining_kwargs.first().map(|(key, _)| key) {
-            return Err(type_error(format!(
-                "unexpected keyword argument '{unexpected}'"
-            )));
-        }
-
-        bound
-            .into_iter()
-            .map(|(k, v)| Ok((k, self.heap.capture(v)?)))
-            .collect()
     }
 }
 

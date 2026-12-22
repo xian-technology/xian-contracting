@@ -612,6 +612,11 @@ impl VmInstance {
                     };
                     for (key, value) in entries {
                         let key = key.as_string()?;
+                        // Binding hashes and compares the whole name.
+                        crate::work_meter::count(crate::work_meter::compared(
+                            key.len(),
+                            key.len(),
+                        ))?;
                         if !seen.insert(key.clone()) {
                             return Err(unpacking::duplicate_keyword(function_name, &key));
                         }
