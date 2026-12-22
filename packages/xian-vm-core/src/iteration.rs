@@ -4,6 +4,7 @@ use crate::heap::VmHeap;
 use crate::{VmExecutionError, VmValue};
 use num_bigint::BigInt;
 use num_traits::{Signed, Zero};
+use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, VmExecutionError>;
 pub(crate) type Callback<'a> = dyn FnMut(VmValue, Vec<VmValue>) -> Result<VmValue> + 'a;
@@ -200,16 +201,18 @@ enum Kind {
         range: VmRange,
         index: BigInt,
     },
+    /// The inputs are shared: advancing or reading the iterator copies its
+    /// state, whose size a contract chooses (`zip(*many)`).
     Map {
         function: VmValue,
-        inputs: Vec<VmValue>,
+        inputs: Rc<[VmValue]>,
     },
     Filter {
         function: VmValue,
         input: VmValue,
     },
     Zip {
-        inputs: Vec<VmValue>,
+        inputs: Rc<[VmValue]>,
         strict: bool,
     },
 }
@@ -401,7 +404,7 @@ fn valid_zip_keywords(kwargs: &[(String, VmValue)]) -> bool {
     kwargs.len() <= 1 && kwargs.iter().all(|(key, _)| key == "strict")
 }
 
-fn inputs(args: &[VmValue], heap: &VmHeap) -> Result<Vec<VmValue>> {
+fn inputs(args: &[VmValue], heap: &VmHeap) -> Result<Rc<[VmValue]>> {
     args.iter().map(|value| iter(value, heap)).collect()
 }
 

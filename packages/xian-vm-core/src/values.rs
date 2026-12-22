@@ -511,7 +511,8 @@ pub enum VmValue {
     DeploymentHandle,
     StorageRef(VmStorageRef),
     ForeignStorageRef(VmForeignStorageRef),
-    EventRef(Box<VmEventDefinition>),
+    /// Shared: its schema can be long, and reading the name `E` copies the value.
+    EventRef(std::rc::Rc<VmEventDefinition>),
     BoundMethod(Box<crate::VmBoundMethod>),
     MappingProxy(Box<VmValue>),
     HostCallable(crate::VmHostCallable),

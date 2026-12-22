@@ -1082,7 +1082,7 @@ mod contract_boundary_tests {
                 storage_type: "Variable".into(),
             }),
             VmValue::FunctionRef("private_helper".into()),
-            VmValue::EventRef(Box::new(crate::VmEventDefinition {
+            VmValue::EventRef(std::rc::Rc::new(crate::VmEventDefinition {
                 binding: "event".into(),
                 event_name: "Notice".into(),
                 params: VmValue::Dict(vec![]),

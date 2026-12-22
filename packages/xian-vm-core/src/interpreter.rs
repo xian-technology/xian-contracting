@@ -995,7 +995,7 @@ impl VmInstance {
                 let params = event_methods::declaration_schema(&event_name, &params)?;
                 self.globals.insert(
                     binding.clone(),
-                    VmValue::EventRef(Box::new(VmEventDefinition {
+                    VmValue::EventRef(std::rc::Rc::new(VmEventDefinition {
                         binding,
                         event_name,
                         params,

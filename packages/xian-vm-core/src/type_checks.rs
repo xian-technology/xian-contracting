@@ -203,7 +203,7 @@ mod tests {
                 "ForeignHash",
             ),
             (
-                VmValue::EventRef(Box::new(VmEventDefinition {
+                VmValue::EventRef(std::rc::Rc::new(VmEventDefinition {
                     binding: "event".into(),
                     event_name: "Seen".into(),
                     params: VmValue::Dict(vec![]),

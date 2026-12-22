@@ -708,7 +708,7 @@ fn bound_member(bound: &VmBoundMethod) -> VmInterfaceMember {
 }
 fn datum_value(class: &str) -> VmValue {
     if class == "LogEvent" {
-        VmValue::EventRef(Box::new(VmEventDefinition {
+        VmValue::EventRef(std::rc::Rc::new(VmEventDefinition {
             binding: String::new(),
             event_name: String::new(),
             params: VmValue::Dict(vec![]),
@@ -1290,7 +1290,8 @@ mod tests {
             .resolve_assignment_target(&target, &mut scope, &mut host, true)
             .unwrap();
         assert_eq!(current.unwrap().snapshot(), VmValue::String("probe".into()));
-        assert_eq!(host.costs, vec![96, 64]);
+        // The 48 are the descriptor's two attributes, which reading one copies.
+        assert_eq!(host.costs, vec![96, 48, 64]);
         assert!(!type_checks::isinstance(
             &VmValue::StorageRef(VmStorageRef {
                 binding: "foreign".into(),
