@@ -67,6 +67,17 @@ impl VmRange {
         }
         Some(VmValue::Int(&self.start + index * &self.step))
     }
+
+    /// The item at a nonnegative `index`, without computing the length.
+    fn item(&self, index: &BigInt) -> Option<VmValue> {
+        let value = &self.start + index * &self.step;
+        let inside = if self.step.is_positive() {
+            value < self.stop
+        } else {
+            value > self.stop
+        };
+        inside.then_some(VmValue::Int(value))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -406,56 +417,93 @@ fn next_at(
     if depth > 128 {
         return Err(VmExecutionError::new("VM iterator nesting limit exceeded"));
     }
+    let invalid = || VmExecutionError::new("invalid iterator");
     let VmValue::Reference(reference) = iterator else {
-        return Err(VmExecutionError::new("invalid iterator"));
+        return Err(invalid());
     };
-    let VmValue::Iterator(mut state) = reference.value() else {
-        return Err(VmExecutionError::new("invalid iterator"));
+    let stack = reference
+        .with_value(|value| match value {
+            VmValue::Iterator(state) => Some(state.execution_stack.clone()),
+            _ => None,
+        })
+        .ok_or_else(invalid)?;
+    let _frame = stack.enter()?;
+    let item = match reference.change_iterator(VmIterator::step)? {
+        Step::Item(item) => item,
+        Step::Nested(kind) => {
+            let item = nested_item(&kind, callback, depth + 1)?;
+            reference.change_iterator(|state| {
+                state.running = false;
+                state.exhausted = item.is_none();
+            });
+            item
+        }
     };
-    let _frame = state.execution_stack.enter()?;
-    if state.running {
-        return Err(VmExecutionError::new("iterator is already executing"));
+    if item.is_some() {
+        // A range yields any number of new integers and a view or a sequence
+        // can be read again and again, whatever consumes the items: each one
+        // is a unit of element work, as an item of a copied list is.
+        crate::work_meter::count(1)?;
     }
-    if state.exhausted {
-        return Ok(None);
-    }
-    state.running = true;
-    reference.replace(VmValue::Iterator(state.clone()))?;
-    let result = advance(&mut state.kind, callback, depth + 1)?;
-    state.running = false;
-    state.exhausted = result.is_none();
-    reference.replace(VmValue::Iterator(state))?;
-    Ok(result)
+    Ok(item)
 }
 
-fn advance(kind: &mut Kind, callback: &mut Callback<'_>, depth: usize) -> Result<Option<VmValue>> {
-    match kind {
-        Kind::View {
-            view,
-            index,
-            size,
-            remaining,
-            reverse,
-        } => view_item(view, index, *size, remaining, *reverse),
-        Kind::Sequence {
-            source,
-            index,
-            reverse,
-            expected_size,
-        } => next_index(index, *reverse)
-            .map(|index| sequence_item(source, index, *expected_size))
-            .transpose()
-            .map(Option::flatten),
-        Kind::Text {
-            source,
-            offset,
-            reverse,
-        } => next_character(source, offset, *reverse),
-        Kind::Range { range, index } => {
-            let result = range.get(index);
-            *index += 1;
-            Ok(result)
+/// What advancing an iterator in place gives.
+enum Step {
+    Item(Option<VmValue>),
+    /// The iterator reads other iterators or calls a function, so it cannot
+    /// stay borrowed: it is marked running until its item is known.
+    Nested(Kind),
+}
+
+impl VmIterator {
+    fn step(&mut self) -> Result<Step> {
+        if self.running {
+            return Err(VmExecutionError::new("iterator is already executing"));
         }
+        if self.exhausted {
+            return Ok(Step::Item(None));
+        }
+        let item = match &mut self.kind {
+            Kind::View {
+                view,
+                index,
+                size,
+                remaining,
+                reverse,
+            } => view_item(view, index, *size, remaining, *reverse)?,
+            Kind::Sequence {
+                source,
+                index,
+                reverse,
+                expected_size,
+            } => match next_index(index, *reverse) {
+                Some(index) => sequence_item(source, index, *expected_size)?,
+                None => None,
+            },
+            Kind::Text {
+                source,
+                offset,
+                reverse,
+            } => next_character(source, offset, *reverse)?,
+            Kind::Range { range, index } => {
+                let item = range.item(index);
+                *index += 1;
+                item
+            }
+            nested => {
+                self.running = true;
+                return Ok(Step::Nested(nested.clone()));
+            }
+        };
+        self.exhausted = item.is_none();
+        Ok(Step::Item(item))
+    }
+}
+
+/// The next item of an iterator over other iterators.
+fn nested_item(kind: &Kind, callback: &mut Callback<'_>, depth: usize) -> Result<Option<VmValue>> {
+    match kind {
         Kind::Map { function, inputs } => next_row(inputs, false, callback, depth)?
             .map(|row| callback(function.clone(), row))
             .transpose(),
@@ -463,12 +511,12 @@ fn advance(kind: &mut Kind, callback: &mut Callback<'_>, depth: usize) -> Result
             Ok(next_row(inputs, *strict, callback, depth)?.map(VmValue::Tuple))
         }
         Kind::Filter { function, input } => next_filtered(function, input, callback, depth),
+        _ => unreachable!("only nested iterators leave their cell"),
     }
 }
 
 /// The character of the text `source` at byte `offset` (the one before it
-/// when reversed), as a new one-character text: one unit of element work,
-/// as each item of a copied sequence costs.
+/// when reversed), as a new one-character text.
 fn next_character(source: &VmValue, offset: &mut usize, reverse: bool) -> Result<Option<VmValue>> {
     let character = source.with_text(|text| {
         if reverse {
@@ -480,7 +528,6 @@ fn next_character(source: &VmValue, offset: &mut usize, reverse: bool) -> Result
     let Some(character) = character else {
         return Ok(None);
     };
-    crate::work_meter::count(1)?;
     if reverse {
         *offset -= character.len_utf8();
     } else {
@@ -581,16 +628,9 @@ fn item(value: &VmValue, index: usize, expected_size: Option<usize>) -> Result<O
         | VmValue::BuiltinSet(v)
         | VmValue::FrozenSet(v) => (v.len(), v.get(index).cloned()),
         VmValue::Dict(v) => (v.len(), v.get(index).map(|(key, _)| key.clone())),
-        // Each yielded byte is a new integer: one unit of element work, as
-        // each item of a copied list or a string's characters costs.
         VmValue::Bytes(v) | VmValue::ByteArray(v) => (
             v.len(),
-            v.get(index)
-                .map(|byte| {
-                    crate::work_meter::count(1)?;
-                    Ok(VmValue::Int((*byte).into()))
-                })
-                .transpose()?,
+            v.get(index).map(|byte| VmValue::Int((*byte).into())),
         ),
         _ => return Err(VmExecutionError::new("invalid iterable source")),
     };
@@ -609,7 +649,7 @@ pub(crate) fn collect(
 ) -> Result<Vec<VmValue>> {
     let iterator = iter(source, heap)?;
     // A range is created in constant time at any length: refuse one that
-    // cannot fit before producing (unmetered) the items that would.
+    // cannot fit before producing the items that would.
     if range_items_left(&iterator).is_some_and(|left| left > BigInt::from(MAX_ITEMS)) {
         return Err(VmExecutionError::new("iterable exceeds allocation limit"));
     }

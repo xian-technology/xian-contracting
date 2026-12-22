@@ -105,6 +105,14 @@ impl VmReference {
         result
     }
 
+    /// Advance the iterator held by this reference in place.
+    pub(crate) fn change_iterator<T>(&self, change: impl FnOnce(&mut crate::VmIterator) -> T) -> T {
+        self.change(|value| match value {
+            VmValue::Iterator(state) => change(state),
+            _ => unreachable!("iterator reference changed type"),
+        })
+    }
+
     fn change_dict<T>(&self, change: impl FnOnce(&mut Vec<(VmValue, VmValue)>) -> T) -> T {
         self.change(|value| match value {
             VmValue::Dict(entries) => change(entries),
