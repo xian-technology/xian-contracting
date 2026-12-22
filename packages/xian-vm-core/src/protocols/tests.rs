@@ -29,9 +29,9 @@ fn upgraded() -> Schedule {
 const LAUNCH_TEXT: &str = concat!(
     r#"{"version":1,"min_lead_blocks":100,"cancel_cutoff_blocks":10,"entries":["#,
     r#"{"from_height":1,"protocol":1,"components":{"#,
-    r#""execution_revision":"xvm-execution-22","gas_schedule":"xvm-gas-8","#,
+    r#""execution_revision":"xvm-execution-23","gas_schedule":"xvm-gas-8","#,
     r#""bytecode_version":"xvm-2","set_codec":"xian-set-1","#,
-    r#""compiler_admission_revision":"xian-admission-10","#,
+    r#""compiler_admission_revision":"xian-admission-11","#,
     r#""tx_admission_revision":"xian-fastpath-admission-6","#,
     r#""account_authorization_revision":"xian-account-authorization-3","#,
     r#""state_root":"xian-state-root-v4"}}]}"#
@@ -85,7 +85,7 @@ fn the_schedule_parses_only_its_canonical_text() {
     assert!(Schedule::parse(&with_null).is_err());
     let unknown = LAUNCH_TEXT.replace(r#""version":1,"#, r#""version":1,"extra":1,"#);
     assert!(Schedule::parse(&unknown).is_err());
-    assert!(Schedule::parse(r#"{"execution_revision":"xvm-execution-22"}"#).is_err());
+    assert!(Schedule::parse(r#"{"execution_revision":"xvm-execution-23"}"#).is_err());
     let upgraded = upgraded();
     assert_eq!(Schedule::parse(&upgraded.encode()).unwrap(), upgraded);
 }

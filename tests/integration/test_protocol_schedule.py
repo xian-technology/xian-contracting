@@ -11,11 +11,11 @@ import pytest
 pytestmark = pytest.mark.optional_native
 
 LAUNCH_COMPONENTS = {
-    "execution_revision": "xvm-execution-22",
+    "execution_revision": "xvm-execution-23",
     "gas_schedule": "xvm-gas-8",
     "bytecode_version": "xvm-2",
     "set_codec": "xian-set-1",
-    "compiler_admission_revision": "xian-admission-10",
+    "compiler_admission_revision": "xian-admission-11",
     "tx_admission_revision": "xian-fastpath-admission-6",
     "account_authorization_revision": "xian-account-authorization-3",
     "state_root": "xian-state-root-v4",
