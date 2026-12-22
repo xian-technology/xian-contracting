@@ -1,9 +1,9 @@
 //! Validated module IR shared by the executions of one process.
 //!
 //! Parsing and validating a module's IR is pure: the same text always yields
-//! the same module or the same error, and it is never charged to chi. An
-//! execution therefore reuses the module parsed from byte-identical text
-//! instead of parsing it again. A cached module is found only through its full
+//! the same module or the same error, and a transaction pays for loading a
+//! module whether or not the cache holds it. An execution therefore reuses the
+//! module parsed from byte-identical text instead of parsing it again. A cached module is found only through its full
 //! IR text, so a deploy, an update or a rollback that changes a contract's IR
 //! can never reach a stale module, and what the cache holds (or evicts) never
 //! changes a result. Failures are not cached; they are cheap to repeat.
@@ -14,7 +14,9 @@ use std::sync::{Mutex, OnceLock};
 /// Modules kept at most; the least recently used one is evicted first.
 const MAX_MODULES: usize = 512;
 /// IR text kept at most, in bytes. Larger modules are parsed but not kept.
-const MAX_TEXT_BYTES: usize = 64 << 20;
+/// A parsed module takes about 14 bytes of memory per byte of its text, so
+/// this bounds the cache to some 230 MB: as much as one transaction may load.
+const MAX_TEXT_BYTES: usize = 16 << 20;
 
 struct CachedModule {
     ir_json: Box<str>,
