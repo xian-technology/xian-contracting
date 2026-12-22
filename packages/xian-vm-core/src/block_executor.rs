@@ -30,6 +30,7 @@ use crate::bundle_executor::{validate_bundle_module, BundleExecutor, ExecutionOu
 use crate::committed_store::storage_key_error;
 use crate::execution_stack::MAX_EXECUTION_DEPTH;
 use crate::protocols::Rules;
+use crate::receipt_wire::receipt_event;
 use crate::settlement::{self, Balance, InvalidBalance, Reservation, Settled, Stop};
 use crate::state_view::StateView;
 use crate::stored_value_encoder::encode_stored_value;
@@ -388,7 +389,13 @@ impl BlockExecutor {
         if self.policy.meter_execution {
             execution.chi_used = execution.chi_used.max(BigInt::from(tx.minimum_chi));
         }
-        self.settle(tx, execution, rate.as_ref(), &balance_key)
+        let outcome = self.settle(tx, execution, rate.as_ref(), &balance_key)?;
+        for event in &outcome.events {
+            self.view
+                .chain_event(|| receipt_event(event).map_err(|error| error.to_string()))
+                .map_err(fault)?;
+        }
+        Ok(outcome)
     }
 
     /// The chain's chi rate when the policy charges fees.

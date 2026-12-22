@@ -2,7 +2,7 @@
 use crate::block_executor::{event_value, TxOutcome};
 use crate::stored_value_encoder::{write_scalar, write_string};
 use crate::tx_rewards::{Credits, RewardRecord, TxRewards};
-use crate::{VmExecutionError, VmValue};
+use crate::{VmEvent, VmExecutionError, VmValue};
 
 pub fn encode_receipt(
     hash: &str,
@@ -51,6 +51,13 @@ pub fn encode_receipt(
     out.push_str(&outcome.status.to_string());
     out.push('}');
     Ok(out.into_bytes())
+}
+
+/// One contract event as receipts contain it.
+pub(crate) fn receipt_event(event: &VmEvent) -> Result<String, VmExecutionError> {
+    let mut out = String::new();
+    value(&mut out, &event_value(event))?;
+    Ok(out)
 }
 
 pub fn value(out: &mut String, item: &VmValue) -> Result<(), VmExecutionError> {

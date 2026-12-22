@@ -12,7 +12,7 @@ use std::vec::IntoIter;
 #[derive(Clone)]
 pub struct StateView {
     store: Arc<dyn CommittedStore>,
-    overlay: Arc<Mutex<BlockState>>,
+    pub(crate) overlay: Arc<Mutex<BlockState>>,
 }
 
 impl StateView {
@@ -53,6 +53,15 @@ impl StateView {
         stored
             .transpose()
             .map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
+    }
+
+    /// The committed entry at `key`, whatever the overlay holds.
+    pub(crate) fn committed(&self, key: &str) -> Result<Stored, String> {
+        let mut stored = None;
+        self.store
+            .read(key.as_bytes(), &mut |raw| stored = raw.map(Arc::from))
+            .map_err(|error| format!("reading {key:?}: {error}"))?;
+        Ok(stored)
     }
 
     /// Compare a previously decoded entry against the same source as get().
@@ -111,7 +120,7 @@ impl StateView {
     }
 }
 
-fn decode_entry(key: &str, stored: &[u8]) -> Result<VmValue, String> {
+pub(crate) fn decode_entry(key: &str, stored: &[u8]) -> Result<VmValue, String> {
     decode_stored_value(stored).map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
 }
 

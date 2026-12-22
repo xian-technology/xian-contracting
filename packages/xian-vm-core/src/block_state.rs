@@ -10,6 +10,7 @@
 //! undone when it closes, at a cost that follows what the scope touched.
 // The browser build runs single transactions: block-only parts are unused there.
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
+use crate::chain_record::ChainRecord;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 #[cfg(any(feature = "engine", test))]
@@ -58,6 +59,7 @@ struct Journal {
 pub struct BlockState {
     writes: BTreeMap<String, Stored>,
     scope: Option<Journal>,
+    pub(crate) chain: ChainRecord,
 }
 
 impl BlockState {
@@ -73,6 +75,8 @@ impl BlockState {
                     .writes
                     .push((key.to_owned(), self.writes.get(key).cloned()));
             }
+        } else {
+            self.chain.wrote(key, self.writes.get(key));
         }
         self.writes.insert(key.to_owned(), value);
     }
@@ -119,6 +123,7 @@ impl BlockState {
     pub(crate) fn clear(&mut self) -> Result<()> {
         self.require_no_scope("clear")?;
         self.writes.clear();
+        self.chain = ChainRecord::default();
         Ok(())
     }
 

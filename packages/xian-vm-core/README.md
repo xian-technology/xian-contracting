@@ -84,7 +84,7 @@ V1 numeric rules: it refuses to instantiate a module whose `vm_profile` is not
 and archival tooling), but current code does not execute V1; replaying earlier
 execution semantics requires the corresponding pinned release.
 
-`runtime_info` also reports `host_api_revision` (`xvm-host-api-1`), the
+`runtime_info` also reports `host_api_revision` (`xvm-host-api-2`), the
 revision of the interface a node calls in this crate. It changes whenever a
 binding or crate API the node uses is added, removed or changes signature or
 semantics; xian-abci refuses to start unless it matches exactly.
@@ -226,6 +226,15 @@ transaction's own host syscalls staged are read from its host writes first. A
 stored value the reader rejects is a host fault (`LmdbStorageError`), never a
 transaction outcome. Tooling that hashes or stores values outside execution
 uses `stored_value_bytes(value)`, the bytes `BlockState.write_value` stores.
+
+The overlay also records what the chain itself changes in a block
+(`src/chain_record.rs`): system calls, governed patches and the node's own
+records. `StateView::record_chain` says whether the next writes belong to the
+chain or to the block's transactions, and the last writer of a key answers for
+it. `take_chain_receipt` ends the record. It returns `{"events":[...],"state":[...]}`
+in the format of transaction receipts, or nothing when the chain changed
+nothing. `state` holds the final value of each key that differs from what the
+committed state and the transaction receipts already say.
 
 ### State root (`xian-state-root-v4`)
 
@@ -428,7 +437,8 @@ The crate ships a small PyO3/maturin surface for integration work:
   Run the executor to completion before calling `receipts`. This stages
   nonces even for failed calls. `finalize` runs penalty and epoch services
   and asks the host to prepare updates and the root before detaching the
-  overlay. `commit` persists the marker with that overlay, then commits the
+  overlay. A block in which the chain changed something also calls the host's
+  `system_receipt(response, receipt)`. `commit` persists the marker with that overlay, then commits the
   staged root. A failed atomic write keeps the overlay hidden for retry.
   On interrupted execution, wait for the worker and call `rollback` before
   using the driver again. The host supplies the chain-specific services,

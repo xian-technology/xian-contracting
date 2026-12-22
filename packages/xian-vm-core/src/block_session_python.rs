@@ -4,6 +4,8 @@
 use crate::block_state_python::{lock, PyBlockState};
 use crate::live_admission::nonce_key;
 use crate::lmdb_env::storage_key_error;
+use crate::lmdb_python::PyLmdbEnvironment;
+use crate::state_view::StateView;
 use crate::stored_value_encoder::encode_stored_value;
 use crate::VmValue;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -64,13 +66,16 @@ fn admitted_nonces(transactions: &Bound<'_, PyList>) -> PyResult<Nonces> {
     Ok(writes)
 }
 
+/// The block's state: the driver's committed store under its overlay.
+fn view(driver: &Bound<'_, PyAny>) -> PyResult<StateView> {
+    let (store, overlay): (PyRef<'_, PyLmdbEnvironment>, PyRef<'_, PyBlockState>) =
+        driver.call_method0("committed_storage")?.extract()?;
+    Ok(StateView::new(store.store(), overlay.shared()))
+}
+
 fn stage_nonces(driver: &Bound<'_, PyAny>, writes: &Nonces) -> PyResult<()> {
-    let storage = driver.call_method0("committed_storage")?;
-    let overlay = storage
-        .get_item(1)?
-        .extract::<PyRef<'_, PyBlockState>>()?
-        .shared();
-    let mut state = lock(&overlay);
+    let view = view(driver)?;
+    let mut state = lock(view.overlay());
     for (key, bytes) in writes {
         state.write(key, Some(Arc::clone(bytes)));
     }
@@ -98,9 +103,12 @@ impl BlockSession {
             return Err(out_of_order());
         }
         self.phase = Phase::Transition;
+        let view = view(self.driver.bind(host.py()))?;
+        view.record_chain(true);
         host.call_method0("evidence")?;
         host.call_method0("checkpoints")?;
         host.call_method0("anchors")?;
+        view.record_chain(false);
         let entries = host.call_method0("admit")?;
         // Never consult a worker's mutable transaction dictionaries to decide
         // which nonces to publish after execution.
@@ -134,9 +142,14 @@ impl BlockSession {
             return Err(out_of_order());
         }
         self.phase = Phase::Transition;
+        let view = view(self.driver.bind(host.py()))?;
+        view.record_chain(true);
         host.call_method0("penalties")?;
         host.call_method0("rebalance")?;
         host.call_method1("prepare", (response,))?;
+        if let Some(receipt) = view.take_chain_receipt().map_err(PyRuntimeError::new_err)? {
+            host.call_method1("system_receipt", (response, receipt))?;
+        }
         let writes = self
             .driver
             .bind(host.py())

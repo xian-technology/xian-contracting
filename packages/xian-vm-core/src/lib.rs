@@ -36,6 +36,9 @@ mod block_host;
 mod block_state;
 #[cfg(any(feature = "engine", test))]
 mod bundle_executor;
+#[cfg(any(feature = "engine", test))]
+#[cfg_attr(feature = "wasm", allow(dead_code))] // the sandbox runs no chain services
+mod chain_record;
 #[cfg(any(feature = "python-extension", feature = "validator", test))]
 mod chi_minimums;
 mod committed_store;
@@ -56,7 +59,8 @@ mod module_cache;
 ))]
 mod panic_guard;
 pub mod protocols;
-#[cfg(any(feature = "python-extension", feature = "validator"))]
+#[cfg(any(feature = "engine", test))]
+#[cfg_attr(any(feature = "wasm", test), allow(dead_code))]
 mod receipt_wire;
 #[cfg(any(feature = "wasm", test))]
 mod sandbox;
@@ -99,7 +103,7 @@ pub const XIAN_VM_SET_CODEC: &str = "xian-set-1";
 /// constants) and the crate API native-app links. A node starts only on an
 /// exact match (xian-abci `execution_policy.VM_HOST_API_REVISION`; native-app
 /// links this crate statically, so its build already pins it).
-pub const XIAN_VM_HOST_API_REVISION: &str = "xvm-host-api-1";
+pub const XIAN_VM_HOST_API_REVISION: &str = "xvm-host-api-2";
 
 pub use interpreter::*;
 pub use metering::*;

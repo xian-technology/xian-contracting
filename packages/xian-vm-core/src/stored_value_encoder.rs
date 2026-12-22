@@ -29,7 +29,6 @@ pub fn encode_stored_value(value: &VmValue) -> Result<Vec<u8>> {
     Ok(writer.out.into_bytes())
 }
 
-#[cfg(any(feature = "python-extension", feature = "validator"))]
 pub(crate) fn write_scalar(out: &mut String, value: &VmValue) -> Result<()> {
     let mut writer = Writer {
         out: std::mem::take(out),
