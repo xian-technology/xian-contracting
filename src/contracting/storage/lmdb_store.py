@@ -163,9 +163,6 @@ class LMDBStore:
             for key_bytes, value_bytes in self._require_open().items(prefix.encode("utf-8"))
         }
 
-    def delete(self, key: str):
-        self._run_write(lambda env: env.write([(key.encode("utf-8"), None)]))
-
     def delete_prefix(self, prefix: str):
         self._run_write(lambda env: env.delete_prefix(prefix.encode("utf-8")))
 

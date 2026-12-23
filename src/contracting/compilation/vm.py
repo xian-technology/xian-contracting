@@ -88,12 +88,6 @@ class VmCompatibilityReport:
         }
 
 
-class VmCompatibilityError(Exception):
-    def __init__(self, report: VmCompatibilityReport):
-        self.report = report
-        super().__init__([str(error) for error in report.errors])
-
-
 class _FeatureCounter(ast.NodeVisitor):
     """Counts the language features a contract uses (audit tooling only)."""
 
@@ -197,11 +191,6 @@ class VmCompatibilityChecker:
         if not errors:
             counter.visit(ast.parse(source))
         return VmCompatibilityReport(profile, errors, dict(counter.feature_counts))
-
-    def check_raise(self, source: str, *, profile: str = DEFAULT_VM_PROFILE) -> None:
-        report = self.check(source, profile=profile)
-        if not report.compatible:
-            raise VmCompatibilityError(report)
 
 
 def iter_contract_sources(paths: list[Path]) -> list[Path]:

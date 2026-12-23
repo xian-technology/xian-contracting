@@ -17,14 +17,12 @@ from contracting import constants
 from contracting.compilation.vm import DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, XIAN_VM_V2_PROFILE
 from contracting.names import assert_safe_contract_name
 from contracting.storage.keys import (  # noqa: F401 - re-exported storage key names
-    AUTHOR_KEY,
     DEPLOYER_KEY,
     DEVELOPER_KEY,
     INITIATOR_KEY,
     OWNER_KEY,
     SOURCE_KEY,
     TIME_KEY,
-    TYPE_KEY,
     XIAN_VM_V1_IR_KEY,
 )
 from contracting.storage.lmdb_environment import validate_storage_key
@@ -284,12 +282,6 @@ class Driver:
             after_key=after_key,
         )
 
-    def iter_from_disk(self, prefix: str = "", length: int = 0):
-        keys = self._store.keys(prefix)
-        if length > 0:
-            return keys[:length]
-        return keys
-
     def value_from_disk(self, key):
         return self._store.get(key)
 
@@ -469,10 +461,6 @@ class Driver:
         return sorted(contracts)
 
     @_outside_discarding_scope
-    def delete_key_from_disk(self, key):
-        self._store.delete(key)
-
-    @_outside_discarding_scope
     def flush_cache(self):
         """Discard the pending block state (disk is untouched)."""
         self._pending.clear()
@@ -482,10 +470,6 @@ class Driver:
     @_outside_discarding_scope
     def flush_disk(self):
         self._store.flush()
-
-    @_outside_discarding_scope
-    def flush_file(self, filename):
-        self._store.delete_prefix(f"{filename}{INDEX_SEPARATOR}")
 
     def set_event(self, event):
         self.log_events.append(event)
@@ -582,14 +566,6 @@ class Driver:
             if contract.startswith("__"):
                 run_state[key] = value
         return run_state
-
-    @_outside_discarding_scope
-    def clear_transaction_writes(self):
-        self.transaction_writes.clear()
-
-    @_outside_discarding_scope
-    def clear_events(self):
-        self.log_events.clear()
 
     @property
     def contract_state(self):

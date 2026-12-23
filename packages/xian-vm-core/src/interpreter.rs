@@ -750,34 +750,6 @@ impl VmInstance {
         }
     }
 
-    pub fn apply_foreign_snapshot(&mut self, snapshot: &VmModuleStorageSnapshot) {
-        for variable in &snapshot.variables {
-            self.variables.insert(
-                foreign_storage_key(&snapshot.contract_name, &variable.binding),
-                VariableState {
-                    value_type: None,
-                    default_value: variable.default_value.clone(),
-                    value: variable.value.clone(),
-                    foreign_key: None,
-                    snapshot_local: false,
-                    dirty: false,
-                },
-            );
-        }
-        for hash in &snapshot.hashes {
-            self.hashes.insert(
-                foreign_storage_key(&snapshot.contract_name, &hash.binding),
-                HashState {
-                    default_value: hash.default_value.clone(),
-                    entries: hash.entries.clone(),
-                    foreign_key: None,
-                    snapshot_local: false,
-                    dirty_entries: HashSet::new(),
-                },
-            );
-        }
-    }
-
     pub fn set_foreign_variable(
         &mut self,
         foreign_contract: &str,
@@ -796,34 +768,6 @@ impl VmInstance {
                 snapshot_local: false,
                 dirty: false,
             });
-    }
-
-    pub fn set_foreign_hash_value(
-        &mut self,
-        foreign_contract: &str,
-        foreign_name: &str,
-        key: &VmValue,
-        value: VmValue,
-    ) -> Result<(), VmExecutionError> {
-        let storage_key = foreign_storage_key(foreign_contract, foreign_name);
-        let normalized = normalize_hash_key(key)?;
-        self.hashes
-            .entry(storage_key)
-            .and_modify(|state| {
-                state.entries.insert(normalized.clone(), value.clone());
-            })
-            .or_insert_with(|| {
-                let mut entries = HashMap::new();
-                entries.insert(normalized, value);
-                HashState {
-                    default_value: VmValue::None,
-                    entries,
-                    foreign_key: None,
-                    snapshot_local: false,
-                    dirty_entries: HashSet::new(),
-                }
-            });
-        Ok(())
     }
 
     pub fn get_variable(&self, binding: &str) -> Option<VmValue> {
@@ -861,23 +805,6 @@ impl VmInstance {
             .hashes
             .get(binding)
             .and_then(|state| state.entries.get(&normalized).cloned()))
-    }
-
-    pub fn set_variable_state(
-        &mut self,
-        binding: &str,
-        value: VmValue,
-    ) -> Result<(), VmExecutionError> {
-        self.variable_set(binding, value)
-    }
-
-    pub fn set_hash_value(
-        &mut self,
-        binding: &str,
-        key: &VmValue,
-        value: VmValue,
-    ) -> Result<(), VmExecutionError> {
-        self.hash_set(binding, key, value)
     }
 
     pub fn call_function(

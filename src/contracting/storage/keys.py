@@ -6,8 +6,6 @@ importing the storage engine (which itself loads the native module).
 
 SOURCE_KEY = "__source__"
 XIAN_VM_V1_IR_KEY = "__xian_ir_v1__"
-TYPE_KEY = "__type__"
-AUTHOR_KEY = "__author__"
 OWNER_KEY = "__owner__"
 TIME_KEY = "__submitted__"
 DEVELOPER_KEY = "__developer__"

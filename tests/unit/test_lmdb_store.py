@@ -139,7 +139,7 @@ class TestLMDBStoreDelete(TestCase):
         self.store.close()
 
     def test_delete_single(self):
-        self.store.delete("currency.balances:alice")
+        self.store.batch_set({"currency.balances:alice": None})
         self.assertIsNone(self.store.get("currency.balances:alice"))
         self.assertEqual(self.store.get("currency.balances:bob"), 200)
 

@@ -3,18 +3,6 @@ from pathlib import Path
 DELIMITER = ":"
 INDEX_SEPARATOR = "."
 
-EXPORT_DECORATOR_STRING = "export"
-INIT_DECORATOR_STRING = "construct"
-VALID_DECORATORS = {EXPORT_DECORATOR_STRING, INIT_DECORATOR_STRING}
-
-ORM_CLASS_NAMES = {
-    "Variable",
-    "Hash",
-    "ForeignVariable",
-    "ForeignHash",
-    "LogEvent",
-}
-
 MAX_HASH_DIMENSIONS = 16
 
 MAX_SEQUENCE_LENGTH = 1024 * 128

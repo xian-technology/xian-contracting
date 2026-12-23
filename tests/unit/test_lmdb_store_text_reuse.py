@@ -53,7 +53,6 @@ def test_a_write_through_another_store_on_the_same_files_is_seen(store, tmp_path
 @pytest.mark.parametrize(
     "remove",
     [
-        lambda store: store.delete(KEY),
         lambda store: store.delete_prefix("con_big."),
         lambda store: store.flush(),
         lambda store: store.batch_set({KEY: None}),

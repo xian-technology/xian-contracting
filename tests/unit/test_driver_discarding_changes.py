@@ -45,7 +45,6 @@ def touch_everything(driver):
     driver.apply_writes({"con_thing.balances:frank": 4, "con_thing.items:alice": [9]})
     driver.set_event({"event": "Junk"})
     driver.keys_from_disk("con_other.")
-    driver.iter_from_disk("con_thing.")
     driver.scan_keys_from_disk("con_scan.")
     list(driver.iter_items("con_iter."))
 
@@ -118,10 +117,6 @@ def test_scopes_do_not_nest(driver):
         lambda d: d.flush_cache(),
         lambda d: d.flush_full(),
         lambda d: d.flush_disk(),
-        lambda d: d.flush_file("con_thing"),
-        lambda d: d.delete_key_from_disk("con_thing.balances:carol"),
-        lambda d: d.clear_transaction_writes(),
-        lambda d: d.clear_events(),
         lambda d: d.restore_state(d.snapshot_state()),
         lambda d: d.detach_pending_state(),
         lambda d: d.attach_pending_state(d.detach_pending_state()),
