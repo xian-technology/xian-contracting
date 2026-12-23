@@ -50,7 +50,13 @@ def _format_annotation(annotation, depth=0):
     return None
 
 
+def _is_export(decorator) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return isinstance(target, ast.Name) and target.id == "export"
+
+
 def methods_for_contract(contract_source: str):
+    """The functions a transaction can call, with their arguments."""
     tree = ast.parse(contract_source)
 
     function_defs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
@@ -59,7 +65,7 @@ def methods_for_contract(contract_source: str):
     for definition in function_defs:
         func_name = definition.name
 
-        if func_name.startswith("__"):
+        if not any(map(_is_export, definition.decorator_list)):
             continue
 
         kwargs = []

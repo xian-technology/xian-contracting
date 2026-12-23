@@ -149,6 +149,28 @@ def route(value: {annotation}):
 
         self.assertEqual(expected, got)
 
+    def test_methods_for_contract_are_those_a_transaction_can_call(self):
+        code = """
+@construct
+def seed(owner: str):
+    pass
+
+def helper(value: int):
+    return value
+
+@export
+def plain():
+    return helper(1)
+
+@export(typecheck=True)
+def checked(value: int):
+    return helper(value)
+"""
+
+        got = parser.methods_for_contract(code)
+
+        self.assertEqual(["plain", "checked"], [method["name"] for method in got])
+
     def test_methods_for_historical_source_omit_private_prefixes(self):
         code = """
 @export
