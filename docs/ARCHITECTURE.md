@@ -29,7 +29,7 @@ Main areas:
 - `src/contracting/execution/`: execution-error classification
 - `src/contracting/storage/`: LMDB-backed state, key encoding, contract
   artifacts, and ORM helpers
-- `src/contracting/stdlib/`: the stdlib manifest and host-side helpers for hashing and cryptography
+- `src/contracting/stdlib/`: the manifest of names a contract can use
 - `packages/`: separately publishable packages:
   `xian-tech-runtime-types`, `xian-tech-accounts`,
   `xian-tech-compiler-core` and `xian-tech-vm-core`; the

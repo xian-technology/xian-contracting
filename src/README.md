@@ -5,7 +5,7 @@ This directory contains the importable Python package for
 
 ## Contents
 
-- `contracting/`: compiler, execution runtime, storage layer, stdlib bridge,
+- `contracting/`: compiler, execution runtime, storage layer, stdlib manifest,
   built-in contract assets, and public client facade
 
 Start with [`contracting/README.md`](contracting/README.md) for the package

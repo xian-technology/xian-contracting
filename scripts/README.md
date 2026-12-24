@@ -9,10 +9,6 @@ runtime/VM work. They are not node operation scripts.
   zk, and Xian VM paths.
 - `audit_authored_conformance.py`: scans authored contracts against the
   contract-language conformance matrix.
-- `audit_vm_compatibility.py`: reports whether contract sources fit a selected
-  VM compatibility profile.
-- `audit_vm_ir_lowering.py`: lowers contract sources to the current VM IR and
-  reports lowering failures plus host dependency counts.
 - `audit_canonical_recompile.py`: recompiles each authored contract from its
   canonical source and reports artifacts whose canonical source, IR or hashes
   change (`xian.canonical_recompile.v1`).

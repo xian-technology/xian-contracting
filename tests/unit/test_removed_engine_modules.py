@@ -15,7 +15,8 @@ import pytest
         "contracting.execution.tracer",
         "contracting.execution.sandbox",
         "contracting.stdlib.env",
-        "contracting.stdlib.bridge.zk",
+        "contracting.stdlib.bridge",
+        "contracting.storage.contract",
     ],
 )
 def test_retired_execution_module_is_unavailable(module):
@@ -53,3 +54,10 @@ def test_the_block_overlay_keeps_no_read_tracking():
     assert retired_overlay_api.isdisjoint(dir(BlockState))
     assert "save" not in inspect.signature(Driver.get).parameters
     assert "mark" not in inspect.signature(Driver.get_var).parameters
+
+
+def test_the_package_needs_no_signature_library_of_its_own():
+    from importlib.metadata import requires
+
+    runtime = [line for line in requires("xian-tech-contracting") if "extra ==" not in line]
+    assert not [line for line in runtime if line.lower().startswith("pynacl")]

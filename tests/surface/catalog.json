@@ -1983,7 +1983,6 @@
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
         "tests/unit/test_new_driver.py",
-        "tests/unit/test_stdlib_crypto.py",
         "tests/unit/test_driver_tombstones.py",
         "tests/unit/test_contract_runtime_guards.py",
         "tests/unit/test_compiler_fixtures.py",
@@ -2026,7 +2025,6 @@
         "tests/unit/test_parser.py",
         "tests/unit/test_orm.py",
         "tests/unit/test_new_driver.py",
-        "tests/unit/test_stdlib_crypto.py",
         "tests/unit/test_ir_lowering.py",
         "tests/unit/test_contract_runtime_guards.py",
         "tests/unit/test_authored_conformance.py",
@@ -2223,7 +2221,6 @@
       "implementation": "declared",
       "reason": "Declared public surface; direct behavioral cases are listed separately.",
       "existing_test_files": [
-        "tests/unit/test_stdlib_hashing.py",
         "tests/integration/test_pixel_game.py"
       ]
     },
@@ -2237,7 +2234,6 @@
         "tests/unit/test_contract_names.py",
         "tests/unit/test_orm.py",
         "tests/unit/test_new_driver.py",
-        "tests/unit/test_stdlib_crypto.py",
         "tests/unit/test_driver_tombstones.py",
         "tests/unit/test_ir_lowering.py",
         "tests/unit/test_state_management.py",

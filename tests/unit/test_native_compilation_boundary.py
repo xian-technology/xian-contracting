@@ -8,7 +8,6 @@ import pytest
 
 from contracting.artifacts import compile_contract_source
 from contracting.compilation.compiler import ContractingCompiler
-from contracting.storage.contract import Contract
 from contracting.storage.driver import Driver
 
 
@@ -19,13 +18,8 @@ def test_compiler_has_no_python_ast_or_bytecode_entrypoint(method):
 
 
 def test_storage_has_no_executable_python_runtime_surface():
-    for owner, method in [
-        (Driver, "get_local_contract_runtime"),
-        (Contract, "deploy"),
-        (Contract, "submit"),
-    ]:
-        with pytest.raises(AttributeError):
-            getattr(owner, method)
+    with pytest.raises(AttributeError):
+        getattr(Driver, "get_local_contract_runtime")
 
 
 def test_archival_v1_storage_compiles_ir_without_generating_python_bytecode(monkeypatch):

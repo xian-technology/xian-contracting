@@ -2,7 +2,7 @@
 
 This package is the core Xian contract toolkit. It compiles authored contract
 source, builds source-plus-IR artifacts for inspection, provides the local test
-harness, manages contract storage, and exposes the contract-side stdlib bridge.
+harness, manages contract storage, and lists the names the contract stdlib offers.
 
 ## Contents
 
@@ -14,8 +14,9 @@ harness, manages contract storage, and exposes the contract-side stdlib bridge.
 - `compilation/`: Python compiler adapters and conformance checks; the language
   rules and lists, canonical parsing and IR lowering live in `xian-compiler-core`
 - `execution/`: shared native host context and execution errors
-- `storage/`: LMDB-backed driver, contract storage helpers, and ORM objects
-- `stdlib/`: deterministic builtins and bridge modules exposed to contracts
+- `storage/`: LMDB-backed driver and ORM objects
+- `stdlib/`: manifest of the builtins and modules contracts can use; the Rust
+  VM implements them
 - `contracts/`: built-in submission contract source and bundled assets
 - `constants.py` and `names.py`: shared runtime constants and contract-name
   validation

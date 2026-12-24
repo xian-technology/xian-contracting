@@ -57,10 +57,9 @@ PROCESS_PROBE = r"""
 import json, sys
 from pathlib import Path
 from contracting.local import ContractingClient
-from contracting.storage.contract import Contract
 from contracting.storage.orm import Variable
 assignment, fail, constructor, storage = json.loads(sys.argv[1])
-original = (Contract.set_owner, Variable.set)
+original = Variable.set
 source = "@export\ndef hidden(value: Any = None):\n    return 731\n"
 source += ("@construct\ndef seed():\n" if constructor else "@export\ndef poison():\n")
 source += "    " + assignment + "\n"
@@ -74,12 +73,12 @@ with ContractingClient(storage_home=Path(storage), metering=False) as client:
     assert output['status_code'] == 1, output
     assert output['writes'] == {}, output
     assert output['events'] == [], output
-    assert original == (Contract.set_owner, Variable.set)
+    assert original is Variable.set
     if constructor:
         assert not client.raw_driver.has_contract('con_poison')
         assert client.raw_driver.items() == before
     print(json.dumps({'status': output['status_code'], 'message': str(output['result']),
-                      'unchanged': original == (Contract.set_owner, Variable.set)}))
+                      'unchanged': original is Variable.set}))
 """
 
 

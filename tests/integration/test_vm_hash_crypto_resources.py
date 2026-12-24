@@ -170,3 +170,31 @@ def test_verify_low_budget_precedes_malformed_key(tmp_path):
     result = execute(tmp_path, 'return crypto.verify("zz", payload, "00")', "", budget=50_000)
     assert result.status_code == 1 and "Out of chi" in str(result.result)
     assert result.writes == {} and result.events == []
+
+
+@pytest.mark.parametrize(
+    ("key", "valid"),
+    [
+        ("a" * 64, True),
+        ("0123456789abcdef" * 4, True),
+        ("A" * 64, False),
+        ("a" * 63 + "F", False),
+        ("+" + "a" * 63, False),
+        ("-" + "a" * 63, False),
+        (" " + "a" * 63, False),
+        ("\t" + "a" * 63, False),
+        ("a" * 63 + "\n", False),
+        ("\u00a0" + "a" * 63, False),
+        ("0x" + "a" * 62, False),
+        ("a" * 31 + "_" + "a" * 32, False),
+        ("\u0661" * 64, False),
+        ("\uff11" * 64, False),
+        ("g" + "a" * 63, False),
+        ("a" * 63, False),
+        ("a" * 65, False),
+    ],
+)
+def test_a_key_is_64_lowercase_ascii_hex_characters(tmp_path, key, valid):
+    result = execute(tmp_path, "return crypto.key_is_valid(payload)", key, meter=False)
+    assert result.status_code == 0, result.result
+    assert result.result is valid
