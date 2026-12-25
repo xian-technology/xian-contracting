@@ -58,15 +58,13 @@ Run the 5-node E2E path from `xian-stack` after the packages are wired locally.
 
 ## Publish Order
 
-1. Publish `xian-tech-compiler-core` to PyPI by pushing a
-   `compiler-core-vX.Y.Z` tag from `xian-contracting`.
-2. Publish `@xian-tech/compiler` to npm from
-   `packages/xian-compiler-core/npm`.
-3. Publish `xian-tech-contracting`, which depends on
+1. Publish `xian-tech-compiler-core` to PyPI and `@xian-tech/compiler` to npm
+   by pushing a `compiler-core-vX.Y.Z` tag from `xian-contracting`.
+2. Publish `xian-tech-contracting`, which depends on
    `xian-tech-compiler-core`.
-4. Publish dependent Python tools: `xian-py` and `xian-cli`.
-5. Publish dependent JavaScript tools: `xian-js`.
-6. Build/deploy `xian-ide-web` against the published `@xian-tech/compiler`
+3. Publish dependent Python tools: `xian-py` and `xian-cli`.
+4. Publish dependent JavaScript tools: `xian-js`.
+5. Build/deploy `xian-ide-web` against the published `@xian-tech/compiler`
    package.
 
 ## Python Compiler Core
@@ -87,17 +85,18 @@ owner `xian-technology`, repository `xian-contracting`, workflow
 
 ## JavaScript/WASM Compiler
 
-Build and publish the WASM package:
+Build and test the WASM package locally before tagging:
 
 ```bash
-cd packages/xian-compiler-core/npm
-npm run build
-npm publish --access public
+npm --prefix packages/xian-compiler-core/npm test
 ```
 
-The published package must include only the package metadata, README, generated
-TypeScript declarations, generated JavaScript glue, and WASM binary under
-`dist/`.
+The release workflow publishes it to npm from the same `compiler-core-vX.Y.Z`
+tag as the Python package. Do not publish it by hand.
+
+The published package must include only the package metadata, README, licence
+files, generated TypeScript declarations, generated JavaScript glue, and WASM
+binary under `dist/`.
 
 ## Versioning Rules
 
