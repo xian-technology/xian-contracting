@@ -76,10 +76,15 @@ pyo3-build-config = { version = "0.29.0", optional = true }
 [dev-dependencies]
 unic-ucd-ident = { path = "../xian-compiler-core/patches/unic-ucd-ident" }
 unic-emoji-char = { path = "../xian-compiler-core/patches/unic-emoji-char" }
+unicode_names2 = { path = "../xian-compiler-core/patches/unicode_names2" }
 
 [[test]]
 name = "lexer_unicode"
 path = "../xian-compiler-core/tests/lexer_unicode.rs"
+
+[[test]]
+name = "unicode_names"
+path = "../xian-compiler-core/tests/unicode_names.rs"
 
 # Include the extraction-only patch in maturin source distributions.
 [target.'cfg(hax)'.dependencies]
@@ -89,4 +94,5 @@ hax-lib-macros = { path = "../xian-matrict/patches/hax-lib-macros" }
 [patch.crates-io]
 unic-ucd-ident = { path = "../xian-compiler-core/patches/unic-ucd-ident" }
 unic-emoji-char = { path = "../xian-compiler-core/patches/unic-emoji-char" }
+unicode_names2 = { path = "../xian-compiler-core/patches/unicode_names2" }
 hax-lib-macros = { path = "../xian-matrict/patches/hax-lib-macros" }

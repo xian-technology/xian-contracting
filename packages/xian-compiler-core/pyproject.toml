@@ -24,6 +24,7 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "patches/*/Cargo.toml" },
     { file = "patches/*/src/**/*.rs" },
+    { file = "patches/*/src/**/*.txt" },
     { file = "src/**/*.rs" },
     { file = "python/**/*.py" },
     { file = "../xian-contract-abi/Cargo.toml" },

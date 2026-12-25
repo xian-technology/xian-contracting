@@ -33,8 +33,10 @@ wasm-bindgen = { version = "0.2", optional = true }
 [dev-dependencies]
 unic-ucd-ident = { path = "patches/unic-ucd-ident" }
 unic-emoji-char = { path = "patches/unic-emoji-char" }
+unicode_names2 = { path = "patches/unicode_names2" }
 
 # Cargo only applies patches from the root of each build.
 [patch.crates-io]
 unic-ucd-ident = { path = "patches/unic-ucd-ident" }
 unic-emoji-char = { path = "patches/unic-emoji-char" }
+unicode_names2 = { path = "patches/unicode_names2" }

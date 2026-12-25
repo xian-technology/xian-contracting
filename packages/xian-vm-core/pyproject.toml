@@ -25,6 +25,7 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "../xian-compiler-core/patches/*/Cargo.toml" },
     { file = "../xian-compiler-core/patches/*/src/**/*.rs" },
+    { file = "../xian-compiler-core/patches/*/src/**/*.txt" },
     { file = "../xian-matrict/patches/*/Cargo.toml" },
     { file = "../xian-matrict/patches/*/src/**/*.rs" },
     { file = "src/**/*.rs" },

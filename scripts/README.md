@@ -26,6 +26,8 @@ runtime/VM work. They are not node operation scripts.
   as much CPU time per chi.
 - `validate-matrict.sh`: compares the native private-payment engine and the
   shipped wallet module on one funded ledger.
+- `generate-unicode-names.py`: packs the character names for `\N{NAME}` escapes,
+  see the [compiler policy](../packages/xian-compiler-core/patches/README.md).
 - `generate-decimal-digits.py`, `generate-unicode-string-tables.py` and
   `generate-value-formatting-vectors.py`: freeze digit, string and formatting
   behavior of the historical Python 3.12 runtime.

@@ -16,7 +16,7 @@ def test_candidate_drops_only_selected_patch_and_its_packaging_dependency(tmp_pa
         assert name not in manifest.get("dev-dependencies", {})
         assert name not in manifest.get("target", {}).get("cfg(hax)", {}).get("dependencies", {})
     vm = tomllib.loads((tmp_path / "xian-vm-core/Cargo.toml").read_text())
-    assert set(vm["patch"]["crates-io"]) == set(probe.ROOTS) - {name}
+    assert set(vm["patch"]["crates-io"]) == {*probe.ROOTS, "unicode_names2"} - {name}
     compiler = tomllib.loads((tmp_path / "xian-compiler-core/Cargo.toml").read_text())
     assert compiler["dependencies"]["rustpython-parser"]["version"] == (
         "0.4" if name == "hax-lib-macros" else "*"
