@@ -15,6 +15,8 @@ the deploy pair of normalized source and canonical IR
 vmProfile?)`), compiler version metadata (`compilerVersionJson`), and the Xian
 VM host catalog (`hostSurfaceJson`). They run the same Rust code as the Python
 package `xian-tech-compiler-core`, so artifacts are byte-identical across both.
+`@xian-tech/vm` exports the same functions; load only that package if you also
+run contracts.
 
 Primary browser/JS entrypoint:
 

@@ -28,3 +28,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 - The admission rules have revision 11. All nodes of a network have to use the
   same revision.
+- `@xian-tech/compiler` is about 40% smaller to download. It compiles
+  contracts about 30% slower.

@@ -1,4 +1,4 @@
-import { dirname, delimiter } from "node:path";
+import { dirname, delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const env = { ...process.env };
@@ -24,6 +24,8 @@ const result = spawnSync(
     "wasm",
     "--no-default-features",
     "--locked",
+    "--config",
+    join(import.meta.dirname, "../../../wasm-release.toml"),
   ],
   {
     env,

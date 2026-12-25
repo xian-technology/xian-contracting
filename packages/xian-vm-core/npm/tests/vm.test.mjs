@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { VmChain, canonicalDecimal, runtimeInfo } from "../dist/xian_vm_core.js";
+import {
+  VmChain,
+  canonicalDecimal,
+  compileContractSourceJson,
+  compilerVersionJson,
+  diagnoseContractJson,
+  runtimeInfo,
+} from "../dist/xian_vm_core.js";
 
 const vectors = new URL("../../tests/vectors/sandbox/", import.meta.url);
 const read = (name) => readFile(new URL(name, vectors), "utf8");
@@ -107,6 +114,16 @@ test("contract metadata gives the call forms", async () => {
   assert.equal(chain.get("con_token.metadata:note"), undefined);
   chain.removeContract("con_token");
   assert.deepEqual(JSON.parse(chain.items("con_token.")), []);
+});
+
+test("the package exports the compiler its deployments use", async () => {
+  const chain = await deployed();
+  const compiled = JSON.parse(compileContractSourceJson("con_token", await read("con_token.py")));
+  const stored = (key) => JSON.parse(chain.get(`con_token.${key}`));
+  assert.equal(compiled.vm_ir_json, stored("__xian_ir_v1__"));
+  assert.equal(compiled.source, stored("__source__"));
+  assert.equal(JSON.parse(diagnoseContractJson("con_broken", await read("con_broken.py")))[0].severity, "error");
+  assert.equal(JSON.parse(compilerVersionJson()).admission_revisions.xian_vm_v2, JSON.parse(runtimeInfo()).compiler_admission_revision);
 });
 
 test("helpers: canonical decimals and runtime info", () => {

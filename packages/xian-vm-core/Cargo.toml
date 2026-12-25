@@ -37,7 +37,8 @@ python-extension = [
     "pyo3/extension-module",
     "dep:pyo3-build-config",
 ]
-wasm = ["engine", "dep:wasm-bindgen", "dep:getrandom"]
+# With the compiler's exports, so a page that uses both loads one module.
+wasm = ["engine", "dep:wasm-bindgen", "dep:getrandom", "xian-compiler-core/wasm"]
 # Adds the test-only protocol 2 (`protocols::TEST_P2`) so localnets and
 # replays can cross a protocol boundary. Never enable it in a release build.
 test-protocols = []

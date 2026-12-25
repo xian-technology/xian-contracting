@@ -10,6 +10,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## 0.4.0 - 2026-12-25
 
+### Added
+
+- `@xian-tech/vm` exports the functions of `@xian-tech/compiler`. A page that
+  uses both only has to load the VM.
+
 ### Changed
 
 - Execution has revision 23 and admission revision 11. Chi costs, some error
@@ -27,6 +32,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   more than about 130 event fields could not be loaded before.
 - Submitting a contract costs less chi. An empty or padded owner is refused.
 - Names in a contract can have at most 511 bytes.
+- `@xian-tech/vm` is about 20% smaller to download.
+- A call no longer decodes the code of a contract that has not changed since
+  the last call.
 
 ### Fixed
 

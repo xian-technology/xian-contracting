@@ -43,6 +43,8 @@ const result = spawnSync(
     "wasm",
     "--no-default-features",
     "--locked",
+    "--config",
+    join(import.meta.dirname, "../../../wasm-release.toml"),
     ...process.argv.slice(2),
   ],
   {

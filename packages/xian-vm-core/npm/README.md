@@ -77,7 +77,10 @@ privileged and keep secrets out of the worker.
 | `contracts()` / `contract(name)` | names; `ContractInfo` (source, IR, exported functions and their arguments) |
 | `stateRoot()` | hex state root over every key not starting with `__` |
 
-Functions: `runtimeInfo()` (engine versions), `canonicalDecimal(text)`.
+Functions: `runtimeInfo()` (engine versions), `canonicalDecimal(text)`, and
+every function of [`@xian-tech/compiler`](https://github.com/xian-technology/xian-contracting/blob/main/packages/xian-compiler-core/npm/README.md)
+with the same name and result. A page that uses this package does not need to
+load the compiler package as well.
 
 A malformed request or snapshot throws; a transaction that fails returns a
 `TxOutcome` with `status` 1.

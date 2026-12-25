@@ -1,0 +1,13 @@
+# Cargo settings of the browser builds (`cargo --config`), over the release
+# profile the node's native build uses. A page downloads the module before it
+# can do anything, so only what runs inside contract loops is built for speed.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[profile.release.package]
+rustpython-parser.opt-level = "s"
+rustpython-parser-core.opt-level = "s"
+rustpython-ast.opt-level = "s"
+lalrpop-util.opt-level = "s"
+xian-compiler-core.opt-level = "s"

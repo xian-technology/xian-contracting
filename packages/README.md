@@ -18,6 +18,7 @@ small, purpose-built packages instead of growing one monolithic runtime.
   admission rules; `xian-vm-core` links it and exposes admission to the node
 - `xian-matrict/`: fixed experimental MatRiCT+ n50 verifier shared by the node and the
   wallets; [PROTOCOL.md](xian-matrict/PROTOCOL.md) describes the wire record and the proof
+- `wasm-release.toml`: Cargo settings of the two browser builds
 - `xian-vm-core/`: native `xian_ir_v1` validation (V1 and V2) and the V2
   execution engine (blocks and single calls), published as `xian-tech-vm-core`;
   its `npm/` folder builds the engine as WebAssembly (`@xian-tech/vm`, an
@@ -46,7 +47,8 @@ it has a clear runtime/node boundary and an independent package surface.
 wheel exports a separate native module. Build each package in its own Cargo
 target directory so their native artifacts remain distinct.
 
-The compiler and VM freeze the [RustPython lexer character classes](xian-compiler-core/patches/README.md).
+The compiler and VM freeze the [RustPython lexer character classes and
+character names](xian-compiler-core/patches/README.md).
 The VM and MatRiCT share a [Hax extraction patch](xian-matrict/patches/README.md).
 Audit all four tracked Rust locks with `cargo audit --deny warnings`.
 The local path packages are covered by the source commit. Review their
