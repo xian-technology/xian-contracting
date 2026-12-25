@@ -1,0 +1,28 @@
+# Changelog
+
+The headings set the next version, see the
+[changelog rules](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#changelog).
+Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contracting/releases).
+
+## Unreleased
+
+### Breaking
+
+- The compiler refuses contracts that deployed before but could not work or
+  did something else than they said. The rules for `xian_vm_v1` stay as they
+  are. New for `xian_vm_v2` are:
+  - statements that hide their indentation after a line continuation or form
+    feed (E028)
+  - `break` and `continue` outside a loop, `return` outside a function, and
+    augmented assignment to a tuple or list (E029)
+  - `Hash`, `Variable` and `LogEvent` declared inside a module-level `if`,
+    `for` or `while` (E022)
+  - unknown options and extra arguments in a declaration, such as
+    `Hash(default_vaule=0)` (E023)
+  - types in an exported function that the VM can't check, such as `'int'` in
+    quotes or `dict[int]` (E016 and E018)
+
+### Changed
+
+- The admission rules have revision 11. All nodes of a network have to use the
+  same revision.

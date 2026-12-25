@@ -57,6 +57,7 @@ jobs:
       npm_environment: ${{ steps.resolve.outputs.npm_environment }}
       npm_url: ${{ steps.resolve.outputs.npm_url }}
       python_build: ${{ steps.resolve.outputs.python_build }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Resolve package from tag
         id: resolve
@@ -137,7 +138,21 @@ jobs:
             echo "npm_environment=${npm_environment}"
             echo "npm_url=${npm_url}"
             echo "python_build=${python_build}"
+            # The browser VM shares the changelog of the native VM.
+            echo "changelog=${package_dir%/npm}/CHANGELOG.md"
           } >> "${GITHUB_OUTPUT}"
+
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Read release notes
+        id: notes
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+          file: ${{ steps.resolve.outputs.changelog }}
 
   validate:
     needs: [release-context, npm-audit, rust-audit]
@@ -624,6 +639,7 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.release-context.outputs.notes }}
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
         run: |
           release_flags=()
@@ -634,5 +650,5 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "${{ needs.release-context.outputs.release_name }}" \
-            --generate-notes \
+            --notes "$RELEASE_NOTES" --generate-notes \
             "${release_flags[@]}"

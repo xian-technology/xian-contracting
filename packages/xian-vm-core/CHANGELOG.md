@@ -1,0 +1,42 @@
+# Changelog
+
+The headings set the next version, see the
+[changelog rules](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#changelog).
+Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contracting/releases).
+
+`@xian-tech/vm` is built from the same sources and has the same versions.
+
+## Unreleased
+
+### Changed
+
+- Execution has revision 23 and admission revision 11. Chi costs, some error
+  texts and the set of accepted contracts change, so all nodes of a network
+  have to switch together.
+- The host API is `xvm-host-api-2`. A node has to call `record_chain` and
+  offer `system_receipt`, which report what the chain itself changes in a
+  block.
+- The compiler rules of this release refuse more contracts. See the changelog
+  of `xian-compiler-core`.
+- Work is charged where it was free or too cheap: items of an iterator,
+  rendered text, checks of annotated arguments, large literals, chained
+  assignments, and objects whose size a contract chooses.
+- Loading or emitting an event with many fields costs less. A contract with
+  more than about 130 event fields could not be loaded before.
+- Submitting a contract costs less chi. An empty or padded owner is refused.
+- Names in a contract can have at most 511 bytes.
+
+### Fixed
+
+- Contracts could stop a network with an endless iterator, a list that
+  contains itself, or a `bytearray` appended to itself.
+- Validators could disagree about object identity, and about calls with many
+  arguments when memory was almost full.
+- `records[key()] = value()` evaluates the value before the key, like Python.
+  With side effects in both it wrote to another entry.
+- Entries of a `Hash` work as targets in swaps, chained assignments and `for`
+  loops.
+- One failed call could write a receipt of several megabytes.
+- A damaged database gives a storage error that names the key, instead of a
+  crash.
+- Cached contracts take about a quarter of the memory.
