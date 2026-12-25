@@ -1,58 +1,63 @@
 # xian-contracting
 
-`xian-contracting` is the contract compiler, source/artifact utility layer,
-local test harness, and standard-library bridge for Xian. Network execution is
-defined by the chain's Xian VM profile. The fresh-genesis profile is `xian_vm_v2`.
+[![CI](https://github.com/xian-technology/xian-contracting/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-contracting/actions/workflows/validate.yml)
+[![PyPI](https://img.shields.io/pypi/v/xian-tech-contracting.svg)](https://pypi.org/project/xian-tech-contracting/)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](https://github.com/xian-technology/xian-contracting/blob/main/LICENSE)
 
-The published PyPI package is `xian-tech-contracting`. The import package
-remains `contracting`. Side packages under `packages/` (deterministic runtime
-types, accounts, fast-path validator, and VM crates)
-are released independently and consumed by `xian-abci`, `xian-py`, and the
-node runtime.
+`xian-contracting` is where Xian smart contracts are compiled and executed. It
+holds the contract compiler, the native Xian VM, and a local test harness that
+runs contracts on your machine exactly as validators run them.
 
-## Package Shape
+The PyPI package
+[`xian-tech-contracting`](https://pypi.org/project/xian-tech-contracting/) is
+imported as `contracting`. The packages under [`packages/`](https://github.com/xian-technology/xian-contracting/blob/main/packages/README.md)
+(compiler, VM, runtime types, accounts) are released on their own and used by the
+node and the SDKs. To learn the contract language, start with the
+[smart contract documentation](https://docs.xian.technology/smart-contracts/).
+
+## Overview
 
 ```mermaid
 flowchart LR
-  Source["Authored contract source"] --> Compiler["Compiler and linter"]
+  Source["Contract source"] --> Compiler["Compiler and linter"]
   Compiler --> Artifact["Profile-tagged Xian IR"]
   Artifact --> VM["Native VM under the selected chain profile"]
-  Executor["V2 local harness"] --> VM
+  Executor["Local harness"] --> VM
   VM --> Storage["Deterministic storage"]
   VM --> Stdlib["Host bridge"]
   VM --> Events["LogEvent output"]
   Packages["Side packages"] --> VM
 ```
 
+The chain's VM profile defines network execution. Fresh networks use
+`xian_vm_v2`. The repo covers:
+
+- compiling and linting contract source, and building and validating Xian VM IR
+- native execution, metering and import restrictions
+- storage drivers and encoding
+- the contract-side standard library
+- local clients for tests and tooling
+- compatibility fixtures for historical chains
+
 ## Quick Start
 
-From this checkout, install the local compiler, matching runtime types and V2
-VM with Python 3.14:
+You need Python 3.14, [uv](https://docs.astral.sh/uv/) and, for a source
+checkout, a Rust toolchain.
 
 ```bash
-uv sync
+uv add xian-tech-contracting   # in your project
+uv sync                        # or, in this checkout
 ```
 
-The base installation includes the native VM, compiler and runtime types.
-For historical private payment records, use the [archived wallet tooling](docs/HISTORICAL_PRIVATE_NOTES.md).
-
-Compile artifacts for the fresh-genesis profile:
-
-```python
-from contracting.artifacts import build_contract_artifacts
-
-contract_source = "@export\ndef half(amount: decimal):\n    return amount / 2"
-artifacts = build_contract_artifacts(module_name="con_math", source=contract_source)
-```
-
-Run the same source under the native V2 VM. The local harness compiles
-deployments and executes constructors, exported functions and cross-contract
-calls. Fractional Python inputs use `decimal.Decimal`.
+Compile a contract and run it on the native VM:
 
 ```python
 from decimal import Decimal
 from tempfile import TemporaryDirectory
+
 from contracting.local import ContractingClient
+
+contract_source = "@export\ndef half(amount: decimal):\n    return amount / 2"
 
 with TemporaryDirectory() as home:
     with ContractingClient(storage_home=home) as client:
@@ -61,93 +66,107 @@ with TemporaryDirectory() as home:
         assert result == Decimal("0.125")
 ```
 
-`submit` accepts source text or a Python function containing the contract
-definition. `ContractingClient` supports only `xian_vm_v2`, the execution
-profile selected by fresh-chain validators. It rejects an explicit V1 profile
-or a supplied V1 driver with `ValueError`.
-Use a fresh V2 storage directory for local tests. With no `storage_home`
-or `driver`, the client refuses to open a default store marked with the
-node's execution policy. Keep test paths separate from node data because
-`flush()` clears the entire selected store.
+## Testing Contracts Locally
 
-Local clients use the canonical compiler and do not accept a `compiler=`
-override. Use `compile_contract_source` or `build_contract_artifacts` from
-`contracting.artifacts` to compile offline; both delegate to the Rust compiler
-core, so tools that only compile can call `xian_compiler_core` (package
-`xian-tech-compiler-core`) directly. V1 compilation, IR validation and
-stored-value encoding remain for migration and archival tooling; current code
-does not execute V1 contracts (historical V1 execution uses the pinned older
-release). Every contract call runs in the Rust VM; the Python package does not
-execute contracts through CPython or expose a Python-bytecode compiler. See the [compatibility guide](tests/compatibility/README.md) for pinned
-historical observations and their capture procedure.
+`ContractingClient` compiles deployments and executes constructors, exported
+functions and cross-contract calls. `submit` accepts source text or a Python
+function that contains the contract definition. Pass fractional inputs as
+`decimal.Decimal`.
+
+- The client supports only `xian_vm_v2`, the profile of fresh-chain validators. It
+  rejects an explicit V1 profile or a V1 driver with `ValueError`.
+- Use a fresh storage directory for each test. With no `storage_home` or `driver`,
+  the client refuses to open a default store marked with a node's execution
+  policy. Keep test paths away from node data: `flush()` clears the entire
+  selected store.
+- Every contract call runs in the Rust VM. The Python package does not execute
+  contracts through CPython.
+
+The [testing guide](https://docs.xian.technology/smart-contracts/testing/) shows
+complete test suites.
+
+## Compiling Without a Node
+
+```python
+from contracting.artifacts import build_contract_artifacts
+
+artifacts = build_contract_artifacts(module_name="con_math", source=contract_source)
+```
+
+`build_contract_artifacts` and `compile_contract_source` both call the Rust
+compiler core, so a tool that only compiles can depend on
+`xian-tech-compiler-core` alone. Local clients use the same compiler and accept no
+`compiler=` override. Artifacts are for diagnostics and CI; a deployment always
+submits source.
+
+### Compiler limits
+
+| Limit | Value |
+| --- | --- |
+| Source size | 128 KiB |
+| Syntax nodes and depth | 50,000 nodes, depth 64 |
+| Tokens | 100,000 in total, 4,096 on one logical line |
+| Canonical IR JSON | 1 MiB |
+| Contract-handle inference | 512 passes |
+| Whole-program analysis | 1,000,000 counted work units |
+
+Every binding returns the same `xian.limit.*` diagnostic. A deployment pays
+15,000,000 raw chi plus 100 per submitted source byte before its source is
+compiled, so a source that fails to compile pays for its compilation too.
+
+## Historical Chains
+
+V1 compilation, IR validation and stored-value encoding remain for migration and
+archival tooling. Current code does not execute V1 contracts; use the pinned older
+release for that. The [compatibility guide](https://github.com/xian-technology/xian-contracting/blob/main/tests/compatibility/README.md) has the
+pinned observations and how they were captured. For historical private payment
+records, use the [archived wallet tooling](https://github.com/xian-technology/xian-contracting/blob/main/docs/HISTORICAL_PRIVATE_NOTES.md).
 
 ## Principles
 
 - **Contracts use Python syntax, but are not general Python.** Execution rules
-  are consensus-sensitive and intentionally narrower than the host language.
+  are consensus-sensitive and narrower than the host language on purpose.
 - **Consensus parity comes first.** Metering, storage encoding, import
-  restrictions, and runtime helpers must stay version-aligned across all
-  validators.
-- **The Xian VM is the execution target.** Validators accept cleartext source
-  and derive canonical Xian VM IR themselves before persisting deployed state.
-- **Diagnostics refer to submitted source.** Compiler ranges use one-based
-  lines and zero-based Unicode character columns in the original input.
-- **Public calls use wire identifiers.** V2 export names and their named
-  arguments start with an ASCII letter and contain only ASCII letters, digits,
-  or underscores.
-- **Compiler and harness stay distinct.** SDKs and CLI deployment flows submit
-  source. Offline artifacts are useful for diagnostics and CI, but are not the
-  public deployment payload.
-- **Compilation is bounded.** The Rust compiler admits at most 128 KiB source,
-  50,000 syntax nodes, syntax depth 64, 100,000 tokens total, 4,096 tokens on
-  one logical line, 1 MiB of canonical IR JSON, and 512 contract-handle
-  inference passes. Its whole-program analyses take work linear in the
-  program and stop at a counted (not timed) ceiling of 1,000,000 work units.
-  Every binding returns the same `xian.limit.*` diagnostic. A deployment pays
-  15,000,000 raw chi plus 100 per submitted source byte before its source is
-  compiled, so a source that fails to compile pays for its compilation too.
+  restrictions and runtime helpers must match across all validators.
+- **The Xian VM is the execution target.** Validators accept cleartext source and
+  derive canonical IR themselves before they store a contract.
+- **Diagnostics refer to submitted source.** Ranges use one-based lines and
+  zero-based Unicode character columns in the original input.
+- **Public calls use wire identifiers.** Export names and their named arguments
+  start with an ASCII letter and contain only ASCII letters, digits or
+  underscores.
+- **Compilation is bounded.** Limits are counted, not timed, so every machine
+  stops at the same point.
 - **Stay scoped.** Built-in helpers serve the execution model. They do not grow
   into a general convenience framework.
-- **No node orchestration here.** Operator workflow, genesis distribution, and
-  container lifecycle belong in `xian-abci`, `xian-cli`, and `xian-stack`.
-- **Security-sensitive.** Favor small, well-tested changes. If a fix changes
-  execution semantics, add regression tests in the same change.
+- **No node orchestration.** Operator workflow, genesis distribution and
+  containers belong in `xian-abci`, `xian-cli` and `xian-stack`.
+- **Security-sensitive.** Favor small, well-tested changes. A fix that changes
+  execution semantics comes with regression tests.
 
 ## Key Directories
 
-- `src/contracting/` — compiler, artifacts, local harness, storage, and stdlib
-  bridge.
-  - `artifacts/` — public source compiler, artifact builder, and validator.
-  - `compilation/` — parser, compiler, linter, and whitelist logic.
-  - `compiler/` — public compiler import surface.
-  - `execution/` — shared native host context and execution errors.
-  - `local/` — high-level `ContractingClient` for local tests and tooling.
-  - `storage/` — drivers, ORM helpers, encoder, and LMDB-backed state.
-  - `contracts/` — package-local contract assets (e.g. the built-in submission
-    contract).
-  - `stdlib/` — contract-side standard-library bridge.
-- `packages/` — independently released sibling packages:
-  `xian-accounts`, `xian-compiler-core`, `xian-runtime-types` and `xian-vm-core`.
-  Rust-only crates used by the compiler or VM include `xian-numeric`,
-  `xian-contract-abi` (wire identifiers), `xian-fastpath-core` (transaction
-  admission), and `xian-matrict` (experimental native private XIAN).
-- `scripts/` — audit and fixture-generation tools used by VM/runtime work.
-- `tests/` — `unit/`, `integration/`, `security/`, `performance/` coverage.
-- `examples/` — notebook walk-throughs and a non-Jupyter validation script.
-- `docs/` — architecture, backlog, current-state notes, and active design drafts.
-
-## What This Runtime Covers
-
-- compilation and linting of contract source
-- local harness execution, metering, and import restrictions
-- storage drivers and encoding
-- contract-side runtime helpers (`stdlib` bridge)
-- native V2 local clients
-- Xian VM IR generation, validation, native execution and compatibility fixtures
+- `src/contracting/` — the Python package
+  - `artifacts/` — source compiler, artifact builder and validator
+  - `compilation/`, `compiler/` — compiler and linter logic, and the public
+    import surface
+  - `execution/` — shared native host context and execution errors
+  - `local/` — `ContractingClient` for tests and tooling
+  - `storage/` — drivers, ORM helpers, encoder and LMDB-backed state
+  - `stdlib/` — contract-side standard library
+  - `contracts/` — package-local contracts such as the built-in submission
+    contract
+- `packages/` — `xian-accounts`, `xian-compiler-core`, `xian-runtime-types` and
+  `xian-vm-core`, which are released independently, and the Rust-only crates
+  `xian-numeric`, `xian-contract-abi` (wire identifiers), `xian-fastpath-core`
+  (transaction admission) and `xian-matrict` (experimental private XIAN)
+- `tests/` — unit, integration, security, performance, compatibility and
+  determinism suites
+- `examples/` — notebook walk-throughs and a script that validates them
+- `scripts/` — audit, fixture and release validation tools
+- `docs/` — architecture, invariants, compiler release and backlog
 
 ## Validation
-
-Default CI runs the Python suite with the required Rust compiler extension:
 
 ```bash
 uv sync --group dev
@@ -156,62 +175,53 @@ uv run ruff format --check .
 uv run pytest --cov=contracting --cov-report=term-missing --cov-report=xml
 ```
 
-The default `pytest` config deselects the larger corpus marked
-`optional_native`. The native/release path runs that corpus.
-
-Native / release CI path:
+The default `pytest` run leaves out the larger corpus marked `optional_native`.
+The release gate runs it, together with compiler-core and VM checks, the WASM
+compiler build, parity and fuzz coverage, and the Rust package checks:
 
 ```bash
 ./scripts/validate-release.sh
 ```
 
-`validate-release.sh` runs the default suite plus compiler-core and VM
-checks, the WASM compiler package build, optional-native parity and fuzz
-coverage, and the Rust-side package checks used by release CI. It is the gate
-for tagging a release.
+If you change metering, tracing, storage encoding or import restrictions, treat
+the change as consensus-sensitive and run the relevant `tests/security/` and
+`tests/integration/` paths explicitly.
 
-The [published application corpus](tests/compatibility/applications/README.md)
-pins bounded token, nameservice, staking and DEX workflows over unchanged
-historical V1 sources against a pinned pre-VM Python capture. Current code no
-longer executes V1, so its observer runs only with the pinned older release;
-the current suite keeps the corpus's provenance checks.
-The [compatibility guide](tests/compatibility/README.md) also describes the
-separate language-level corpus and historical capture procedure.
+The [determinism campaign](https://github.com/xian-technology/xian-contracting/blob/main/tests/determinism/README.md) compares exact metered
+results across fresh processes and platforms, with generated stateful programs,
+rollback and reopen checks. Run a larger local campaign with:
 
-The [determinism campaign](tests/determinism/README.md) compares exact metered
-native observations across fresh-process perturbations and supported platforms.
-It includes the full reviewed surface corpus, seeded generated stateful programs,
-semantic oracles, rollback and reopen checks. Run a larger local campaign with:
-
-```sh
+```bash
 uv run --no-sync python -m tests.determinism.campaign \
   --output .artifacts/determinism-run --seed 20261103 --generated 256 --extended
 ```
 
-If you change metering, tracing, storage encoding, or import restrictions,
-treat the change as consensus-sensitive and run the relevant `tests/security/`
-and `tests/integration/` paths explicitly.
+The [published application corpus](https://github.com/xian-technology/xian-contracting/blob/main/tests/compatibility/applications/README.md)
+pins token, nameservice, staking and DEX workflows over unchanged V1 sources. Its
+observer runs only with the pinned older release; the current suite keeps the
+provenance checks.
 
 ## Related Docs
 
-- [AGENTS.md](AGENTS.md) — repo-specific guidance for AI agents and contributors
-- [docs/README.md](docs/README.md) — index of internal design notes
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — major components and dependency direction
-- [docs/BACKLOG.md](docs/BACKLOG.md) — open work and follow-ups
-- [docs/COMPILER_RELEASE.md](docs/COMPILER_RELEASE.md) — compiler package validation and publish order
-- [docs/SAFETY_INVARIANTS.md](docs/SAFETY_INVARIANTS.md) — invariants the runtime must preserve
-- [docs/COMPILE_TIME_EXTENDS.md](docs/COMPILE_TIME_EXTENDS.md) — contract import / extends model
-- [docs/EXECUTION_BACKLOG.md](docs/EXECUTION_BACKLOG.md) — execution-engine follow-ups
-- [docs/HISTORICAL_PRIVATE_NOTES.md](docs/HISTORICAL_PRIVATE_NOTES.md) — historical wallet recovery
+- [AGENTS.md](https://github.com/xian-technology/xian-contracting/blob/main/AGENTS.md) — guidance for AI agents and contributors
+- [docs/README.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/README.md) — index of internal design notes
+- [docs/ARCHITECTURE.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/ARCHITECTURE.md) — components and dependency direction
+- [docs/BACKLOG.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/BACKLOG.md) — open work and follow-ups
+- [docs/RUST_COMPILER_CORE.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/RUST_COMPILER_CORE.md) — the compiler core
+- [docs/COMPILER_RELEASE.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/COMPILER_RELEASE.md) — compiler package validation and publish order
+- [docs/SAFETY_INVARIANTS.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/SAFETY_INVARIANTS.md) — invariants the runtime must preserve
+- [docs/COMPILE_TIME_EXTENDS.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/COMPILE_TIME_EXTENDS.md) — contract import and extends model
+- [docs/EXECUTION_BACKLOG.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/EXECUTION_BACKLOG.md) — execution-engine follow-ups
+- [docs/HISTORICAL_PRIVATE_NOTES.md](https://github.com/xian-technology/xian-contracting/blob/main/docs/HISTORICAL_PRIVATE_NOTES.md) — historical wallet recovery
 
 ## License
 
 `src/contracting`, published as `xian-tech-contracting`, derives from Lamden's
-contracting and is licensed under the GNU General Public License, version 3
-only (`GPL-3.0-only`). The repository as a whole is GPL-3.0-only as well; see
-[LICENSE](LICENSE). Copyright the Lamden authors and Xian Technology.
+contracting and is licensed under the GNU General Public License, version 3 only
+(`GPL-3.0-only`). The repository as a whole is GPL-3.0-only as well; see
+[LICENSE](https://github.com/xian-technology/xian-contracting/blob/main/LICENSE). Copyright the Lamden authors and Xian Technology.
 
-Xian-authored code in the shared packages is MIT licensed. The native VM
-also links the 0BSD MatRiCT+ reference and vendors LMDB under OLDAP-2.8.
-The packages have no runtime dependency on `xian-tech-contracting`.
-See the [package notices](packages/README.md#license).
+Xian-authored code in the shared packages is MIT licensed. The native VM also
+links the 0BSD MatRiCT+ reference and vendors LMDB under OLDAP-2.8. The packages
+have no runtime dependency on `xian-tech-contracting`. See the
+[package notices](https://github.com/xian-technology/xian-contracting/blob/main/packages/README.md#license).

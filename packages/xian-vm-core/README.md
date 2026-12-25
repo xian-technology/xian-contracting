@@ -31,7 +31,7 @@ canonical pool contract can use this syscall on an enabled chain.
 The executor retains up to 512 decoded notes per run. It rereads and charges
 each ledger entry, reuses bytes only for an exact match at the same index
 and verifies every proof. No verification result is cached.
-[Record format and authorization](../xian-matrict/PROTOCOL.md)
+[Record format and authorization](https://github.com/xian-technology/xian-contracting/blob/main/packages/xian-matrict/PROTOCOL.md)
 
 ## Native validator host
 
@@ -277,7 +277,7 @@ Cargo features:
 - `engine`: the block executor, block host and state view;
 - `python-extension` = `engine` + `lmdb` + PyO3 (the node's wheel, unchanged);
 - `wasm` = `engine` + wasm-bindgen, built with `--no-default-features`
-  and the C verifier for [`@xian-tech/vm`](npm/README.md). It exposes a
+  and the C verifier for [`@xian-tech/vm`](https://github.com/xian-technology/xian-contracting/blob/main/packages/xian-vm-core/npm/README.md). It exposes a
   chain in memory (`src/sandbox/`) that runs transactions with the code
   `execute_tx` runs and commits them into a `MemoryStore`.
 
@@ -340,7 +340,7 @@ run in the inspecting contract's frame under the ordinary transaction budget;
 their result is tested for truthiness and errors propagate normally. Missing or
 None members and ordinary values retain their existing callback-free behavior.
 Subjects cannot be persisted, exposed as public results or passed between
-contracts. See the [surface coverage contract](../../tests/surface/README.md#metadata-only-interface-predicates)
+contracts. See the [surface coverage contract](https://github.com/xian-technology/xian-contracting/blob/main/tests/surface/README.md#metadata-only-interface-predicates)
 for the exact fields and complementary boundary tests.
 
 The crate includes curated historical Python observations with pinned
@@ -475,7 +475,7 @@ executing transactions through the Rust engine. There is no Python execution
 host.
 
 Execution and its host operations run in Rust. Follow
-[the runtime backlog](../../docs/EXECUTION_BACKLOG.md) for pending work; the
+[the runtime backlog](https://github.com/xian-technology/xian-contracting/blob/main/docs/EXECUTION_BACKLOG.md) for pending work; the
 parity corpus is evidence for its recorded cases, not full language coverage.
 
 ## Releases

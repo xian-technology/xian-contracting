@@ -1,9 +1,11 @@
 # Scripts
 
+## Purpose
+
 This directory contains local audit and fixture-generation tools for
 runtime/VM work. They are not node operation scripts.
 
-## Current Scripts
+## Contents
 
 - `validate-release.sh`: release-grade validation gate for the local runtime,
   zk, and Xian VM paths.
@@ -18,6 +20,17 @@ runtime/VM work. They are not node operation scripts.
 - `capture-compatibility-baseline.py` and `capture-application-baseline.py`: run
   immutable observers with the pinned pre-VM Python installation, separately
   from current native execution. See `tests/compatibility/README.md`.
+- `audit_runtime_surface.py`: prints the reviewed inventory of the contract
+  surface; it does not run tests.
+- `metering_calibration.py`: checks that every family of operations costs about
+  as much CPU time per chi.
+- `validate-matrict.sh`: compares the native private-payment engine and the
+  shipped wallet module on one funded ledger.
+- `generate-decimal-digits.py`, `generate-unicode-string-tables.py` and
+  `generate-value-formatting-vectors.py`: freeze digit, string and formatting
+  behavior of the historical Python 3.12 runtime.
+- `check_rust_patches.py`: finds dependency patches that can be retired, see
+  [below](#check-rust-patch-retirement).
 
 ## Notes
 

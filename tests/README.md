@@ -1,5 +1,7 @@
 # Tests
 
+## Purpose
+
 This folder contains the verification surface for the contract engine.
 
 ## Contents
@@ -7,6 +9,13 @@ This folder contains the verification surface for the contract engine.
 - `unit/`: isolated compiler, runtime, storage, stdlib, VM, and package tests
 - `integration/`: multi-component contract execution behavior
 - `security/`: adversarial runtime and import/metering safety tests
+- `determinism/`: comparison of native execution across platforms, see
+  [its README](determinism/README.md)
+- `surface/`: coverage of the contract surface, see [its README](surface/README.md)
+- `compatibility/`: immutable observations of historical runtimes, see
+  [its README](compatibility/README.md)
+- `fixtures/`: shared test vectors, see [their README](fixtures/README.md)
+- `conftest.py`: private storage for every test, see [State Isolation](#state-isolation)
 - `performance/`: local benchmarks that are not part of the default CI path
 
 Default validation:

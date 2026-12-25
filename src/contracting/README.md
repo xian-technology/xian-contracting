@@ -1,5 +1,7 @@
 # contracting
 
+## Purpose
+
 This package is the core Xian contract toolkit. It compiles authored contract
 source, builds source-plus-IR artifacts for inspection, provides the local test
 harness, manages contract storage, and lists the names the contract stdlib offers.
@@ -20,6 +22,7 @@ harness, manages contract storage, and lists the names the contract stdlib offer
 - `contracts/`: built-in submission contract source and bundled assets
 - `constants.py` and `names.py`: shared runtime constants and contract-name
   validation
+- `runtime_features.py`: checks and normalizes the runtime features of a chain
 
 ```mermaid
 flowchart LR

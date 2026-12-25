@@ -1,11 +1,14 @@
 # Packages
 
+## Purpose
+
 This folder contains smaller publishable packages shared by the Xian runtime
 and node stack. They stay separate so `xian-tech-contracting` can depend on
 small, purpose-built packages instead of growing one monolithic runtime.
 
 ## Contents
 
+- `xian-contract-abi/`: identifier rules shared by contract compilation and transaction admission
 - `xian-numeric/`: exact V2 decimal input grammar and bounds shared by the Rust compiler and VM
 - `xian-runtime-types/`: deterministic shared value types and encoding
 - `xian-accounts/`: shared signing and account primitives
@@ -13,7 +16,8 @@ small, purpose-built packages instead of growing one monolithic runtime.
   `xian-tech-compiler-core`
 - `xian-fastpath-core/`: Rust crate with transaction wire decoding and the static
   admission rules; `xian-vm-core` links it and exposes admission to the node
-- `xian-matrict/` contains the fixed experimental MatRiCT+ n50 verifier shared by the node and wallet. [Wire record and proof statement](xian-matrict/PROTOCOL.md)
+- `xian-matrict/`: fixed experimental MatRiCT+ n50 verifier shared by the node and the
+  wallets; [PROTOCOL.md](xian-matrict/PROTOCOL.md) describes the wire record and the proof
 - `xian-vm-core/`: native `xian_ir_v1` validation (V1 and V2) and the V2
   execution engine (blocks and single calls), published as `xian-tech-vm-core`;
   its `npm/` folder builds the engine as WebAssembly (`@xian-tech/vm`, an
