@@ -17,6 +17,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   - `flush_cache` for `Driver.clear_transaction_writes` and
     `Driver.clear_events`. It drops all pending changes
   - `batch_set({key: None})` for `LMDBStore.delete`
+- `VmCompatibilityError`, the names of decorators and storage classes as
+  constants, and the keys `AUTHOR_KEY` and `TYPE_KEY` are gone. Nothing used
+  them any more.
 
 ### Changed
 
