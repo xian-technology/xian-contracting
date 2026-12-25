@@ -74,7 +74,7 @@ jobs:
 
       - name: Verify account framing and both signature components
         run: |
-          uv run --with './packages/xian-accounts[hybrid]' pytest -q packages/xian-accounts/tests tests/integration/test_account_proof_vectors.py tests/integration/test_native_account_components.py tests/integration/test_native_account_recheck.py
+          uv run --with './packages/xian-accounts[hybrid]' pytest -q packages/xian-accounts/tests tests/integration/test_account_proof_vectors.py tests/integration/test_native_account_components.py tests/integration/test_native_account_recheck.py tests/integration/test_native_admitted_batch.py
           uv run --with './packages/xian-accounts[hybrid]' pytest -q -m optional_native tests/integration/test_vm_review_account_proof.py
 
       - name: Run tests with coverage
