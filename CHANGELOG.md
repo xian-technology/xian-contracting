@@ -8,6 +8,16 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## 1.5.0 - 2026-12-25
 
+### Breaking
+
+- These methods of the state storage are gone. Use instead:
+  - `keys_from_disk` for `Driver.iter_from_disk`
+  - `Driver.delete` and then `commit` for `Driver.delete_key_from_disk`
+  - `delete_contract` for `Driver.flush_file`
+  - `flush_cache` for `Driver.clear_transaction_writes` and
+    `Driver.clear_events`. It drops all pending changes
+  - `batch_set({key: None})` for `LMDBStore.delete`
+
 ### Changed
 
 - Contracts run with execution revision 23 of `xian-tech-vm-core`. All nodes
