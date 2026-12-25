@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-25
+
 ### Changed
 
 - Contracts run with execution revision 23 of `xian-tech-vm-core`. All nodes

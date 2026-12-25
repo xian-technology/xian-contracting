@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 0.1.9 - 2026-12-25
+
 ### Fixed
 
 - Subtracting a datetime from a timedelta is refused, as in a contract. It

@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 ### Changed
 
 - Execution has revision 23 and admission revision 11. Chi costs, some error

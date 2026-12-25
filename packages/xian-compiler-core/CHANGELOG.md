@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 ### Breaking
 
 - The compiler refuses contracts that deployed before but could not work or

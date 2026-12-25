@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-tech-contracting"
-version = "1.4.0"
+version = "1.5.0"
 description = "Xian contract compilation, storage and native local execution tooling"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -12,9 +12,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Xian Network", email = "info@xian.org" }]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "xian-tech-compiler-core>=0.3.2,<0.4",
-    "xian-tech-runtime-types>=0.1.8,<0.2",
-    "xian-tech-vm-core>=0.3.3,<0.4",
+    "xian-tech-compiler-core>=0.4.0,<0.5",
+    "xian-tech-runtime-types>=0.1.9,<0.2",
+    "xian-tech-vm-core>=0.4.0,<0.5",
 ]
 keywords = ["blockchain", "xian", "contracting", "python"]
 classifiers = [
