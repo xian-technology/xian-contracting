@@ -30,6 +30,18 @@ runtime/VM work. They are not node operation scripts.
 - Do not put node lifecycle, genesis, or operator workflow scripts here; those
   belong in `xian-stack`, `xian-cli`, or `xian-abci`.
 
+## Release rehearsals
+
+Build and check a commit on `main` as the release it is planned to be, before
+its tag exists. Nothing is published:
+
+```bash
+gh workflow run release.yml --ref main -f rehearse_tag=compiler-core-vX.Y.Z
+```
+
+The orchestrator in `xian-stack` starts these runs for a coordinated release.
+Start the one for `vm-wasm-vX.Y.Z` by hand.
+
 ## Release backfills
 
 To recover an existing package tag after a release-infrastructure failure:
