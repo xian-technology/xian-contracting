@@ -380,6 +380,16 @@ impl<'a> SyntaxBuilder<'a> {
 
     fn convert_statement(&mut self, statement: &ast::Stmt) -> Option<SyntaxStatement> {
         match statement {
+            ast::Stmt::FunctionDef(node)
+                if !node.type_params.is_empty()
+                    && !is_legacy_syntax_profile(self.parsed.source_unit().vm_profile()) =>
+            {
+                self.unsupported_statement(
+                    node.range,
+                    "type_params",
+                    "type parameters are not supported",
+                )
+            }
             ast::Stmt::FunctionDef(node) => {
                 let decorators = self.convert_expressions(&node.decorator_list)?;
                 let parameters = self.convert_parameters(&node.args)?;

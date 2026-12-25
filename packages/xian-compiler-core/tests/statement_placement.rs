@@ -120,3 +120,18 @@ fn jumps_inside_loops_stay_valid() {
         assert!(codes(&source, None).is_empty(), "{source}");
     }
 }
+
+#[test]
+fn a_function_with_type_parameters_is_refused_instead_of_losing_them() {
+    // The stored source and the IR have no place for them: `[int]` renames
+    // the annotation in Python, while the VM would still check an int.
+    for parameters in ["[T]", "[int]", "[T: int]", "[*Ts]", "[**P]"] {
+        let source = format!("@export\ndef f{parameters}(a: int):\n    return a\n");
+        assert_eq!(
+            codes(&source, None),
+            ["xian.syntax.unsupported_statement.type_params"],
+            "{parameters}"
+        );
+        assert!(codes(&source, Some(XIAN_VM_V1_PROFILE)).is_empty());
+    }
+}

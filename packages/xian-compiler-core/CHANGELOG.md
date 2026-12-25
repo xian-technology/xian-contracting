@@ -23,6 +23,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
     `Hash(default_vaule=0)` (E023)
   - types in an exported function that the VM can't check, such as `'int'` in
     quotes or `dict[int]` (E016 and E018)
+  - functions with type parameters, such as `def pay[T](amount: int)`. The
+    compiler dropped them from the contract without a word
 
 ### Changed
 
