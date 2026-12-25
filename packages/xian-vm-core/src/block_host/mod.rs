@@ -237,7 +237,7 @@ mod services {
 
         fn module_ir_json(&mut self, module: &str) -> Result<Option<String>, VmExecutionError> {
             match self.module_ir(module)? {
-                Ir::Text(cached) => Ok(Some(cached.text.clone())),
+                Ir::Text(cached) => Ok(Some(cached.text.to_string())),
                 _ => Ok(None),
             }
         }

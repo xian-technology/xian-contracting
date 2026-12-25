@@ -2,12 +2,14 @@
 // The browser build runs single transactions: block-only parts are unused there.
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
 use super::IR_KEY;
-use crate::module_cache::shared_module;
+use crate::module_cache::{shared_module, shared_texts};
 use crate::state_view::StateView;
+use crate::stored_value::decode_stored_value;
 use crate::{ValidatedModuleIr, VmExecutionError, VmValue, XIAN_VM_V2_PROFILE};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Loading precedes contract instructions, so the transaction must pay before
 /// parsing IR, regardless of whether the process cache already holds it.
@@ -84,18 +86,37 @@ impl Ir {
     pub(super) fn of(value: Option<VmValue>) -> Self {
         match value {
             None | Some(VmValue::None) => Self::Absent,
-            Some(VmValue::String(text)) if !text.is_empty() => Self::Text(Rc::new(CachedModule {
-                text,
-                validated: OnceCell::new(),
-            })),
+            Some(VmValue::String(text)) if !text.is_empty() => Self::text(text.into()),
             Some(_) => Self::Other,
         }
+    }
+
+    fn text(text: Arc<str>) -> Self {
+        Self::Text(Rc::new(CachedModule {
+            text,
+            validated: OnceCell::new(),
+        }))
+    }
+
+    /// `of` the value encoded in `stored`, decoding an IR text once per process.
+    fn stored(name: &str, stored: Option<&[u8]>) -> Result<Self, VmExecutionError> {
+        let Some(stored) = stored else {
+            return Ok(Self::Absent);
+        };
+        if let Some(text) = shared_texts().get(name, stored) {
+            return Ok(Self::text(text));
+        }
+        let ir = Self::of(Some(decode_stored_value(stored)?));
+        if let Self::Text(module) = &ir {
+            shared_texts().keep(name, stored, module.text.clone());
+        }
+        Ok(ir)
     }
 }
 
 /// A contract's IR text and, once needed, its validated module.
 pub(crate) struct CachedModule {
-    pub(crate) text: String,
+    pub(crate) text: Arc<str>,
     validated: OnceCell<Result<ValidatedModuleIr, String>>,
 }
 
@@ -169,7 +190,8 @@ impl Modules {
         if let Some(ir) = self.0.borrow().entries.get(name) {
             return Ok(ir.clone());
         }
-        let ir = Ir::of(view.get(&format!("{name}.{IR_KEY}"))?);
+        let key = format!("{name}.{IR_KEY}");
+        let ir = view.read(&key, |stored| Ir::stored(name, stored))?;
         self.0.borrow_mut().keep(name, ir.clone());
         Ok(ir)
     }
@@ -208,7 +230,7 @@ mod tests {
     use crate::committed_store::CommittedStore;
     use crate::memory_store::MemoryStore;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     struct CountedStore {
         store: MemoryStore,
@@ -280,6 +302,39 @@ mod tests {
         assert!(full_bytes
             .observe("con_extra", &ir, &mut unmetered)
             .is_err());
+    }
+
+    /// The IR text one run reads for `con_shared` when its key holds `stored`.
+    fn text_read(stored: Option<&str>) -> Result<Option<Arc<str>>, String> {
+        let key = format!("con_shared.{}", super::super::IR_KEY);
+        let entries = stored.map(|text| (key.into_bytes(), Arc::from(text.as_bytes())));
+        let store = Arc::new(MemoryStore::from_entries(entries));
+        let view = StateView::new(store, Arc::new(Mutex::new(BlockState::default())));
+        Ok(match Modules::default().ir(&view, "con_shared")? {
+            Ir::Text(module) => Some(module.text.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn runs_share_the_text_of_identical_stored_bytes_only() {
+        let first = text_read(Some(r#""{\"v\":1}""#)).unwrap().unwrap();
+        let again = text_read(Some(r#""{\"v\":1}""#)).unwrap().unwrap();
+        assert_eq!(&*first, r#"{"v":1}"#);
+        assert!(Arc::ptr_eq(&first, &again));
+
+        let updated = text_read(Some(r#""{\"v\":2}""#)).unwrap().unwrap();
+        assert_eq!(&*updated, r#"{"v":2}"#);
+        assert_eq!(text_read(None).unwrap(), None);
+        for other in ["null", "7", r#""""#] {
+            assert_eq!(text_read(Some(other)).unwrap(), None);
+        }
+        let error = text_read(Some(r#""{\"v\":2}"#)).unwrap_err();
+        assert!(
+            error.contains("corrupt stored value at \"con_shared."),
+            "{error}"
+        );
+        assert_eq!(text_read(Some(r#""{\"v\":2}""#)).unwrap(), Some(updated));
     }
 
     #[test]

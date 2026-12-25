@@ -104,7 +104,7 @@ fn a_staged_ir_text_is_the_contracts_module_and_nothing_else_is() {
     let modules = Modules::default();
     let mut host = host(&fixture, &modules);
     let module_text = |host: &mut BlockHost<'_>, name: &str| match host.ir(name).unwrap() {
-        Ir::Text(module) => Some(module.text.clone()),
+        Ir::Text(module) => Some(module.text.to_string()),
         _ => None,
     };
     host.writes.stage("con_b.__xian_ir_v1__", text("staged ir"));

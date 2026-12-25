@@ -4,7 +4,7 @@
 use crate::block_state::{lock, BlockState, Stored};
 use crate::committed_store::CommittedStore;
 use crate::stored_value::decode_stored_value;
-use crate::VmValue;
+use crate::{VmExecutionError, VmValue};
 use std::iter::Peekable;
 use std::sync::{Arc, Mutex};
 use std::vec::IntoIter;
@@ -37,21 +37,27 @@ impl StateView {
     /// missing or pending deletion. A read or decode failure is a host fault,
     /// described by the error.
     pub fn get(&self, key: &str) -> Result<Option<VmValue>, String> {
+        self.read(key, |stored| stored.map(decode_stored_value).transpose())
+    }
+
+    /// What `decode` makes of the bytes stored at `key` (`None` when it is
+    /// missing or pending deletion), failing as `get` does.
+    pub(crate) fn read<T>(
+        &self,
+        key: &str,
+        mut decode: impl FnMut(Option<&[u8]>) -> Result<T, VmExecutionError>,
+    ) -> Result<T, String> {
         let pending = lock(&self.overlay).lookup(key).cloned();
-        let stored = match pending {
-            Some(entry) => entry.as_deref().map(decode_stored_value),
-            None => {
-                let mut stored = None;
-                self.store
-                    .read(key.as_bytes(), &mut |value| {
-                        stored = value.map(decode_stored_value);
-                    })
-                    .map_err(|error| format!("reading {key:?}: {error}"))?;
-                stored
-            }
-        };
-        stored
-            .transpose()
+        let mut decoded = None;
+        match pending {
+            Some(entry) => decoded = Some(decode(entry.as_deref())),
+            None => self
+                .store
+                .read(key.as_bytes(), &mut |stored| decoded = Some(decode(stored)))
+                .map_err(|error| format!("reading {key:?}: {error}"))?,
+        }
+        decoded
+            .expect("a store calls its reader")
             .map_err(|error| format!("corrupt stored value at {key:?}: {error}"))
     }
 
