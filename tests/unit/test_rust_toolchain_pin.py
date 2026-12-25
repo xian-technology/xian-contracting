@@ -5,7 +5,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-PIN = re.compile(r"(?:dtolnay/rust-toolchain@|rust-toolchain:\s*)(\S+)")
+# The version is the comment behind the commit of the action.
+PIN = re.compile(r"(?:dtolnay/rust-toolchain@(?:[0-9a-f]{40} # )?|rust-toolchain:\s*)(\S+)")
 VERSION = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
 
 

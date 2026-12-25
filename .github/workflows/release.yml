@@ -48,7 +48,6 @@ jobs:
     outputs:
       package_dir: ${{ steps.resolve.outputs.package_dir }}
       project_name: ${{ steps.resolve.outputs.project_name }}
-      release_name: ${{ steps.resolve.outputs.release_name }}
       version: ${{ steps.resolve.outputs.version }}
       pypi_environment: ${{ steps.resolve.outputs.pypi_environment }}
       pypi_url: ${{ steps.resolve.outputs.pypi_url }}
@@ -129,7 +128,6 @@ jobs:
           {
             echo "package_dir=${package_dir}"
             echo "project_name=${project_name}"
-            echo "release_name=${project_name} ${version}"
             echo "version=${version}"
             echo "pypi_environment=${pypi_environment}"
             echo "pypi_url=https://pypi.org/p/${project_name}"
@@ -143,13 +141,13 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
-      - name: Read release notes
+      - name: Check the release
         id: notes
-        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
         with:
           tag: ${{ env.RELEASE_TAG }}
           file: ${{ steps.resolve.outputs.changelog }}
@@ -161,12 +159,12 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
@@ -216,12 +214,12 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
@@ -234,36 +232,6 @@ jobs:
           cd "${package_dir}"
           python -m build
 
-      - name: Verify built version matches tag
-        run: |
-          python - <<'PY'
-          import os
-          import pathlib
-          import re
-
-          def python_dist_version(version):
-              match = re.fullmatch(r"(\d+\.\d+\.\d+)-(alpha|beta|rc)\.(\d+)", version)
-              if not match:
-                  return version
-              marker = {"alpha": "a", "beta": "b", "rc": "rc"}[match.group(2)]
-              return f"{match.group(1)}{marker}{match.group(3)}"
-
-          package_dir = pathlib.Path(os.environ["PACKAGE_DIR"])
-          expected = os.environ["EXPECTED_VERSION"]
-          accepted = {expected, python_dist_version(expected)}
-          dist_dir = package_dir / "dist"
-          files = [path.name for path in dist_dir.iterdir() if path.is_file()]
-          if not files:
-              raise SystemExit(f"No distribution artifacts were built in {dist_dir}")
-          if not all(any(version in name for version in accepted) for name in files):
-              raise SystemExit(
-                  f"Built artifacts do not match tag version {expected}: {files}"
-              )
-          PY
-        env:
-          PACKAGE_DIR: ${{ needs.release-context.outputs.package_dir }}
-          EXPECTED_VERSION: ${{ needs.release-context.outputs.version }}
-
       - name: Stage release artifacts
         run: |
           package_dir="${{ needs.release-context.outputs.package_dir }}"
@@ -271,7 +239,7 @@ jobs:
           cp "${package_dir}"/dist/* /tmp/release-dist/
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist-python
           path: /tmp/release-dist/*
@@ -288,12 +256,12 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
@@ -317,7 +285,7 @@ jobs:
             --manifest-path "${package_dir}/Cargo.toml"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist-rust-sdist
           path: dist/*
@@ -349,17 +317,17 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
       - name: Build wheels
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           command: build
           args: >-
@@ -371,7 +339,7 @@ jobs:
           rust-toolchain: 1.100.0
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist-rust-wheel-${{ matrix.os }}
           path: dist/*
@@ -388,7 +356,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.SOURCE_REF }}
 
@@ -409,7 +377,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@1.100.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -421,7 +389,7 @@ jobs:
           wasm-pack --version
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
 
@@ -462,7 +430,7 @@ jobs:
         run: npm --prefix packages/xian-vm-core/npm run test:package -- "$GITHUB_WORKSPACE"/release-dist-npm/*.tgz
 
       - name: Upload npm release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: npm-dist
           path: release-dist-npm/*
@@ -491,45 +459,20 @@ jobs:
       contents: read
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-dist-*
           path: dist
           merge-multiple: true
 
       - name: Verify built version matches tag
-        run: |
-          python - <<'PY'
-          import os
-          import pathlib
-          import re
-
-          def python_dist_version(version):
-              match = re.fullmatch(r"(\d+\.\d+\.\d+)-(alpha|beta|rc)\.(\d+)", version)
-              if not match:
-                  return version
-              marker = {"alpha": "a", "beta": "b", "rc": "rc"}[match.group(2)]
-              return f"{match.group(1)}{marker}{match.group(3)}"
-
-          expected = os.environ["EXPECTED_VERSION"]
-          accepted = {expected, python_dist_version(expected)}
-          dist_dir = pathlib.Path("dist")
-          files = sorted(path.name for path in dist_dir.iterdir() if path.is_file())
-          if not files:
-              raise SystemExit(f"No distribution artifacts were collected in {dist_dir}")
-          if not all(any(version in name for version in accepted) for name in files):
-              raise SystemExit(
-                  f"Built artifacts do not match tag version {expected}: {files}"
-              )
-          print("Collected release artifacts:")
-          for name in files:
-              print(f"  {name}")
-          PY
-        env:
-          EXPECTED_VERSION: ${{ needs.release-context.outputs.version }}
+        uses: xian-technology/xian-meta/.github/actions/check-dist@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+          name: ${{ needs.release-context.outputs.project_name }}
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist
           path: dist/*
@@ -549,13 +492,13 @@ jobs:
       url: ${{ needs.release-context.outputs.pypi_url }}
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-dist
           path: dist
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
 
   publish-npm:
     needs:
@@ -570,41 +513,23 @@ jobs:
       url: ${{ needs.release-context.outputs.npm_url }}
     steps:
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org
 
       - name: Download npm release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: npm-dist
           path: release-dist-npm
 
       - name: Publish package to npm
-        run: |
-          for package in release-dist-npm/*.tgz; do
-            metadata="$(
-              tar -xOf "$package" package/package.json \
-                | node -e 'let input = ""; process.stdin.on("data", chunk => input += chunk); process.stdin.on("end", () => { const pkg = JSON.parse(input); console.log(pkg.name + "\t" + pkg.version); });'
-            )"
-            name="${metadata%%$'\t'*}"
-            version="${metadata#*$'\t'}"
-            if integrity="$(npm view "${name}@${version}" dist.integrity 2>/dev/null)"; then
-              local_integrity="sha512-$(openssl dgst -sha512 -binary "$package" | openssl base64 -A)"
-              if [[ "$integrity" != "$local_integrity" ]]; then
-                echo "::error::Existing ${name}@${version} differs from the verified tarball"
-                exit 1
-              fi
-              echo "${name}@${version} already has the verified tarball"
-              continue
-            fi
-            publish_tag="latest"
-            if [[ "${version}" == *"-"* ]]; then
-              publish_tag="beta"
-            fi
-            npm publish "./$package" --provenance --access public --tag "${publish_tag}"
-          done
+        uses: xian-technology/xian-meta/.github/actions/publish-npm@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+          directory: release-dist-npm
+          packages: ${{ needs.release-context.outputs.npm_package_name }}
 
   github-release:
     needs:
@@ -624,31 +549,22 @@ jobs:
     steps:
       - name: Download release artifacts
         if: needs.release-context.outputs.python_build != 'none'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-dist
           path: dist
 
       - name: Download npm release artifacts
         if: needs.release-context.outputs.npm_package_name != ''
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: npm-dist
           path: dist
 
       - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ needs.release-context.outputs.notes }}
-          RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
-        run: |
-          release_flags=()
-          if [[ "${RELEASE_VERSION}" == *"-"* ]]; then
-            release_flags+=(--prerelease)
-          fi
-          gh release create "${RELEASE_TAG}" dist/* \
-            --repo "${GITHUB_REPOSITORY}" \
-            --verify-tag \
-            --title "${{ needs.release-context.outputs.release_name }}" \
-            --notes "$RELEASE_NOTES" --generate-notes \
-            "${release_flags[@]}"
+        uses: xian-technology/xian-meta/.github/actions/github-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+          name: ${{ needs.release-context.outputs.project_name }}
+          notes: ${{ needs.release-context.outputs.notes }}
+          files: dist/*
