@@ -705,21 +705,29 @@ impl VmInstance {
                     self.define_function(function_table::DefinedFunction::new(module, index), host)?
                 }
                 Step::Statement(index) => {
-                    let mut scope = self.globals.clone();
-                    if self.execute_statement(&module.module_body[index], &mut scope, host)?
-                        != ControlFlow::Next
-                    {
-                        return Err(VmExecutionError::new(
-                            "module body cannot return or break execution",
-                        ));
-                    }
-                    self.globals = scope;
+                    self.execute_module_statement(&module.module_body[index], host)?
                 }
             }
         }
         Ok(())
     }
 
+    /// Execute a statement of the module body. It binds the globals.
+    fn execute_module_statement(
+        &mut self,
+        statement: &Value,
+        host: &mut dyn VmHost,
+    ) -> Result<(), VmExecutionError> {
+        self.local_names = lexical_scopes::LocalNames::of_module();
+        let flow = self.execute_statement(statement, &mut HashMap::new(), host)?;
+        self.local_names = lexical_scopes::LocalNames::default();
+        if flow != ControlFlow::Next {
+            return Err(VmExecutionError::new(
+                "module body cannot return or break execution",
+            ));
+        }
+        Ok(())
+    }
 
     /// Evaluate an expression of the module itself (a declaration or default).
     /// Its names resolve through the module's globals; it binds none of its
@@ -1337,7 +1345,7 @@ mod tests {
         let mut host = AssignmentMeteringHost::default();
 
         instance
-            .assign_target(&target, vm_int(99), &mut scope, &mut host, false)
+            .assign_target(&target, vm_int(99), &mut scope, &mut host)
             .expect("subscript assignment should use the host-provided index");
 
         assert_eq!(
@@ -1392,7 +1400,7 @@ mod tests {
         let mut host = AssignmentMeteringHost::default();
 
         instance
-            .assign_target(&target, vm_int(9), &mut scope, &mut host, false)
+            .assign_target(&target, vm_int(9), &mut scope, &mut host)
             .expect("nested subscript assignment should succeed");
 
         assert_eq!(

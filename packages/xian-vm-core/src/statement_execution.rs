@@ -69,7 +69,7 @@ impl VmInstance {
         let mut broke = false;
         while let Some(item) = self.next_item(&iterator, host)? {
             host.charge_execution_cost(VM_GAS_LOOP_ITERATION)?;
-            self.assign_target(required_value(object, "target")?, item, scope, host, false)?;
+            self.assign_target(required_value(object, "target")?, item, scope, host)?;
             match self.execute_block(body, scope, host)? {
                 ControlFlow::Next => {}
                 ControlFlow::Continue => continue,
@@ -127,31 +127,23 @@ impl VmInstance {
         value: VmValue,
         scope: &mut HashMap<String, VmValue>,
         host: &mut dyn VmHost,
-        module_scope: bool,
     ) -> Result<(), VmExecutionError> {
         let _frame = self.heap.enter_execution_frame()?;
         let object = as_object(target, "target")?;
         match required_string(object, "node")? {
             "name" => {
                 let id = required_string(object, "id")?.to_owned();
-                if module_scope {
-                    self.globals.insert(id.clone(), value.clone());
-                }
-                scope.insert(id, value);
+                self.bind_name(id, value, scope);
                 Ok(())
             }
-            "tuple_target" | "list_target" => self.unpack_target(
-                required_array(object, "elements")?,
-                value,
-                scope,
-                host,
-                module_scope,
-            ),
+            "tuple_target" | "list_target" => {
+                self.unpack_target(required_array(object, "elements")?, value, scope, host)
+            }
             "subscript" | "attribute" => {
                 let (resolved, current) =
                     self.resolve_assignment_target(target, scope, host, false)?;
                 debug_assert!(current.is_none());
-                self.assign_resolved_target(resolved, value, scope, module_scope, host)
+                self.assign_resolved_target(resolved, value, scope, host)
             }
 
             other => Err(VmExecutionError::new(format!(
@@ -252,16 +244,12 @@ impl VmInstance {
         target: ResolvedAssignmentTarget,
         value: VmValue,
         scope: &mut HashMap<String, VmValue>,
-        module_scope: bool,
         host: &mut dyn VmHost,
     ) -> Result<(), VmExecutionError> {
         let _frame = self.heap.enter_execution_frame()?;
         match target {
             ResolvedAssignmentTarget::Name(id) => {
-                if module_scope {
-                    self.globals.insert(id.clone(), value.clone());
-                }
-                scope.insert(id, value);
+                self.bind_name(id, value, scope);
                 Ok(())
             }
             ResolvedAssignmentTarget::Subscript {
@@ -282,7 +270,7 @@ impl VmInstance {
                     return Ok(());
                 }
                 let updated = assign_subscript(container, &index, value)?;
-                self.assign_resolved_target(*parent, updated, scope, module_scope, host)
+                self.assign_resolved_target(*parent, updated, scope, host)
             }
             ResolvedAssignmentTarget::Attribute { receiver, name } => {
                 self.write_interface_attribute(receiver, &name, value)
@@ -316,7 +304,7 @@ impl VmInstance {
     ) -> Result<ControlFlow, VmExecutionError> {
         let value = self.eval_expression(required_value(object, "value")?, scope, host)?;
         for target in required_array(object, "targets")? {
-            self.assign_target(target, value.clone(), scope, host, false)?;
+            self.assign_target(target, value.clone(), scope, host)?;
         }
         Ok(ControlFlow::Next)
     }
@@ -402,9 +390,9 @@ impl VmInstance {
             apply_inplace_operator(operator, current, operand)?
         };
         if let Some(resolved) = resolved {
-            self.assign_resolved_target(resolved, result, scope, false, host)
+            self.assign_resolved_target(resolved, result, scope, host)
         } else {
-            self.assign_target(target, result, scope, host, false)
+            self.assign_target(target, result, scope, host)
         }?;
         Ok(ControlFlow::Next)
     }

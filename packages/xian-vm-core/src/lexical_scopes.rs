@@ -102,6 +102,8 @@ pub(super) fn function_bindings(
 pub(super) struct LocalNames {
     function: function_table::LexicalBindings,
     comprehensions: HashSet<String>,
+    /// The frame is a statement of the module body, which binds the globals.
+    module: bool,
 }
 
 /// A name a comprehension binds, and what it hides meanwhile.
@@ -116,7 +118,14 @@ impl LocalNames {
     pub(super) fn of(function: function_table::LexicalBindings) -> Self {
         Self {
             function,
-            comprehensions: HashSet::new(),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn of_module() -> Self {
+        Self {
+            module: true,
+            ..Self::default()
         }
     }
 
@@ -183,6 +192,21 @@ impl VmInstance {
             )));
         }
         Ok(None)
+    }
+
+    /// Bind `name` where the running frame keeps it: the globals, unless a
+    /// function or a comprehension binds it.
+    pub(super) fn bind_name(
+        &mut self,
+        name: String,
+        value: VmValue,
+        scope: &mut HashMap<String, VmValue>,
+    ) {
+        if self.local_names.module && !self.local_names.contains(&name) {
+            self.globals.insert(name, value);
+        } else {
+            scope.insert(name, value);
+        }
     }
 
     /// Run a comprehension's `body` on its first iterator. The targets shadow

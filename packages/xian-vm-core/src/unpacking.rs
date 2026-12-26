@@ -31,7 +31,6 @@ impl VmInstance {
         source: VmValue,
         scope: &mut HashMap<String, VmValue>,
         host: &mut dyn VmHost,
-        module_scope: bool,
     ) -> Result<(), VmExecutionError> {
         let star = elements.iter().position(|target| {
             target.get("node").and_then(Value::as_str) == Some("starred_target")
@@ -61,10 +60,9 @@ impl VmInstance {
                     value,
                     scope,
                     host,
-                    module_scope,
                 )?;
             } else {
-                self.assign_target(target, items.next().unwrap(), scope, host, module_scope)?;
+                self.assign_target(target, items.next().unwrap(), scope, host)?;
             }
         }
         Ok(())

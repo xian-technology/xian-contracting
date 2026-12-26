@@ -10,6 +10,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- A contract with many globals and many statements outside its functions could
+  make each call of it take seconds for little chi.
+- A function called from a loop or a condition outside all functions sees the
+  names that statement has bound so far. It saw older values.
 - A large `default_value` of a `Hash` or `Variable` could make each read take
   milliseconds for little chi, and many of them could fill a node's memory. It
   now counts towards the memory limit of a transaction.

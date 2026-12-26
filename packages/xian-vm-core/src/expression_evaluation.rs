@@ -188,7 +188,7 @@ impl VmInstance {
 
         while let Some(item) = self.next_item(&iterator, host)? {
             host.charge_execution_cost(VM_GAS_LOOP_ITERATION)?;
-            self.assign_target(target, item, scope, host, false)?;
+            self.assign_target(target, item, scope, host)?;
             let mut allowed = true;
             for condition in required_array(generator, "ifs")? {
                 if !self.eval_expression(condition, scope, host)?.truthy() {
@@ -277,7 +277,7 @@ impl VmInstance {
 
         while let Some(item) = self.next_item(&iterator, host)? {
             host.charge_execution_cost(VM_GAS_LOOP_ITERATION)?;
-            self.assign_target(target, item, scope, host, false)?;
+            self.assign_target(target, item, scope, host)?;
             let mut allowed = true;
             for condition in required_array(generator, "ifs")? {
                 if !self.eval_expression(condition, scope, host)?.truthy() {

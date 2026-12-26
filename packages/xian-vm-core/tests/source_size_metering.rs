@@ -3,7 +3,7 @@
 //! locals, and a literal or a name tens of thousands of bytes.
 use std::time::{Duration, Instant};
 use xian_compiler_core::{lower_source_to_ir, CompileOptions};
-use xian_vm_core::{parse_module_ir, VmExecutionError, VmHost, VmInstance, VmValue};
+use xian_vm_core::{parse_module_ir, ModuleIr, VmExecutionError, VmHost, VmInstance, VmValue};
 
 #[derive(Default)]
 struct ChiHost(u64);
@@ -14,10 +14,13 @@ impl VmHost for ChiHost {
     }
 }
 
-fn load(source: &str) -> Result<VmInstance, String> {
+fn parse(source: &str) -> Result<ModuleIr, String> {
     let ir = lower_source_to_ir("con_source", source, &CompileOptions::default()).unwrap();
-    let module = parse_module_ir(&ir.to_string()).map_err(|error| error.to_string())?;
-    VmInstance::new(module, Default::default()).map_err(|error| error.to_string())
+    parse_module_ir(&ir.to_string()).map_err(|error| error.to_string())
+}
+
+fn load(source: &str) -> Result<VmInstance, String> {
+    VmInstance::new(parse(source)?, Default::default()).map_err(|error| error.to_string())
 }
 
 /// Raw chi and time of `body`, run `n` times after `locals` assignments.
@@ -43,6 +46,27 @@ fn a_comprehension_does_not_copy_the_locals_of_its_function() {
     assert!(
         many < 10 * few + Duration::from_millis(100),
         "{few:?} {many:?}"
+    );
+}
+
+#[test]
+fn a_module_statement_does_not_copy_the_globals() {
+    // Every transaction runs the module body of each contract it loads.
+    let loading = |globals: usize, statements: usize| {
+        let globals: String = (0..globals).map(|i| format!("g{i} = {i}\n")).collect();
+        let source = format!(
+            "{globals}{}@export\ndef go():\n    return 0\n",
+            "pass\n".repeat(statements)
+        );
+        let module = parse(&source).unwrap();
+        let started = Instant::now();
+        VmInstance::new(module, Default::default()).unwrap();
+        started.elapsed()
+    };
+    let (apart, together) = (loading(2_000, 0) + loading(0, 3_000), loading(2_000, 3_000));
+    assert!(
+        together < 4 * apart + Duration::from_millis(100),
+        "{apart:?} {together:?}"
     );
 }
 
