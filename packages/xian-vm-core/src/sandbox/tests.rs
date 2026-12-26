@@ -642,6 +642,7 @@ fn repeating_an_empty_sequence_is_empty_at_any_count() {
         assert_eq!(outcome["status"], 0, "{outcome}");
         assert_eq!(outcome["result"], "[0,0,0,0,0]");
     }
+    assert_eq!(call("zeros", 17)["result"], "131072");
     for k in [33, 64] {
         assert_eq!(
             call("big", k)["error"],
@@ -874,4 +875,37 @@ fn declared_defaults_count_towards_the_memory_limit() {
         outcome["error"], "VM heap allocation limit exceeded",
         "{outcome}"
     );
+}
+
+#[test]
+fn every_contract_sees_what_a_nested_call_wrote() {
+    let chain = chain();
+    for (name, source) in [
+        (
+            "con_probe",
+            "h = Hash(default_value=0)\n@export\ndef go():\n    h['a'] = 1\n    h['b'] = 1\n    \
+             seen = [h['a'], h['b'], h['c']]\n    \
+             seen.append(importlib.import_module('con_back').call())\n    \
+             return seen + [h['a'], h['b'], h['c']]\n\
+             @export\ndef change():\n    h['a'] = 2\n    h['b'] = None\n    h['c'] = 3\n",
+        ),
+        (
+            "con_back",
+            "import con_probe\ntheirs = ForeignHash(foreign_contract='con_probe', foreign_name='h')\n\
+             @export\ndef call():\n    con_probe.change()\n    return theirs.all()\n",
+        ),
+    ] {
+        let deployed = parsed(
+            &chain
+                .deploy(
+                    &json!({"sender": "alice", "name": name, "source": source,
+                            "constructor_args": {}, "environment": environment()})
+                    .to_string(),
+                )
+                .unwrap(),
+        );
+        assert_eq!(deployed["status"], 0, "{deployed}");
+    }
+    let outcome = call_probe(&chain, "go", json!({}));
+    assert_eq!(outcome["result"], "[1,1,0,[2,3],2,0,3]", "{outcome}");
 }

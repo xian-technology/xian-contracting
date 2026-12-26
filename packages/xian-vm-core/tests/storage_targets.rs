@@ -86,6 +86,11 @@ def reads(through_a_name: bool):
     return [h['a'], h['b'], theirs['a'], theirs['b']]
 
 @export
+def scanned():
+    h['x', 'a'], h['x', 'b'], h['y', 'a'] = 1, 2, 3
+    return h.all('x')
+
+@export
 def loaded_copy():
     h['d'] = {'x': 1}
     h['d']['x'] = 2
@@ -154,6 +159,12 @@ fn an_entry_reads_the_same_through_a_name() {
         assert_eq!(result, Ok(VmValue::List(expected)));
         assert_eq!(host.paid(READ), 4, "through a name: {through_a_name}");
     }
+}
+
+#[test]
+fn a_scan_finds_the_writes_of_a_host_that_keeps_none() {
+    let expected = vec![VmValue::Int(1.into()), VmValue::Int(2.into())];
+    assert_eq!(call("scanned", vec![]).0, Ok(VmValue::List(expected)));
 }
 
 #[test]
