@@ -633,6 +633,7 @@ impl VmInstance {
     ) -> Result<Self, VmExecutionError> {
         let module = crate::ValidatedModuleIr::new(module)
             .map_err(|err| VmExecutionError::new(err.to_string()))?;
+        let _work = crate::work_meter::Isolation::enter();
         Self::new_with_heap(&module, context, host, crate::heap::VmHeap::default())
     }
 
