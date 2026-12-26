@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Changed
+
+- Writing a `Hash` entry costs the same in every form. It cost too little in a
+  swap, a chained assignment or a loop, and through another name.
+
 ### Fixed
 
 - A contract with many globals and many statements outside its functions could

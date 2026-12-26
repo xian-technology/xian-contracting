@@ -262,6 +262,7 @@ impl VmInstance {
                 }
                 if let VmValue::StorageRef(hash) = &container {
                     if hash.storage_type == "Hash" {
+                        host.charge_execution_cost(VM_GAS_STMT_STORAGE_SET)?;
                         return self.write_hash_value(&hash.binding, &index, value, host);
                     }
                 }

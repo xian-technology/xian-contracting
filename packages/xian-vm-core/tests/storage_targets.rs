@@ -7,8 +7,13 @@ use xian_vm_core::{ModuleIr, VmExecutionError, VmHost, VmInstance, VmValue};
 struct Host {
     recorded: Vec<String>,
     charged: Vec<String>,
+    execution: Vec<u64>,
 }
 impl VmHost for Host {
+    fn charge_execution_cost(&mut self, cost: u64) -> Result<(), VmExecutionError> {
+        self.execution.push(cost);
+        Ok(())
+    }
     fn record_storage_write(&mut self, key: &str, _: &VmValue) -> Result<(), VmExecutionError> {
         self.recorded.push(key.into());
         Ok(())
@@ -16,6 +21,16 @@ impl VmHost for Host {
     fn charge_storage_write(&mut self, key: &str, _: &VmValue) -> Result<(), VmExecutionError> {
         self.charged.push(key.into());
         Ok(())
+    }
+}
+
+/// The fixed price of `h[k] = v`.
+const WRITE: u64 = 5_120;
+
+impl Host {
+    /// How often the call paid `price`.
+    fn paid(&self, price: u64) -> usize {
+        self.execution.iter().filter(|cost| **cost == price).count()
     }
 }
 
@@ -117,6 +132,27 @@ fn every_entry_is_recorded_and_charged_in_target_order() {
     let keys = ["a", "b", "a", "b", "c", "c", "d", "e"].map(|key| format!("con_targets.h:{key}"));
     assert_eq!(host.recorded, keys);
     assert_eq!(host.charged, keys);
+    assert_eq!(host.paid(WRITE), keys.len());
+}
+
+#[test]
+fn an_entry_costs_the_same_whatever_form_writes_it() {
+    for (form, writes) in [
+        ("plain", 2),
+        ("swap", 4),
+        ("chain", 4),
+        ("loop", 6),
+        ("nested targets", 5),
+        ("star", 4),
+        ("augmented", 3),
+    ] {
+        let paid = |stored| {
+            let args = vec![VmValue::String(form.into()), VmValue::Bool(stored)];
+            call("forms", args).1.paid(WRITE)
+        };
+        assert_eq!(paid(true), writes, "{form}");
+        assert_eq!(paid(false), 0, "{form}");
+    }
 }
 
 #[test]
