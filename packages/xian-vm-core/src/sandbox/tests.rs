@@ -624,7 +624,7 @@ fn repeating_an_empty_sequence_is_empty_at_any_count() {
     // first, so counts of 2**64 and more failed natively and counts of
     // 2**32 and more failed in the 32-bit browser build.
     let chain = deployed_source(
-        "@export\ndef rep(k: int):\n    n = 2 ** k\n    return [len([] * n), len(n * ()), len('' * n), len(b'' * n), len(bytearray() * n)]\n\n@export\ndef big(k: int):\n    return len([1] * 2 ** k)\n",
+        "@export\ndef rep(k: int):\n    n = 2 ** k\n    return [len([] * n), len(n * ()), len('' * n), len(b'' * n), len(bytearray() * n)]\n\n@export\ndef big(k: int):\n    return len([1] * 2 ** k)\n\n@export\ndef zeros(k: int):\n    return len(bytes(2 ** k))\n",
     );
     let call = |function: &str, k: u32| {
         parsed(
@@ -646,6 +646,10 @@ fn repeating_an_empty_sequence_is_empty_at_any_count() {
         assert_eq!(
             call("big", k)["error"],
             "sequence repetition exceeds the maximum allowed allocation size"
+        );
+        assert_eq!(
+            call("zeros", k)["error"],
+            "bytes() exceeds the maximum allowed allocation size"
         );
     }
 }

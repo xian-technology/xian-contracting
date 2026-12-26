@@ -253,13 +253,14 @@ impl VmInstance {
                 if size.sign() == Sign::Minus {
                     return Err(VmExecutionError::new("negative count"));
                 }
-                let size = bigint_to_usize(size, &format!("{name}() size"))?;
-                if size > MAX_BINARY_ALLOCATION_BYTES {
-                    return Err(VmExecutionError::new(format!(
-                        "{name}() exceeds the maximum allowed allocation size"
-                    )));
-                }
-                Ok(construct(vec![0; size]))
+                size.to_usize()
+                    .filter(|size| *size <= MAX_BINARY_ALLOCATION_BYTES)
+                    .map(|size| construct(vec![0; size]))
+                    .ok_or_else(|| {
+                        VmExecutionError::new(format!(
+                            "{name}() exceeds the maximum allowed allocation size"
+                        ))
+                    })
             }
             [_] => Ok(construct(
                 self.collect_iterable(&shared_args[0], host)?

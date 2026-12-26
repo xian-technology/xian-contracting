@@ -24,6 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   milliseconds for little chi, and many of them could fill a node's memory. It
   now counts towards the memory limit of a transaction.
 - A `ForeignHash` can be read through another name, for example a parameter.
+- `bytes(n)` with a very large `n` fails with the same text in the browser and
+  on a node.
 
 ## 0.4.0 - 2026-12-25
 
