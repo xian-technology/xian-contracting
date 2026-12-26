@@ -25,6 +25,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   now counts towards the memory limit of a transaction.
 - `Hash.all()` stays fast after a transaction has written many entries.
 - A `ForeignHash` can be read through another name, for example a parameter.
+- An exported function can use types like `list[tuple[str, int]]`. Each position
+  of the tuple has its own type. Every value was refused before.
 - `bytes(n)` with a very large `n` fails with the same text in the browser and
   on a node.
 

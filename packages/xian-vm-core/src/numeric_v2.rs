@@ -309,11 +309,10 @@ fn promote_resolved(
         ("list", VmValue::List(items))
         | ("set", VmValue::Set(items))
         | ("frozenset", VmValue::FrozenSet(items))
-        | ("tuple", VmValue::Tuple(items))
-            if t.args.len() == 1 =>
-        {
-            promote_sequence(items, t)
-        }
+        | ("tuple", VmValue::Tuple(items)) => match t.item_types(items.len()) {
+            Some(types) => promote_sequence(items, types, t),
+            None => Err(typecheck_error("ABI value", t, value)),
+        },
         ("dict", VmValue::Dict(entries)) if t.args.len() == 2 => {
             // A shared member is visited once for every path to it.
             crate::work_meter::count(entries.len() as u64)?;
@@ -333,15 +332,17 @@ fn promote_resolved(
     }
 }
 
-fn promote_sequence(
+fn promote_sequence<'a>(
     items: &[VmValue],
+    types: impl Iterator<Item = &'a TypeAnnotation>,
     t: &TypeAnnotation,
 ) -> Result<Option<VmValue>, VmExecutionError> {
     crate::work_meter::count(items.len() as u64)?;
     let mut changed = false;
     let items = items
         .iter()
-        .map(|i| promoted_item(i, &t.args[0], &mut changed))
+        .zip(types)
+        .map(|(item, annotation)| promoted_item(item, annotation, &mut changed))
         .collect::<Result<Vec<_>, _>>()?;
     if !changed {
         return Ok(None);

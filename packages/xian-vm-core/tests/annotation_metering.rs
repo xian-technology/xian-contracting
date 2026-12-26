@@ -93,6 +93,49 @@ fn every_visited_member_is_charged() {
     }
 }
 
+/// `take` and `give` are bound to `annotation`; `value` is a tuple or holds one.
+fn bound(decorator: &str, annotation: &str, value: &str) -> [Result<(), String>; 2] {
+    ["take", "give"].map(|function| {
+        let source = format!(
+            "{decorator}\ndef take(x: {annotation}):\n    return 1\n\n\
+             {decorator}\ndef give(x: Any) -> {annotation}:\n    return x\n\n\
+             @export\ndef go(n: int):\n    {function}({value})\n    return 1\n"
+        );
+        call(&source, 0).0.map(drop).map_err(|e| e.to_string())
+    })
+}
+
+#[test]
+fn a_tuple_annotation_gives_each_position_its_type() {
+    for decorator in ["@export", "@export(typecheck=True)"] {
+        for (annotation, value) in [
+            ("list[tuple[str, int]]", "[('a', 1), ('b', 2)]"),
+            ("list[tuple[int, str]]", "[(1, 'a')]"),
+            ("list[tuple[str, bool]]", "[('a', True)]"),
+            ("dict[str, tuple[decimal, str, int]]", "{'a': (1, 'b', 2)}"),
+            // One type stands for every item, as for `*args: T`.
+            ("list[tuple[int]]", "[(1, 2, 3)]"),
+        ] {
+            let case = format!("{decorator} {annotation}");
+            assert_eq!(
+                bound(decorator, annotation, value),
+                [Ok(()), Ok(())],
+                "{case}"
+            );
+        }
+        for (annotation, value) in [
+            ("list[tuple[str, int]]", "[(1, 'a')]"),
+            ("list[tuple[str, int]]", "[('a',)]"),
+            ("list[tuple[str, int]]", "[('a', 1, 1)]"),
+            ("list[tuple[int]]", "[(1, 'a')]"),
+        ] {
+            let results = bound(decorator, annotation, value);
+            let case = format!("{decorator} {annotation} {value} {results:?}");
+            assert!(results.iter().all(Result::is_err), "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_refused_member_is_named_by_its_path() {
     let source = "@export(typecheck=True)\ndef take(x: dict[str, list[str]]):\n    return 1\n\n\

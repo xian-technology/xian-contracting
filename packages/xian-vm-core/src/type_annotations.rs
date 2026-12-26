@@ -19,6 +19,13 @@ impl TypeAnnotation {
         }
     }
 
+    /// The type of each of `count` items: the only type, or the one at the
+    /// position of the item in `tuple[A, B]`. `None` when they do not fit.
+    pub(super) fn item_types(&self, count: usize) -> Option<impl Iterator<Item = &Self>> {
+        let fits = self.args.len() == 1 || (self.base == "tuple" && self.args.len() == count);
+        fits.then(|| self.args.iter().cycle().take(count))
+    }
+
     fn source(&self) -> String {
         if self.args.is_empty() {
             return self.base.clone();
@@ -325,7 +332,7 @@ fn check_resolved(
         ("list", VmValue::List(items))
         | ("tuple", VmValue::Tuple(items))
         | ("set", VmValue::Set(items))
-        | ("frozenset", VmValue::FrozenSet(items)) => check_items(items, annotation, label),
+        | ("frozenset", VmValue::FrozenSet(items)) => check_items(value, items, annotation, label),
         ("dict", VmValue::Dict(entries)) => check_entries(entries, annotation, label),
         (
             "bool" | "int" | "decimal" | "float" | "str" | "bytes" | "bytearray"
@@ -341,15 +348,19 @@ fn check_resolved(
 }
 
 fn check_items(
+    value: &VmValue,
     items: &[VmValue],
     annotation: &TypeAnnotation,
     label: &dyn Fn() -> String,
 ) -> Result<(), VmExecutionError> {
-    let Some(member) = annotation.args.first() else {
+    if annotation.args.is_empty() {
         return Ok(());
+    }
+    let Some(types) = annotation.item_types(items.len()) else {
+        return Err(typecheck_error(&label(), annotation, value));
     };
     crate::work_meter::count(items.len() as u64)?;
-    for (index, item) in items.iter().enumerate() {
+    for (index, (item, member)) in items.iter().zip(types).enumerate() {
         check_typed_value(item, member, &|| format!("{}[{index}]", label()))?;
     }
     Ok(())
