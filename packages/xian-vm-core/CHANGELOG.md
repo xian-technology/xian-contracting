@@ -27,6 +27,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A `ForeignHash` can be read through another name, for example a parameter.
 - An exported function can use types like `list[tuple[str, int]]`. Each position
   of the tuple has its own type. Every value was refused before.
+- A node that finds a chain made for another release of the same protocol asks
+  for that release. It named the protocol the node already had.
 - `bytes(n)` with a very large `n` fails with the same text in the browser and
   on a node.
 

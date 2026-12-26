@@ -427,8 +427,8 @@ impl Schedule {
         } else if table.iter().any(|known| known.id == protocol) {
             format!(
                 "the chain runs protocol {protocol} from height {} with components this build \
-                 does not implement; this build supports protocols {supported}; install a \
-                 release that supports protocol {protocol}",
+                 does not implement; this build has its own components for protocols \
+                 {supported}; install the release this chain was made for",
                 entry.from_height
             )
         } else {

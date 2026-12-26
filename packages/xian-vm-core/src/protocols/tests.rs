@@ -295,7 +295,8 @@ fn a_build_runs_a_height_only_under_a_protocol_it_implements_exactly() {
     assert_eq!(
         mislabelled.protocol_in(200, TABLE).unwrap_err().to_string(),
         "the chain runs protocol 2 from height 200 with components this build does not \
-         implement; this build supports protocols 1, 2; install a release that supports protocol 2"
+         implement; this build has its own components for protocols 1, 2; install the release \
+         this chain was made for"
     );
     assert_eq!(
         schedule
