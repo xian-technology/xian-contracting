@@ -477,10 +477,27 @@ pub trait VmHost {
     }
 }
 
+/// What a declaration gives for an entry that holds nothing. The heap holds
+/// it, so it counts towards the transaction's memory; a contract gets copies.
+#[derive(Debug, Clone, PartialEq)]
+struct DefaultValue(VmValue);
+
+impl DefaultValue {
+    const NONE: Self = Self(VmValue::None);
+
+    fn declared(value: &VmValue, heap: &crate::heap::VmHeap) -> Result<Self, VmExecutionError> {
+        Ok(Self(heap.capture(value.detached()?)?))
+    }
+
+    fn copy(&self) -> Result<VmValue, VmExecutionError> {
+        self.0.detached()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct VariableState {
     value_type: Option<VmValue>,
-    default_value: VmValue,
+    default_value: DefaultValue,
     value: Option<VmValue>,
     foreign_key: Option<String>,
     snapshot_local: bool,
@@ -490,34 +507,63 @@ struct VariableState {
 impl VariableState {
     /// A pending deletion reads like an absent key. Keep the tombstone
     /// itself for snapshots, foreign reads and commit.
-    fn read(&self) -> VmValue {
+    fn read(&self) -> Result<VmValue, VmExecutionError> {
         match &self.value {
-            None | Some(VmValue::None) => self.default_value.clone(),
-            Some(value) => value.clone(),
+            None | Some(VmValue::None) => self.default_value.copy(),
+            Some(value) => Ok(value.clone()),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 struct HashState {
-    default_value: VmValue,
+    default_value: DefaultValue,
     entries: HashMap<String, VmValue>,
     foreign_key: Option<String>,
     snapshot_local: bool,
     dirty_entries: HashSet<String>,
 }
 
+impl HashState {
+    /// What is known of another contract's hash. Only the declaration of its
+    /// owner has a default value.
+    fn foreign() -> Self {
+        Self {
+            default_value: DefaultValue::NONE,
+            entries: HashMap::new(),
+            foreign_key: None,
+            snapshot_local: false,
+            dirty_entries: HashSet::new(),
+        }
+    }
+
+    /// The value at `key`, which now holds `loaded` if anything was loaded. A
+    /// deleted entry reads like an absent one.
+    fn refreshed(
+        &mut self,
+        key: String,
+        loaded: Option<VmValue>,
+    ) -> Result<VmValue, VmExecutionError> {
+        let entry = match loaded {
+            Some(value) => Some(self.entries.entry(key).insert_entry(value).into_mut()),
+            None => self.entries.get_mut(&key),
+        };
+        match entry.as_deref() {
+            None | Some(VmValue::None) => self.default_value.copy(),
+            Some(value) => Ok(value.clone()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct VmVariableSnapshot {
     pub binding: String,
-    pub default_value: VmValue,
     pub value: Option<VmValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VmHashSnapshot {
     pub binding: String,
-    pub default_value: VmValue,
     pub entries: HashMap<String, VmValue>,
 }
 
@@ -674,6 +720,7 @@ impl VmInstance {
         Ok(())
     }
 
+
     /// Evaluate an expression of the module itself (a declaration or default).
     /// Its names resolve through the module's globals; it binds none of its
     /// own, so no scope copy is needed.
@@ -727,7 +774,6 @@ impl VmInstance {
                 .filter(|(_, state)| state.snapshot_local && state.dirty)
                 .map(|(binding, state)| VmVariableSnapshot {
                     binding: binding.clone(),
-                    default_value: state.default_value.clone(),
                     value: state.value.clone(),
                 })
                 .collect(),
@@ -737,7 +783,6 @@ impl VmInstance {
                 .filter(|(_, state)| state.snapshot_local)
                 .map(|(binding, state)| VmHashSnapshot {
                     binding: binding.clone(),
-                    default_value: state.default_value.clone(),
                     entries: state
                         .entries
                         .iter()
@@ -762,7 +807,7 @@ impl VmInstance {
             .and_modify(|state| state.value = Some(value.clone()))
             .or_insert(VariableState {
                 value_type: None,
-                default_value: VmValue::None,
+                default_value: DefaultValue::NONE,
                 value: Some(value),
                 foreign_key: None,
                 snapshot_local: false,
@@ -770,29 +815,10 @@ impl VmInstance {
             });
     }
 
-    pub fn get_variable(&self, binding: &str) -> Option<VmValue> {
-        self.variables.get(binding).map(VariableState::read)
-    }
-
     pub fn peek_variable_value(&self, binding: &str) -> Option<VmValue> {
         self.variables
             .get(binding)
             .and_then(|state| state.value.clone())
-    }
-
-    pub fn get_hash_value(
-        &self,
-        binding: &str,
-        key: &VmValue,
-    ) -> Result<Option<VmValue>, VmExecutionError> {
-        let normalized = normalize_hash_key(key)?;
-        Ok(self.hashes.get(binding).map(|state| {
-            state
-                .entries
-                .get(&normalized)
-                .cloned()
-                .unwrap_or_else(|| state.default_value.clone())
-        }))
     }
 
     pub fn peek_hash_entry(
@@ -942,6 +968,14 @@ impl VmInstance {
         }
     }
 
+    fn declared_default(
+        &self,
+        options: &HashMap<String, VmValue>,
+    ) -> Result<DefaultValue, VmExecutionError> {
+        let value = options.get("default_value").unwrap_or(&VmValue::None);
+        DefaultValue::declared(value, &self.heap)
+    }
+
     fn build_variable_state(
         &mut self,
         _binding: &str,
@@ -956,15 +990,11 @@ impl VmInstance {
         } else {
             None
         };
-        let default_value = options
-            .get("default_value")
-            .cloned()
-            .unwrap_or(VmValue::None);
         Ok(VariableState {
             value_type: options
                 .get("t")
                 .and_then(storage_declarations::variable_type),
-            default_value: default_value.detached()?,
+            default_value: self.declared_default(&options)?,
             value: None,
             foreign_key,
             snapshot_local: storage_type == "Variable",
@@ -986,12 +1016,8 @@ impl VmInstance {
         } else {
             None
         };
-        let default_value = options
-            .get("default_value")
-            .cloned()
-            .unwrap_or(VmValue::None);
         Ok(HashState {
-            default_value: default_value.detached()?,
+            default_value: self.declared_default(&options)?,
             entries: HashMap::new(),
             foreign_key,
             snapshot_local: storage_type == "Hash",
@@ -1276,7 +1302,7 @@ mod tests {
         instance.hashes.insert(
             "indexes".to_owned(),
             HashState {
-                default_value: vm_int(0),
+                default_value: DefaultValue(vm_int(0)),
                 entries: HashMap::new(),
                 foreign_key: None,
                 snapshot_local: true,
@@ -2000,16 +2026,16 @@ mod tests {
             .expect("transfer should execute");
 
         assert_eq!(result, vm_int(5));
-        assert_eq!(instance.get_variable("metadata"), Some(vm_int(1234)));
+        assert_eq!(instance.peek_variable_value("metadata"), Some(vm_int(1234)));
         assert_eq!(
             instance
-                .get_hash_value("balances", &VmValue::String("alice".to_owned()))
+                .peek_hash_entry("balances", &VmValue::String("alice".to_owned()))
                 .expect("alice balance should exist"),
             Some(vm_int(15))
         );
         assert_eq!(
             instance
-                .get_hash_value("balances", &VmValue::String("bob".to_owned()))
+                .peek_hash_entry("balances", &VmValue::String("bob".to_owned()))
                 .expect("bob balance should exist"),
             Some(vm_int(5))
         );

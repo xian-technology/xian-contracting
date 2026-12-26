@@ -20,7 +20,7 @@ impl VmInstance {
         } else if state.value.is_none() {
             state.value = host.read_variable(module_name, binding)?;
         }
-        let value = state.read();
+        let value = state.read()?;
         charge_storage_read(host, &storage_key, &value)?;
         Ok(value)
     }
@@ -34,9 +34,12 @@ impl VmInstance {
         if let Some(value) = host.read_variable(&contract, &binding)? {
             self.set_foreign_variable(&contract, &binding, value);
         }
-        let value = self.variables.get(&key).map_or(VmValue::None, |state| {
-            state.value.as_ref().unwrap_or(&state.default_value).clone()
-        });
+        // Only the owner's declaration has a default value.
+        let value = self
+            .variables
+            .get(&key)
+            .and_then(|state| state.value.clone());
+        let value = value.unwrap_or(VmValue::None);
         charge_storage_read(host, &variable_storage_key(&contract, &binding), &value)?;
         Ok(value)
     }
@@ -74,80 +77,44 @@ impl VmInstance {
         key: &VmValue,
         host: &mut dyn VmHost,
     ) -> Result<VmValue, VmExecutionError> {
+        let unknown = || VmExecutionError::new(format!("unknown hash binding '{binding}'"));
         let storage_key = normalize_hash_key(key)?;
-        let module_name = self.module.module_name.clone();
-        let (foreign_key, default_value, current_entry) = {
-            let state = self.hashes.get(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown hash binding '{binding}'"))
-            })?;
-            (
-                state.foreign_key.clone(),
-                state.default_value.clone(),
-                state.entries.get(&storage_key).cloned(),
-            )
+        let state = self.hashes.get(binding).ok_or_else(unknown)?;
+        if let Some(foreign_key) = state.foreign_key.clone() {
+            return self.foreign_hash_get(foreign_key, key, storage_key, host);
+        }
+        let cached = state.entries.contains_key(&storage_key);
+        let module_name = &self.module.module_name;
+        let full_storage_key = hash_storage_key(module_name, binding, key)?;
+        let loaded = match host.read_recorded_storage_write(&full_storage_key)? {
+            Some(value) => Some(value),
+            None if cached => None,
+            None => host
+                .read_hash(module_name, binding, &key.detached()?)?
+                .map(|value| value.storage_value())
+                .transpose()?,
         };
-        if let Some(foreign_key) = foreign_key {
-            let (foreign_contract, foreign_binding) = split_foreign_storage_key(&foreign_key)?;
-            let loaded = host.read_hash(&foreign_contract, &foreign_binding, &key.detached()?)?;
-            let foreign = self.hashes.entry(foreign_key).or_insert_with(|| HashState {
-                default_value: VmValue::None,
-                entries: HashMap::new(),
-                foreign_key: None,
-                snapshot_local: false,
-                dirty_entries: HashSet::new(),
-            });
-            if let Some(value) = loaded {
-                foreign.entries.insert(storage_key.clone(), value);
-            }
-            let value = foreign
-                .entries
-                .get(&storage_key)
-                .cloned()
-                .unwrap_or_else(|| foreign.default_value.clone());
-            charge_storage_read(
-                host,
-                &hash_storage_key(&foreign_contract, &foreign_binding, key)?,
-                &value,
-            )?;
-            return Ok(value);
-        }
-        let full_storage_key = hash_storage_key(&module_name, binding, key)?;
-        if let Some(value) = host.read_recorded_storage_write(&full_storage_key)? {
-            let state = self.hashes.get_mut(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown hash binding '{binding}'"))
-            })?;
-            state.entries.insert(storage_key.clone(), value.clone());
-            let value = if matches!(value, VmValue::None) {
-                default_value
-            } else {
-                value
-            };
-            charge_storage_read(host, &full_storage_key, &value)?;
-            return Ok(value);
-        }
-        if current_entry.is_none() {
-            let loaded = host.read_hash(&module_name, binding, &key.detached()?)?;
-            let state = self.hashes.get_mut(binding).ok_or_else(|| {
-                VmExecutionError::new(format!("unknown hash binding '{binding}'"))
-            })?;
-            if let Some(value) = loaded {
-                state
-                    .entries
-                    .insert(storage_key.clone(), value.storage_value()?);
-            }
-            let value = state
-                .entries
-                .get(&storage_key)
-                .filter(|value| !matches!(value, VmValue::None))
-                .cloned()
-                .unwrap_or_else(|| state.default_value.clone());
-            charge_storage_read(host, &full_storage_key, &value)?;
-            return Ok(value);
-        }
-        let value = current_entry
-            .filter(|value| !matches!(value, VmValue::None))
-            .unwrap_or(default_value);
+        let state = self.hashes.get_mut(binding).ok_or_else(unknown)?;
+        let value = state.refreshed(storage_key, loaded)?;
         charge_storage_read(host, &full_storage_key, &value)?;
+        Ok(value)
+    }
+
+    fn foreign_hash_get(
+        &mut self,
+        foreign_key: String,
+        key: &VmValue,
+        storage_key: String,
+        host: &mut dyn VmHost,
+    ) -> Result<VmValue, VmExecutionError> {
+        let (contract, binding) = split_foreign_storage_key(&foreign_key)?;
+        let loaded = host.read_hash(&contract, &binding, &key.detached()?)?;
+        let value = self
+            .hashes
+            .entry(foreign_key)
+            .or_insert_with(HashState::foreign)
+            .refreshed(storage_key, loaded)?;
+        charge_storage_read(host, &hash_storage_key(&contract, &binding, key)?, &value)?;
         Ok(value)
     }
 
@@ -186,13 +153,10 @@ impl VmInstance {
         };
 
         let scanned = host.scan_hash_entries_metered(&scan_contract, &scan_binding, &prefix)?;
-        let state = self.hashes.entry(state_key).or_insert_with(|| HashState {
-            default_value: VmValue::None,
-            entries: HashMap::new(),
-            foreign_key: None,
-            snapshot_local: false,
-            dirty_entries: HashSet::new(),
-        });
+        let state = self
+            .hashes
+            .entry(state_key)
+            .or_insert_with(HashState::foreign);
         let mut ordered = scanned
             .into_iter()
             .collect::<std::collections::BTreeMap<_, _>>();

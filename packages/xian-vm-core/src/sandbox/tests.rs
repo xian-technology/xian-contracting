@@ -589,16 +589,12 @@ fn deployed_source(source: &str) -> Sandbox {
     chain
 }
 
+fn call_probe(chain: &Sandbox, function: &str, kwargs: Value) -> Value {
+    call_with(chain, function, kwargs, json!({"contract": "con_probe"}))
+}
+
 fn chi_of(chain: &Sandbox, function: &str, kwargs: Value) -> u64 {
-    let outcome = parsed(
-        &chain
-            .call(
-                &json!({"sender": "alice", "contract": "con_probe", "function": function,
-                        "kwargs": kwargs, "environment": environment()})
-                .to_string(),
-            )
-            .unwrap(),
-    );
+    let outcome = call_probe(chain, function, kwargs);
     assert_eq!(outcome["status"], 0, "{outcome}");
     outcome["chi_used"].as_u64().unwrap()
 }
@@ -793,4 +789,59 @@ fn a_block_charges_the_base_chi_of_its_protocol() {
     let (status, refused) = chi_under(&P1.rules, "missing");
     assert_eq!(status, 1);
     assert_eq!(chi_under(&TEST_P2.rules, "missing"), (1, refused + 1));
+}
+
+const BIG_DEFAULT: &str = r#"
+big = [1] * 20000
+h = Hash(default_value=big)
+v = Variable(default_value=big)
+big.append(2)
+@export
+def reads(n: int):
+    h['a'] = 1
+    for i in range(n):
+        h['a']
+@export
+def defaults():
+    first = h['b']
+    first.append(3)
+    v.get().append(3)
+    return [len(first), len(h['b']), len(v.get()), len(big)]
+"#;
+
+#[test]
+fn a_read_does_not_copy_a_default_it_does_not_return() {
+    let chain = deployed_source(BIG_DEFAULT);
+    let elapsed = |reads: u64| {
+        let started = std::time::Instant::now();
+        chi_of(&chain, "reads", json!({"n": reads}));
+        started.elapsed()
+    };
+    let (none, many) = (elapsed(0), elapsed(2_000));
+    assert!(
+        many < 4 * none + std::time::Duration::from_millis(300),
+        "{none:?} {many:?}"
+    );
+}
+
+#[test]
+fn a_contract_gets_copies_of_a_declared_default() {
+    let chain = deployed_source(BIG_DEFAULT);
+    let outcome = call_probe(&chain, "defaults", json!({}));
+    assert_eq!(outcome["result"], "[20001,20000,20000,20001]", "{outcome}");
+}
+
+#[test]
+fn declared_defaults_count_towards_the_memory_limit() {
+    let declarations: String = (0..30)
+        .map(|index| format!("h{index} = Hash(default_value=big)\n"))
+        .collect();
+    let chain = deployed_source(&format!(
+        "big = [1] * 60000\n{declarations}\n@export\ndef go():\n    return 1\n"
+    ));
+    let outcome = call_probe(&chain, "go", json!({}));
+    assert_eq!(
+        outcome["error"], "VM heap allocation limit exceeded",
+        "{outcome}"
+    );
 }
