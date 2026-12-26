@@ -573,20 +573,38 @@ fn an_import_cycle_cannot_run() {
     );
 }
 
+/// What deploying `source` as `con_probe` gives.
+fn deploy_probe(chain: &Sandbox, source: &str) -> Value {
+    let request = json!({"sender": "alice", "name": "con_probe", "source": source,
+                         "constructor_args": {}, "environment": environment()});
+    parsed(&chain.deploy(&request.to_string()).unwrap())
+}
+
 /// A chain holding `source` as `con_probe`.
 fn deployed_source(source: &str) -> Sandbox {
     let chain = chain();
-    let deployed = parsed(
-        &chain
-            .deploy(
-                &json!({"sender": "alice", "name": "con_probe", "source": source,
-                        "constructor_args": {}, "environment": environment()})
-                .to_string(),
-            )
-            .unwrap(),
-    );
+    let deployed = deploy_probe(&chain, source);
     assert_eq!(deployed["status"], 0, "{deployed}");
     chain
+}
+
+#[test]
+fn a_contract_that_cannot_load_is_not_deployed() {
+    // Every call loads the module first, so such a contract could never run.
+    let chain = chain();
+    let export = "\n@export\ndef ping():\n    return 1\n";
+    let refused = deploy_probe(&chain, &format!("rate = 1 // 0\n{export}"));
+    assert_eq!(refused["status"], 1, "{refused}");
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("contract module failed to load"), "{error}");
+    assert!(error.contains("division by zero"), "{error}");
+    assert_eq!(parsed(&chain.contracts()), json!(["submission"]));
+    // The name stays free. Loading a contract it only names is not needed.
+    let accepted = deploy_probe(
+        &chain,
+        &format!("import con_later\nrate = 1 // 1\n{export}"),
+    );
+    assert_eq!(accepted["status"], 0, "{accepted}");
 }
 
 fn call_probe(chain: &Sandbox, function: &str, kwargs: Value) -> Value {
@@ -867,12 +885,11 @@ fn declared_defaults_count_towards_the_memory_limit() {
     let declarations: String = (0..30)
         .map(|index| format!("h{index} = Hash(default_value=big)\n"))
         .collect();
-    let chain = deployed_source(&format!(
-        "big = [1] * 60000\n{declarations}\n@export\ndef go():\n    return 1\n"
-    ));
-    let outcome = call_probe(&chain, "go", json!({}));
-    assert_eq!(
-        outcome["error"], "VM heap allocation limit exceeded",
+    let source = format!("big = [1] * 60000\n{declarations}\n@export\ndef go():\n    return 1\n");
+    let outcome = deploy_probe(&chain(), &source);
+    let error = outcome["error"].as_str().unwrap_or_default();
+    assert!(
+        error.ends_with("VM heap allocation limit exceeded"),
         "{outcome}"
     );
 }

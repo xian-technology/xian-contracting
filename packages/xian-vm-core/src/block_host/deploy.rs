@@ -1,10 +1,11 @@
 //! Contract deployment (`contract.deploy`, which only submission may call): the
 //! deployment is charged by its source size, then the source is
 //! compiled with the linked compiler's `compile_contract_source`, the module
-//! checked, its constructor run in a nested execution over this host and the
-//! transaction's budget, and the contract's metadata and
-//! the constructor's effects staged. Every failure reads as the Python
-//! host's; revision 14 defines the rest: any contract name that is not a
+//! checked, then loaded and its constructor run in a nested execution over
+//! this host and the transaction's budget, and the contract's metadata and
+//! the constructor's effects staged. A module that cannot load is refused,
+//! with or without a constructor: no call could ever run it. Every failure
+//! reads as the Python host's; revision 14 defines the rest: any contract name that is not a
 //! string is refused as an empty one, constructor arguments reach the
 //! constructor as the VM values they are (a dict with string keys), the
 //! deployment's actors must be strings, and a constructor exception whose
@@ -114,7 +115,7 @@ impl BlockHost<'_> {
         }
         let artifacts = self.deployment_artifacts(&deployment.name, &deployment.code)?;
         let actors = self.actors(&deployment)?;
-        let events = self.run_constructor(&artifacts, &deployment, &actors, storage)?;
+        let events = self.initialize(&artifacts, &deployment, &actors, storage)?;
         self.stage_deployment(&artifacts, &deployment.owner, actors, events)?;
         Ok(VmValue::None)
     }
@@ -209,46 +210,47 @@ impl BlockHost<'_> {
         })
     }
 
-    /// `_run_constructor`: the constructor's writes and events. While it
-    /// runs, the new module is the contract's IR for every module load
-    /// (not for `contract.exists` or `code_hash`); a failure takes it back.
-    fn run_constructor(
+    /// Load the module and run its constructor, if it has one: their writes
+    /// and events. Meanwhile the new module is the contract's IR for every
+    /// module load (not for `contract.exists` or `code_hash`); a failure
+    /// takes it back.
+    fn initialize(
         &mut self,
         artifacts: &Artifacts,
         deployment: &Deployment,
         actors: &Actors,
         storage: &mut BTreeMap<String, VmValue>,
     ) -> Result<Vec<VmEvent>, VmExecutionError> {
-        let Some(construct) = &artifacts.construct else {
-            return Ok(Vec::new());
+        let constructor = match &artifacts.construct {
+            Some(name) => Some((
+                name.as_str(),
+                self.constructor_kwargs(&deployment.constructor_args)?,
+            )),
+            None => None,
         };
-        let kwargs = self.constructor_kwargs(&deployment.constructor_args)?;
         let context = self.constructor_context(artifacts, deployment, actors)?;
         validate_bundle_module(&artifacts.module, &artifacts.name).map_err(host_runtime_error)?;
         self.constructing.insert(
             artifacts.name.clone(),
             Ir::of(Some(VmValue::String(artifacts.ir.clone()))),
         );
-        let outcome = self.execute_constructor(
-            artifacts,
-            construct,
-            kwargs,
-            context,
-            std::mem::take(storage),
-        );
+        let outcome = self.execute_module(artifacts, constructor, context, std::mem::take(storage));
         self.constructing.remove(&artifacts.name);
-        let (writes, events) = self.constructor_outcome(outcome)?;
+        let step = match &artifacts.construct {
+            Some(_) => "contract constructor failed",
+            None => "contract module failed to load",
+        };
+        let (writes, events) = self.module_outcome(step, outcome)?;
         *storage = writes;
         Ok(events)
     }
 
-    /// `_execute_constructor`: a nested execution over this host that
-    /// charges the transaction's budget.
-    fn execute_constructor(
+    /// A nested execution over this host that charges the transaction's
+    /// budget: the constructor's call, or the load alone without one.
+    fn execute_module(
         &mut self,
         artifacts: &Artifacts,
-        construct: &str,
-        kwargs: Vec<(String, VmValue)>,
+        constructor: Option<(&str, Vec<(String, VmValue)>)>,
         context: VmExecutionContext,
         storage: BTreeMap<String, VmValue>,
     ) -> ExecutionOutcome {
@@ -262,14 +264,19 @@ impl BlockHost<'_> {
         // Transfer one overlay down the call stack and back. A separate
         // host-staged copy would overwrite the caller's later updates.
         executor.storage_overlay = storage;
-        executor.execute_entry(&artifacts.name, construct, Vec::new(), kwargs, context)
+        match constructor {
+            Some((name, kwargs)) => {
+                executor.execute_entry(&artifacts.name, name, Vec::new(), kwargs, context)
+            }
+            None => executor.load_entry(&artifacts.name, context),
+        }
     }
 
-    /// The constructor's cost counts for the transaction whatever its
-    /// outcome; a failure fails the deployment with the constructor's
-    /// exception.
-    fn constructor_outcome(
+    /// The execution's cost counts for the transaction whatever its outcome;
+    /// a failure of `step` fails the deployment with its exception.
+    fn module_outcome(
         &mut self,
+        step: &str,
         mut outcome: ExecutionOutcome,
     ) -> Result<(BTreeMap<String, VmValue>, Vec<VmEvent>), VmExecutionError> {
         self.charges.add_raw(outcome.stats.raw_cost);
@@ -282,7 +289,7 @@ impl BlockHost<'_> {
             VmValue::String(text) => text.clone(),
             other => other.python_repr(),
         };
-        let error = host_runtime_error(format!("contract constructor failed: {text}"));
+        let error = host_runtime_error(format!("{step}: {text}"));
         let Some(exception) = outcome.exception else {
             return Err(error);
         };

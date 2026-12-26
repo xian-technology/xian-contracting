@@ -225,15 +225,35 @@ impl<H: HostServices> BundleExecutor<H> {
         kwargs: Vec<(String, VmValue)>,
         context: VmExecutionContext,
     ) -> ExecutionOutcome {
+        self.execute(entry_module, |executor| {
+            executor.execute_call(entry_module, function_name, args, kwargs, context)
+        })
+    }
+
+    /// Load `module` as its first call would, without calling anything.
+    pub(crate) fn load_entry(
+        &mut self,
+        module: &str,
+        context: VmExecutionContext,
+    ) -> ExecutionOutcome {
+        self.execute(module, |executor| {
+            executor.instantiate_module(module, &context)?;
+            Ok(VmValue::None)
+        })
+    }
+
+    fn execute(
+        &mut self,
+        entry_module: &str,
+        run: impl FnOnce(&mut Self) -> Result<VmValue, VmExecutionError>,
+    ) -> ExecutionOutcome {
         let _work = crate::work_meter::Isolation::charging(self.meter.work_budget());
         let execution = (|| -> Result<VmValue, VmExecutionError> {
             self.meter.charge_transaction_bytes()?;
             self.meter
                 .charge_execution_cost(crate::VM_GAS_CALL_DISPATCH)?;
             self.meter.begin_contract_metering(entry_module);
-            let result = self
-                .execute_call(entry_module, function_name, args, kwargs, context)
-                .and_then(|value| value.external_value());
+            let result = run(self).and_then(|value| value.external_value());
             // Copying the result out is element work of this transaction.
             let charged = crate::work_meter::flush(self);
             let result = result?;

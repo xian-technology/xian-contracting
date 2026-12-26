@@ -13,6 +13,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A `Hash` entry costs the same in every form. Reading or writing it through
   another name, or writing it in a swap, a chained assignment or a loop, cost
   too little.
+- A contract whose code outside its functions fails is refused when it is
+  submitted, also without a constructor. It was accepted before, and then every
+  call of it failed. Submitting a contract without a constructor costs a few chi
+  more.
 
 ### Fixed
 
