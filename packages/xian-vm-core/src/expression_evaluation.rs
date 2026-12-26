@@ -15,11 +15,12 @@ impl VmInstance {
             })
             .unwrap_or(value);
         let value = if let VmValue::StorageRef(reference) = &value {
-            if reference.storage_type != "Hash" {
+            if !matches!(reference.storage_type.as_str(), "Hash" | "ForeignHash") {
                 return Err(VmExecutionError::new(
                     "storage value does not support indexing",
                 ));
             }
+            host.charge_execution_cost(VM_GAS_EXPR_STORAGE_GET)?;
             self.hash_get(&reference.binding, index, host)?
         } else if let VmValue::ForeignStorageRef(reference) = &value {
             foreign_storage::read_hash(reference, index, host)?

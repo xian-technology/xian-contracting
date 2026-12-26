@@ -24,8 +24,9 @@ impl VmHost for Host {
     }
 }
 
-/// The fixed price of `h[k] = v`.
+/// The fixed prices of `h[k] = v` and `h[k]`.
 const WRITE: u64 = 5_120;
+const READ: u64 = 1_280;
 
 impl Host {
     /// How often the call paid `price`.
@@ -74,6 +75,15 @@ def direct():
         pass
     h['d'] = h['e'] = 9
     return [h['a'], h['b'], h['c'], h['d'], h['e']]
+
+def entries(source: Any):
+    return [source['a'], source['b']]
+
+@export
+def reads(through_a_name: bool):
+    if through_a_name:
+        return entries(h) + entries(theirs)
+    return [h['a'], h['b'], theirs['a'], theirs['b']]
 
 @export
 def loaded_copy():
@@ -133,6 +143,17 @@ fn every_entry_is_recorded_and_charged_in_target_order() {
     assert_eq!(host.recorded, keys);
     assert_eq!(host.charged, keys);
     assert_eq!(host.paid(WRITE), keys.len());
+}
+
+#[test]
+fn an_entry_reads_the_same_through_a_name() {
+    for through_a_name in [false, true] {
+        let (result, host) = call("reads", vec![VmValue::Bool(through_a_name)]);
+        let (zero, none) = (VmValue::Int(0.into()), VmValue::None);
+        let expected = vec![zero.clone(), zero, none.clone(), none];
+        assert_eq!(result, Ok(VmValue::List(expected)));
+        assert_eq!(host.paid(READ), 4, "through a name: {through_a_name}");
+    }
 }
 
 #[test]

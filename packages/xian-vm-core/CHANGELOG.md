@@ -10,8 +10,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Changed
 
-- Writing a `Hash` entry costs the same in every form. It cost too little in a
-  swap, a chained assignment or a loop, and through another name.
+- A `Hash` entry costs the same in every form. Reading or writing it through
+  another name, or writing it in a swap, a chained assignment or a loop, cost
+  too little.
 
 ### Fixed
 
@@ -22,6 +23,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A large `default_value` of a `Hash` or `Variable` could make each read take
   milliseconds for little chi, and many of them could fill a node's memory. It
   now counts towards the memory limit of a transaction.
+- A `ForeignHash` can be read through another name, for example a parameter.
 
 ## 0.4.0 - 2026-12-25
 
