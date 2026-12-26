@@ -8,34 +8,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
-### Changed
-
-- A `Hash` entry costs the same in every form. Reading or writing it through
-  another name, or writing it in a swap, a chained assignment or a loop, cost
-  too little.
-- A contract whose code outside its functions fails is refused when it is
-  submitted, also without a constructor. It was accepted before, and then every
-  call of it failed. Submitting a contract without a constructor costs a few chi
-  more.
-
-### Fixed
-
-- A contract with many globals and many statements outside its functions could
-  make each call of it take seconds for little chi.
-- A function called from a loop or a condition outside all functions sees the
-  names that statement has bound so far. It saw older values.
-- A large `default_value` of a `Hash` or `Variable` could make each read take
-  milliseconds for little chi, and many of them could fill a node's memory. It
-  now counts towards the memory limit of a transaction.
-- `Hash.all()` stays fast after a transaction has written many entries.
-- A `ForeignHash` can be read through another name, for example a parameter.
-- An exported function can use types like `list[tuple[str, int]]`. Each position
-  of the tuple has its own type. Every value was refused before.
-- A node that finds a chain made for another release of the same protocol asks
-  for that release. It named the protocol the node already had.
-- `bytes(n)` with a very large `n` fails with the same text in the browser and
-  on a node.
-
 ## 0.4.0 - 2026-12-25
 
 ### Added
@@ -63,6 +35,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - `@xian-tech/vm` is about 20% smaller to download.
 - A call no longer decodes the code of a contract that has not changed since
   the last call.
+- A `Hash` entry costs the same in every form. Reading or writing it through
+  another name, or writing it in a swap, a chained assignment or a loop, cost
+  too little.
+- A contract whose code outside its functions fails is refused when it is
+  submitted, also without a constructor. It was accepted before, and then every
+  call of it failed. Submitting a contract without a constructor costs a few chi
+  more.
 
 ### Fixed
 
@@ -78,3 +57,18 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A damaged database gives a storage error that names the key, instead of a
   crash.
 - Cached contracts take about a quarter of the memory.
+- A contract with many globals and many statements outside its functions could
+  make each call of it take seconds for little chi.
+- A function called from a loop or a condition outside all functions sees the
+  names that statement has bound so far. It saw older values.
+- A large `default_value` of a `Hash` or `Variable` could make each read take
+  milliseconds for little chi, and many of them could fill a node's memory. It
+  now counts towards the memory limit of a transaction.
+- `Hash.all()` stays fast after a transaction has written many entries.
+- A `ForeignHash` can be read through another name, for example a parameter.
+- An exported function can use types like `list[tuple[str, int]]`. Each position
+  of the tuple has its own type. Every value was refused before.
+- A node that finds a chain made for another release of the same protocol asks
+  for that release. It named the protocol the node already had.
+- `bytes(n)` with a very large `n` fails with the same text in the browser and
+  on a node.
