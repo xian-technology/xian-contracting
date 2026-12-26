@@ -23,6 +23,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A large `default_value` of a `Hash` or `Variable` could make each read take
   milliseconds for little chi, and many of them could fill a node's memory. It
   now counts towards the memory limit of a transaction.
+- `Hash.all()` stays fast after a transaction has written many entries.
 - A `ForeignHash` can be read through another name, for example a parameter.
 - `bytes(n)` with a very large `n` fails with the same text in the browser and
   on a node.

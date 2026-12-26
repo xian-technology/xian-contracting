@@ -554,11 +554,9 @@ impl<H: HostServices> VmHost for BundleExecutor<H> {
         let suffix_offset = base_key.len() + 1;
         let mut overlay = self
             .storage_overlay
-            .iter()
-            .filter(|(key, _)| key.starts_with(&full_prefix))
+            .range(full_prefix.clone()..)
+            .take_while(|(key, _)| key.starts_with(&full_prefix))
             .map(|(key, value)| (key[suffix_offset..].to_owned(), value.clone()))
-            .collect::<std::collections::BTreeMap<_, _>>()
-            .into_iter()
             .peekable();
         let mut entries = Vec::new();
         let mut budget = crate::storage_scan::ScanBudget::default();

@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use sha2::Digest as Sha2Digest;
 #[cfg(test)]
 use sha3::Sha3_256;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::str::FromStr;
 
@@ -518,7 +518,8 @@ impl VariableState {
 #[derive(Debug, Clone, PartialEq)]
 struct HashState {
     default_value: DefaultValue,
-    entries: HashMap<String, VmValue>,
+    /// In key order, so a scan reads only the entries under its prefix.
+    entries: BTreeMap<String, VmValue>,
     foreign_key: Option<String>,
     snapshot_local: bool,
     dirty_entries: HashSet<String>,
@@ -530,7 +531,7 @@ impl HashState {
     fn foreign() -> Self {
         Self {
             default_value: DefaultValue::NONE,
-            entries: HashMap::new(),
+            entries: BTreeMap::new(),
             foreign_key: None,
             snapshot_local: false,
             dirty_entries: HashSet::new(),
@@ -1026,7 +1027,7 @@ impl VmInstance {
         };
         Ok(HashState {
             default_value: self.declared_default(&options)?,
-            entries: HashMap::new(),
+            entries: BTreeMap::new(),
             foreign_key,
             snapshot_local: storage_type == "Hash",
             dirty_entries: HashSet::new(),
@@ -1311,7 +1312,7 @@ mod tests {
             "indexes".to_owned(),
             HashState {
                 default_value: DefaultValue(vm_int(0)),
-                entries: HashMap::new(),
+                entries: BTreeMap::new(),
                 foreign_key: None,
                 snapshot_local: true,
                 dirty_entries: HashSet::new(),

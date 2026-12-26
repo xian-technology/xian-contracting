@@ -795,6 +795,32 @@ fn a_block_charges_the_base_chi_of_its_protocol() {
     assert_eq!(chi_under(&TEST_P2.rules, "missing"), (1, refused + 1));
 }
 
+#[test]
+fn a_scan_does_not_walk_what_else_its_transaction_wrote() {
+    let chain = deployed_source(
+        r#"
+kept = Hash()
+@export
+def scan(writes: int, scans: int):
+    for i in range(writes):
+        kept[i] = 1
+    for i in range(scans):
+        assert kept.all('none') == []
+"#,
+    );
+    let elapsed = |writes: u64, scans: u64| {
+        let started = std::time::Instant::now();
+        chi_of(&chain, "scan", json!({"writes": writes, "scans": scans}));
+        started.elapsed()
+    };
+    let apart = elapsed(6_000, 0) + elapsed(1, 5_000);
+    let together = elapsed(6_000, 5_000);
+    assert!(
+        together < 2 * apart + std::time::Duration::from_millis(300),
+        "{apart:?} {together:?}"
+    );
+}
+
 const BIG_DEFAULT: &str = r#"
 big = [1] * 20000
 h = Hash(default_value=big)

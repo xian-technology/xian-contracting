@@ -157,14 +157,15 @@ impl VmInstance {
             .hashes
             .entry(state_key)
             .or_insert_with(HashState::foreign);
-        let mut ordered = scanned
-            .into_iter()
-            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut ordered = scanned.into_iter().collect::<BTreeMap<_, _>>();
         // Only snapshot-local/dirty values can supplement the host. Cached reads
         // must not resurrect a tombstone written by a nested contract call.
-        for (key, value) in &state.entries {
-            if key.starts_with(&prefix)
-                && (state.snapshot_local || state.dirty_entries.contains(key))
+        let cached = state
+            .entries
+            .range(prefix.clone()..)
+            .take_while(|(key, _)| key.starts_with(&prefix));
+        for (key, value) in cached {
+            if (state.snapshot_local || state.dirty_entries.contains(key))
                 && !ordered.contains_key(key)
                 && !matches!(value, VmValue::None)
             {
