@@ -32,6 +32,9 @@ jobs:
       generated: ${{ steps.settings.outputs.generated }}
       extended: ${{ steps.settings.outputs.extended }}
     steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
       - name: Select one bounded corpus for all platforms
         id: settings
         env:
@@ -40,7 +43,7 @@ jobs:
           INPUT_GENERATED: ${{ inputs.generated }}
           INPUT_EXTENDED: ${{ inputs.extended }}
         run: |
-          python3 - <<'PY'
+          python - <<'PY'
           import os
           from datetime import UTC, datetime
 

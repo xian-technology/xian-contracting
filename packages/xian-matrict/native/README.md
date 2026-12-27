@@ -6,7 +6,7 @@ This package implements Xian's experimental fixed 50-row, two-input, two-output 
 
 ```sh
 sh scripts/build-native.sh /tmp/xian-matrict
-python3 native/tests/abi.py /tmp/xian-matrict/libxian_matrict.so /tmp/xian-matrict/native.bin
+python3.14 native/tests/abi.py /tmp/xian-matrict/libxian_matrict.so /tmp/xian-matrict/native.bin
 node native/tests/wasm.mjs wasm/xian_matrict_n50.wasm /tmp/xian-matrict/native.bin /tmp/xian-matrict/wallet.bin
 cmp /tmp/xian-matrict/native.bin /tmp/xian-matrict/wallet.bin
 ```
@@ -49,7 +49,7 @@ The portable BearSSL-derived AES and public-domain SHAKE implementation originat
 To exercise real wallet and verification calls under Clang AddressSanitizer and UBSan, first generate both public conformance inputs. Use the native library built above, then link the supplied C test executable to the instrumented static archive.
 
 ```sh
-python3 native/tests/abi.py /tmp/xian-matrict/libxian_matrict.so /tmp/native.bin /tmp/spend.bin
+python3.14 native/tests/abi.py /tmp/xian-matrict/libxian_matrict.so /tmp/native.bin /tmp/spend.bin
 XMT_CFLAGS="-O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined" sh scripts/build-native.sh /tmp/xian-matrict-san
 clang -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=undefined -I native native/tests/sanitizer.c /tmp/xian-matrict-san/libxian_matrict.a -lm -o /tmp/xian-matrict-san/check
 /tmp/xian-matrict-san/check /tmp/native.bin /tmp/spend.bin

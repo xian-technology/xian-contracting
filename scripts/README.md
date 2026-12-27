@@ -72,7 +72,7 @@ Native wheels use `macos-15` for ARM and `macos-15-intel` for Intel.
 
 ## Check Rust patch retirement
 
-Run `python3 scripts/check_rust_patches.py` with Cargo and cargo-audit
+Run `python3.14 scripts/check_rust_patches.py` with Cargo and cargo-audit
 installed. The script updates the advisory database and resolves fresh
 locks in temporary directories without compiling candidates. It removes
 one patch and its packaging references at a time under each relevant
