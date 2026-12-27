@@ -416,8 +416,8 @@ fn verify_account_proof(
     frame: &[u8],
 ) -> PyResult<bool> {
     use crate::signature_components::AccountRole;
-    let role = AccountRole::parse(role)
-        .ok_or_else(|| PyValueError::new_err("invalid signing role"))?;
+    let role =
+        AccountRole::parse(role).ok_or_else(|| PyValueError::new_err("invalid signing role"))?;
     let (Ok(ed), Ok(pq)) = (ed_public.try_into(), pq_public.try_into()) else {
         return Ok(false);
     };

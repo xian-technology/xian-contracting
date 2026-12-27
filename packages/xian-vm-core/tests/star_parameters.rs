@@ -71,7 +71,10 @@ fn refused(result: Result<VmValue, VmExecutionError>) -> String {
 
 #[test]
 fn each_positional_extra_is_checked_against_the_annotation() {
-    assert_eq!(call("total", vec![int(1), int(2), int(3)], vec![]).unwrap(), int(6));
+    assert_eq!(
+        call("total", vec![int(1), int(2), int(3)], vec![]).unwrap(),
+        int(6)
+    );
     assert_eq!(call("total", vec![], vec![]).unwrap(), int(0));
     let error = refused(call("total", vec![int(1), text("2")], vec![]));
     assert!(error.contains("must be <class 'int'>, got str"), "{error}");
@@ -114,7 +117,11 @@ fn nested_annotations_apply_to_each_element() {
     );
     refused(call("rows", vec![VmValue::List(vec![text("1")])], vec![]));
     refused(call("rows", vec![int(1)], vec![]));
-    refused(call("rows", vec![], vec![("x", dict(vec![("p", text("3"))]))]));
+    refused(call(
+        "rows",
+        vec![],
+        vec![("x", dict(vec![("p", text("3"))]))],
+    ));
 }
 
 #[test]
