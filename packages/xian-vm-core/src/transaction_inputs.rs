@@ -108,7 +108,7 @@ pub fn prepared_transition(raw: &[u8], meta: &BlockMeta, chi: u64) -> Option<Pre
         || payload["chi_supplied"].as_u64()? < chi
         || !matches!(
             payload["function"].as_str()?,
-            "create" | "enroll" | "rotate" | "recover"
+            "enroll" | "rotate" | "recover"
         )
         || payload["kwargs"].as_object()?.len() != 1
         || !payload["kwargs"]["record"].is_object()

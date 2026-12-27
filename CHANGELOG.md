@@ -31,6 +31,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   account can carry its public keys. The engine keeps them once the fee is
   paid. The keys cost nothing: the first transaction uses the same chi as any
   later one.
+- The engine no longer accepts the account registration `create`. New accounts
+  start with the transaction above, old Ed25519 accounts with `enroll`.
 - `select_proposal` no longer takes the prefix of compact transactions.
 - Submitting a contract costs less chi. An empty or padded owner is refused.
 - A contract that would close an import cycle can no longer be deployed.

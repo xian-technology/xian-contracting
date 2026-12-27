@@ -48,6 +48,7 @@ def test_transition_only_enters_via_authenticated_node_path(tmp_path):
     for wire, fee in [
         (raw(contract="currency"), 5),
         (raw(function="erase"), 5),
+        (raw(function="create"), 5),
         (raw(metadata={"signature": "classical"}), 5),
         (raw(), 101),
         (raw(), 0),
