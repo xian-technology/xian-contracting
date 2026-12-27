@@ -43,6 +43,10 @@ mod chain_record;
 mod chi_minimums;
 mod committed_store;
 mod decimal_format;
+#[cfg(any(feature = "engine", test))]
+mod import_graph;
+#[cfg(any(feature = "engine", test))]
+pub use import_graph::import_failure;
 mod interpreter;
 mod loading;
 pub use loading::load_failure;

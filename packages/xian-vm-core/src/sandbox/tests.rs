@@ -483,33 +483,24 @@ fn a_paid_call_pays_half_of_the_chi_it_left_unused() {
 }
 
 /// A chain whose contracts `con_c0 .. con_c{length - 1}` each import the
-/// one before; deployed by a factory.
+/// one before; deployed by a factory, the last one first.
 fn import_chain(length: usize) -> Sandbox {
     let chain = chain();
-    let factory = "@export\ndef build(start: int, n: int):\n    sub = importlib.import_module('submission')\n    for i in range(start, start + n):\n        code = '@export\\ndef f():\\n    return 1\\n'\n        if i > 0:\n            code = 'import con_c' + str(i - 1) + '\\n' + code\n        sub.submit_contract(name='con_c' + str(i), code=code)\n    return n\n";
-    let deployed = parsed(
-        &chain
-            .deploy(
-                &json!({"sender": "alice", "name": "con_factory", "source": factory,
-                        "constructor_args": {}, "environment": environment()})
-                .to_string(),
-            )
-            .unwrap(),
-    );
+    let factory = "@export\ndef build(start: int, n: int):\n    sub = importlib.import_module('submission')\n    for i in range(start, start - n, -1):\n        code = '@export\\ndef f():\\n    return 1\\n'\n        if i > 0:\n            code = 'import con_c' + str(i - 1) + '\\n' + code\n        sub.submit_contract(name='con_c' + str(i), code=code)\n    return n\n";
+    let deployed = deploy_source(&chain, "con_factory", factory);
     assert_eq!(deployed["status"], 0, "{deployed}");
     // A deployment costs 15,000 chi: at most 50 fit one transaction.
-    for start in (0..length).step_by(50) {
-        let batch = (length - start).min(50);
-        let built = parsed(
-            &chain
-                .call(
-                    &json!({"sender": "alice", "contract": "con_factory", "function": "build",
-                            "kwargs": {"start": start, "n": batch}, "environment": environment()})
-                    .to_string(),
-                )
-                .unwrap(),
+    let mut left = length;
+    while left > 0 {
+        let batch = left.min(50);
+        let built = call_with(
+            &chain,
+            "build",
+            json!({"start": left - 1, "n": batch}),
+            json!({"contract": "con_factory"}),
         );
         assert_eq!(built["status"], 0, "{built}");
+        left -= batch;
     }
     chain
 }
@@ -540,44 +531,71 @@ fn an_import_graph_deeper_than_the_execution_depth_cannot_run() {
         refused["error"],
         format!("xian_vm_v2 import graph is deeper than {limit} contracts: con_c{limit}")
     );
+    // Once all its imports exist, such a contract is not deployed either.
+    let top = format!("con_c{limit}");
+    let refused = deploy_importer(&chain, "con_top", &[&top]);
+    let error = refused["error"].as_str().unwrap();
+    assert!(
+        error.ends_with("deeper than 128 contracts: con_top"),
+        "{error}"
+    );
+    let accepted = deploy_importer(&chain, "con_top", &[&format!("con_c{}", limit - 2)]);
+    assert_eq!(accepted["status"], 0, "{accepted}");
+}
+
+fn deploy_source(chain: &Sandbox, name: &str, source: &str) -> Value {
+    let request = json!({"sender": "alice", "name": name, "source": source,
+                         "constructor_args": {}, "environment": environment()});
+    parsed(&chain.deploy(&request.to_string()).unwrap())
+}
+
+/// Deploy `name`, a contract that imports each of `imports`.
+fn deploy_importer(chain: &Sandbox, name: &str, imports: &[&str]) -> Value {
+    let imports: String = imports
+        .iter()
+        .map(|import| format!("import {import}\n"))
+        .collect();
+    let source = format!("{imports}@export\ndef f():\n    return 1\n");
+    deploy_source(chain, name, &source)
 }
 
 #[test]
-fn an_import_cycle_cannot_run() {
+fn a_deployment_cannot_close_an_import_cycle() {
+    let refusal = |deployed: Value| {
+        assert_eq!(deployed["status"], 1, "{deployed}");
+        deployed["error"].as_str().unwrap().to_owned()
+    };
     let chain = chain();
-    for (name, imported) in [("con_x", "con_y"), ("con_y", "con_x")] {
-        let source = format!("import {imported}\n@export\ndef f():\n    return 1\n");
-        let deployed = parsed(
-            &chain
-                .deploy(
-                    &json!({"sender": "alice", "name": name, "source": source,
-                            "constructor_args": {}, "environment": environment()})
-                    .to_string(),
-                )
-                .unwrap(),
-        );
+    let error = refusal(deploy_importer(&chain, "con_x", &["con_x"]));
+    assert!(error.contains("cannot import itself"), "{error}");
+    // A contract may import one that does not exist yet.
+    for (name, imports) in [
+        ("con_x", vec!["con_a", "con_y"]),
+        ("con_a", vec![]),
+        ("con_z", vec!["con_a", "con_x"]),
+    ] {
+        let deployed = deploy_importer(&chain, name, &imports);
         assert_eq!(deployed["status"], 0, "{deployed}");
     }
-    let refused = parsed(
-        &chain
-            .call(
-                &json!({"sender": "alice", "contract": "con_x", "function": "f",
-                        "kwargs": {}, "environment": environment()})
-                .to_string(),
-            )
-            .unwrap(),
+    let error = refusal(deploy_importer(&chain, "con_y", &["con_a", "con_z"]));
+    assert!(
+        error.ends_with(
+            "xian_vm_v2 import graph contains a cycle: con_y -> con_z -> con_x -> con_y"
+        ),
+        "{error}"
     );
-    assert_eq!(
-        refused["error"],
-        "xian_vm_v2 import graph contains a cycle: con_x -> con_y -> con_x"
-    );
+    // The name stays free, and without the cycle every contract runs.
+    let deployed = deploy_importer(&chain, "con_y", &["con_a"]);
+    assert_eq!(deployed["status"], 0, "{deployed}");
+    for name in ["con_a", "con_x", "con_y", "con_z"] {
+        let called = call_with(&chain, "f", json!({}), json!({"contract": name}));
+        assert_eq!(called["status"], 0, "{name}: {called}");
+    }
 }
 
 /// What deploying `source` as `con_probe` gives.
 fn deploy_probe(chain: &Sandbox, source: &str) -> Value {
-    let request = json!({"sender": "alice", "name": "con_probe", "source": source,
-                         "constructor_args": {}, "environment": environment()});
-    parsed(&chain.deploy(&request.to_string()).unwrap())
+    deploy_source(chain, "con_probe", source)
 }
 
 /// A chain holding `source` as `con_probe`.

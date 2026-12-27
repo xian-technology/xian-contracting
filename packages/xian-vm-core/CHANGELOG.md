@@ -15,6 +15,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - `module_load_failure_json` (Rust: `load_failure`) says why no transaction can
   load a compiled contract. It stays silent about code that depends on stored
   values, other contracts, the caller, the block or the chain.
+- `contract_import_failure` (Rust: `import_failure`) says why no call can
+  prepare the imports of a contract, such as an import cycle.
 - `@xian-tech/vm` exports the functions of `@xian-tech/compiler`. A page that
   uses both only has to load the VM.
 
@@ -34,6 +36,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - Loading or emitting an event with many fields costs less. A contract with
   more than about 130 event fields could not be loaded before.
 - Submitting a contract costs less chi. An empty or padded owner is refused.
+- A deployment that would close an import cycle is refused. No call could run
+  such contracts. The deployment also pays for the size of the contracts it
+  imports, directly or through others.
 - Names in a contract can have at most 511 bytes.
 - `@xian-tech/vm` is about 20% smaller to download.
 - A call no longer decodes the code of a contract that has not changed since

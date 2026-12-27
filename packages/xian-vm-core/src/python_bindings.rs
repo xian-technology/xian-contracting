@@ -548,6 +548,13 @@ fn module_load_failure_json(module_ir_json: &str) -> PyResult<Option<String>> {
         .map_err(|error| VmIrValidationError::new_err(error.to_string()))
 }
 
+/// Why no call of `contract` could prepare its imports, or `None`. `ir` gives
+/// the stored IR text of a contract, or `None` for one that does not exist.
+#[pyfunction]
+fn contract_import_failure(contract: &str, ir: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    crate::import_failure(contract, |name| ir.call1((name,))?.extract())
+}
+
 #[pymodule]
 fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("VmIrValidationError", py.get_type::<VmIrValidationError>())?;
@@ -559,6 +566,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(supports_execution_policy, module)?)?;
     module.add_function(wrap_pyfunction!(validate_module_ir_json, module)?)?;
     module.add_function(wrap_pyfunction!(module_load_failure_json, module)?)?;
+    module.add_function(wrap_pyfunction!(contract_import_failure, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_vm_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_encode_debug, module)?)?;

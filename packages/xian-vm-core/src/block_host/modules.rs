@@ -83,7 +83,7 @@ pub(crate) enum Ir {
 
 impl Ir {
     /// The IR a stored value holds, as `Driver.get` reads it.
-    pub(super) fn of(value: Option<VmValue>) -> Self {
+    pub(crate) fn of(value: Option<VmValue>) -> Self {
         match value {
             None | Some(VmValue::None) => Self::Absent,
             Some(VmValue::String(text)) if !text.is_empty() => Self::text(text.into()),
@@ -96,6 +96,14 @@ impl Ir {
             text,
             validated: OnceCell::new(),
         }))
+    }
+
+    /// The module `name` this text holds, if a call could run it.
+    pub(crate) fn runnable(&self, name: &str) -> Option<ValidatedModuleIr> {
+        match self {
+            Self::Text(cached) => runnable(name, cached),
+            _ => None,
+        }
     }
 
     /// `of` the value encoded in `stored`, decoding an IR text once per process.

@@ -4,18 +4,20 @@
 //! checked, then loaded and its constructor run in a nested execution over
 //! this host and the transaction's budget, and the contract's metadata and
 //! the constructor's effects staged. A module that cannot load is refused,
-//! with or without a constructor: no call could ever run it. Every failure
+//! with or without a constructor: no call could ever run it. So is one whose
+//! imports no call could prepare (`import_graph`). Every failure
 //! reads as the Python host's; revision 14 defines the rest: any contract name that is not a
 //! string is refused as an empty one, constructor arguments reach the
 //! constructor as the VM values they are (a dict with string keys), the
 //! deployment's actors must be strings, and a constructor exception whose
 //! arguments are not plain values fails with the host failure alone.
 use super::charges::host_runtime_error;
-use super::modules::{uses_zk, Ir};
+use super::modules::{uses_zk, Ir, ModuleLoads};
 use super::{
     BlockHost, DEPLOYER_KEY, DEVELOPER_KEY, INITIATOR_KEY, IR_KEY, OWNER_KEY, SOURCE_KEY, TIME_KEY,
 };
 use crate::bundle_executor::{validate_bundle_module, BundleExecutor, ExecutionOutcome};
+use crate::import_graph;
 use crate::module_cache::shared_module;
 use crate::{
     ValidatedModuleIr, VmEvent, VmException, VmExecutionContext, VmExecutionError, VmMeterConfig,
@@ -137,6 +139,7 @@ impl BlockHost<'_> {
             .record(DEPLOYMENT_BASE_COST + code.len() as u64 * DEPLOYMENT_COST_PER_SOURCE_BYTE)?;
         let (source, ir) = compile(&name, code)?;
         let module = self.checked_module(&name, &ir)?;
+        self.require_preparable_imports(&name, &module)?;
         let construct = module
             .functions
             .iter()
@@ -164,6 +167,26 @@ impl BlockHost<'_> {
             self.require_zk(name)?;
         }
         Ok(module)
+    }
+
+    /// Refuse imports that no call of the new contract could prepare, such as
+    /// a cycle this deployment closes. Imports may still be missing. Each
+    /// deployment pays for every contract it reads here.
+    fn require_preparable_imports(
+        &mut self,
+        name: &str,
+        module: &ValidatedModuleIr,
+    ) -> Result<(), VmExecutionError> {
+        let mut loads = ModuleLoads::default();
+        let refused = import_graph::refusal(name, |import| {
+            if import == name {
+                return Ok(Some(module.clone()));
+            }
+            let ir = self.loadable_ir(import)?;
+            loads.observe(import, &ir, &mut self.charges)?;
+            Ok(ir.runnable(import))
+        })?;
+        refused.map_or(Ok(()), |refused| Err(host_runtime_error(refused)))
     }
 
     /// `assert_safe_contract_name`.

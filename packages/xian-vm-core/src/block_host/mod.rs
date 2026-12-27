@@ -117,32 +117,37 @@ impl<'a> BlockHost<'a> {
         }
     }
 
-    /// The IR of `name`: a staged IR text first, else the run's cached
-    /// read.
-    fn ir(&mut self, name: &str) -> Result<Ir, VmExecutionError> {
+    /// The stored IR of `name`: a staged IR text first, else the run's cached
+    /// read. The caller charges for it.
+    fn stored_ir(&mut self, name: &str) -> Result<Ir, VmExecutionError> {
         let key = format!("{name}.{IR_KEY}");
         if let Some(staged @ VmValue::String(text)) = self.writes.get(&key) {
             if !text.is_empty() {
-                let ir = Ir::of(Some(staged.clone()));
-                self.module_loads.observe(name, &ir, &mut self.charges)?;
-                return Ok(ir);
+                return Ok(Ir::of(Some(staged.clone())));
             }
         }
-        let ir = self
-            .modules
+        self.modules
             .ir(&self.view, name)
-            .map_err(|error| self.halt(fault(error)))?;
+            .map_err(|error| self.halt(fault(error)))
+    }
+
+    /// The IR a module load reads (`load_module_ir_json`): the module whose
+    /// constructor runs, else the stored one. The caller charges for it.
+    fn loadable_ir(&mut self, name: &str) -> Result<Ir, VmExecutionError> {
+        match self.constructing.get(name) {
+            Some(ir) => Ok(ir.clone()),
+            None => self.stored_ir(name),
+        }
+    }
+
+    fn ir(&mut self, name: &str) -> Result<Ir, VmExecutionError> {
+        let ir = self.stored_ir(name)?;
         self.module_loads.observe(name, &ir, &mut self.charges)?;
         Ok(ir)
     }
 
-    /// The IR a module load reads (`load_module_ir_json`): the module whose
-    /// constructor runs, else `ir`.
     fn module_ir(&mut self, name: &str) -> Result<Ir, VmExecutionError> {
-        let ir = match self.constructing.get(name) {
-            Some(ir) => Ok(ir.clone()),
-            None => self.ir(name),
-        }?;
+        let ir = self.loadable_ir(name)?;
         self.module_loads.observe(name, &ir, &mut self.charges)?;
         Ok(ir)
     }

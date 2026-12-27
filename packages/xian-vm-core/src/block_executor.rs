@@ -28,7 +28,7 @@ use crate::block_host::{
 use crate::block_state::lock;
 use crate::bundle_executor::{validate_bundle_module, BundleExecutor, ExecutionOutcome};
 use crate::committed_store::storage_key_error;
-use crate::execution_stack::MAX_EXECUTION_DEPTH;
+use crate::import_graph;
 use crate::protocols::Rules;
 use crate::receipt_wire::receipt_event;
 use crate::settlement::{self, Balance, InvalidBalance, Reservation, Settled, Stop};
@@ -47,22 +47,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 const INSUFFICIENT_BALANCE: &str = "Sender does not have enough chi for the submitted budget.";
-/// Why `name`, imported below the modules on `stack` (the entry first),
-/// ends the walk: an import cycle, or a level deeper than a call may go.
-/// The walk recurses once per level before any chi is charged, so its
-/// depth must never approach the validators' stack.
-fn import_path_error(name: &str, stack: &[String]) -> Option<String> {
-    if stack.iter().any(|entry| entry == name) {
-        let path = [stack, &[name.to_owned()]].concat().join(" -> ");
-        return Some(format!("xian_vm_v2 import graph contains a cycle: {path}"));
-    }
-    (stack.len() >= MAX_EXECUTION_DEPTH).then(|| {
-        format!(
-            "xian_vm_v2 import graph is deeper than {MAX_EXECUTION_DEPTH} contracts: {}",
-            stack[0]
-        )
-    })
-}
 
 /// `vm_contract_source_error("submission", "submit_contract")`.
 const MISSING_SOURCE: &str = "xian_vm_v2 requires source code for submission.submit_contract";
@@ -600,51 +584,26 @@ impl BlockExecutor {
         contract: &str,
         preparation: &mut Preparation,
     ) -> Settled<Result<ValidatedModuleIr, Unprepared>> {
-        let mut prepared = BTreeMap::new();
-        match self.prepare_module(contract, &mut Vec::new(), &mut prepared, preparation) {
-            Ok(()) => {
-                let entry = prepared
-                    .remove(contract)
-                    .expect("the entry module was prepared");
+        let mut entry = None;
+        let walked = import_graph::refusal(contract, |name| {
+            let module = self.preparable_module(name, preparation)?;
+            entry.get_or_insert_with(|| module.clone());
+            Ok(Some(module))
+        });
+        match walked {
+            Ok(None) => {
+                let entry = entry.expect("the walk loaded the entry module");
                 Ok(validate_bundle_module(&entry, contract)
                     .map(|()| entry)
                     .map_err(|_| invalid_ir(contract)))
             }
+            Ok(Some(refused)) => Ok(Err(Unprepared::prepare_error(refused))),
             Err(PrepareStop::Unprepared(unprepared)) => Ok(Err(unprepared)),
             Err(PrepareStop::Stop(stop)) => Err(stop),
             Err(PrepareStop::Meter(error)) => {
                 Ok(Err(Unprepared::new("RuntimeError", error.to_string())))
             }
         }
-    }
-
-    fn prepare_module(
-        &self,
-        name: &str,
-        stack: &mut Vec<String>,
-        prepared: &mut BTreeMap<String, ValidatedModuleIr>,
-        preparation: &mut Preparation,
-    ) -> Result<(), PrepareStop> {
-        if let Some(refused) = import_path_error(name, stack) {
-            return Err(PrepareStop::Unprepared(Unprepared::prepare_error(refused)));
-        }
-        if prepared.contains_key(name) {
-            return Ok(());
-        }
-        let module = self.preparable_module(name, preparation)?;
-        let imports: std::collections::BTreeSet<String> = module
-            .imports
-            .iter()
-            .map(|import| import.module.clone())
-            .filter(|module| !module.is_empty())
-            .collect();
-        stack.push(name.to_owned());
-        for import in imports {
-            self.prepare_module(&import, stack, prepared, preparation)?;
-        }
-        stack.pop();
-        prepared.insert(name.to_owned(), module);
-        Ok(())
     }
 
     fn preparable_module(
