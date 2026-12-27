@@ -25,7 +25,6 @@ COMPACT_TAG = b"XIAN\x01"
 OPENING_TAG = b"XIAN\x02"
 TX_FORMAT = "xian_account_v1"
 SCHEME = "ed25519_ml_dsa_65_v1"
-CREATE_SCHEME = "xian_account_create_v1"
 ENROLL_SCHEME = "ed25519_enroll_v1"
 MAX_PAYLOAD_BYTES = 131_072
 MAX_WIRE_BYTES = 524_288
