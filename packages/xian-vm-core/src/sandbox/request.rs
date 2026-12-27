@@ -231,6 +231,7 @@ fn run(
     let context = block_context(&sender, &contract, &function, &kwargs, environment);
     let tx = PreparedTx {
         transition_chi: None,
+        opening: None,
         sender,
         contract,
         function,
