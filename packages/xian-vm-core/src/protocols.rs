@@ -35,7 +35,7 @@ pub const PUBLIC_MIN_LEAD_BLOCKS: u64 = 10_000;
 /// The cancel cutoff of a public network's genesis schedule.
 pub const PUBLIC_CANCEL_CUTOFF_BLOCKS: u64 = 1_000;
 /// The account authorization protocol vm-core verifies (`signature_components`).
-const ACCOUNT_AUTHORIZATION_REVISION: &str = "xian-account-authorization-3";
+const ACCOUNT_AUTHORIZATION_REVISION: &str = "xian-account-authorization-4";
 /// Schedule numbers stay plain JSON numbers in the stored encoding.
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const MAX_COMPONENT_LEN: usize = 64;

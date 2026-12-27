@@ -22,7 +22,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Changed
 
-- Execution has revision 23 and admission revision 11. Chi costs, some error
+- Execution has revision 23 and admission revision 11, transaction admission
+  revision 7 and account authorization revision 4. Chi costs, some error
   texts and the set of accepted contracts change, so all nodes of a network
   have to switch together.
 - The host API is `xvm-host-api-2`. A node has to call `record_chain` and

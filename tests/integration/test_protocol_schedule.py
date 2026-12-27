@@ -16,8 +16,8 @@ LAUNCH_COMPONENTS = {
     "bytecode_version": "xvm-2",
     "set_codec": "xian-set-1",
     "compiler_admission_revision": "xian-admission-11",
-    "tx_admission_revision": "xian-fastpath-admission-6",
-    "account_authorization_revision": "xian-account-authorization-3",
+    "tx_admission_revision": "xian-fastpath-admission-7",
+    "account_authorization_revision": "xian-account-authorization-4",
     "state_root": "xian-state-root-v4",
 }
 STOP = (
