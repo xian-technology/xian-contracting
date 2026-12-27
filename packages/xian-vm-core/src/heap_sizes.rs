@@ -7,7 +7,7 @@ pub(crate) const OBJECT: usize = 288;
 /// One value slot of a sequence.
 pub(crate) const VALUE: usize = 96;
 /// One dictionary entry: the pair, its insertion slot and its share of the
-/// lookup index.
+/// lookup index. Also a storage value that an instance keeps, without its key.
 pub(crate) const DICT_ENTRY: usize = 240;
 /// A dictionary view.
 pub(crate) const VIEW: usize = 104;

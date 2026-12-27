@@ -19,6 +19,20 @@ struct Usage {
     created: usize,
 }
 
+fn allocation_limit() -> VmExecutionError {
+    VmExecutionError::new("VM heap allocation limit exceeded")
+}
+
+impl Usage {
+    fn add(&mut self, bytes: usize) -> Result<(), VmExecutionError> {
+        if self.bytes + bytes > MAX_HEAP_BYTES {
+            return Err(allocation_limit());
+        }
+        self.bytes += bytes;
+        Ok(())
+    }
+}
+
 struct Object {
     id: usize,
     value: RefCell<VmValue>,
@@ -324,11 +338,11 @@ impl VmHeap {
         }
         let bytes = shallow_bytes(&value);
         let mut usage = self.0.limits.usage.borrow_mut();
-        if usage.objects >= MAX_HEAP_OBJECTS || usage.bytes + bytes > MAX_HEAP_BYTES {
-            return Err(VmExecutionError::new("VM heap allocation limit exceeded"));
+        if usage.objects >= MAX_HEAP_OBJECTS {
+            return Err(allocation_limit());
         }
+        usage.add(bytes)?;
         usage.objects += 1;
-        usage.bytes += bytes;
         let id = usage.created;
         usage.created += 1;
         drop(usage);
@@ -364,6 +378,40 @@ impl VmHeap {
     }
 }
 
+/// A copy of a storage value that a contract instance keeps, counted like the
+/// objects of the heap. It is no object: nothing refers to it.
+pub(crate) struct Kept {
+    value: VmValue,
+    bytes: usize,
+    usage: Rc<RefCell<Usage>>,
+}
+
+impl Kept {
+    pub(crate) fn value(&self) -> &VmValue {
+        &self.value
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        self.usage.borrow_mut().bytes -= self.bytes;
+    }
+}
+
+impl VmHeap {
+    /// Keep the detached `value` of the storage entry `key`.
+    pub(crate) fn keep(&self, key: &str, value: VmValue) -> Result<Kept, VmExecutionError> {
+        let bytes = heap_sizes::DICT_ENTRY + key.len() + deep_bytes(&value);
+        let usage = self.0.limits.usage.clone();
+        usage.borrow_mut().add(bytes)?;
+        Ok(Kept {
+            value,
+            bytes,
+            usage,
+        })
+    }
+}
+
 // Bound recursive Rc destruction even when nested tuples are built one at a
 // time. Mutable containers are retained and cleared iteratively by the heap.
 fn immutable_depth(value: &VmValue) -> usize {
@@ -387,28 +435,48 @@ fn immutable_depth(value: &VmValue) -> usize {
 }
 
 fn shallow_bytes(value: &VmValue) -> usize {
-    heap_sizes::OBJECT
-        + match value {
-            VmValue::List(v)
-            | VmValue::Tuple(v)
-            | VmValue::Set(v)
-            | VmValue::BuiltinSet(v)
-            | VmValue::FrozenSet(v) => v.len() * heap_sizes::VALUE,
-            VmValue::Dict(v) => v.len() * heap_sizes::DICT_ENTRY,
-            VmValue::ContractHandle(v) => v.module.len() + v.origin.len(),
-            VmValue::String(v) => v.len(),
-            VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len(),
-            VmValue::Int(v) => v.bits().div_ceil(8) as usize,
-            VmValue::Decimal(v) => v.scaled.bits().div_ceil(8) as usize,
-            VmValue::Iterator(v) => v.allocation_bytes(),
-            VmValue::Range(v) => v.allocation_bytes(),
-            VmValue::View(_) => heap_sizes::VIEW,
-            VmValue::BoundMethod(bound) => heap_sizes::BOUND_METHOD + bound.method.len(),
-            VmValue::MappingProxy(_) => heap_sizes::VALUE,
-            VmValue::InterfaceDescriptor(descriptor) => descriptor.allocation_bytes(),
-            VmValue::InterfaceSubject(subject) => subject.allocation_bytes(),
-            _ => 0,
-        }
+    heap_sizes::OBJECT + payload_bytes(value)
+}
+
+/// What a detached value holds, with everything in it.
+fn deep_bytes(value: &VmValue) -> usize {
+    let nested: usize = match value {
+        VmValue::List(items)
+        | VmValue::Tuple(items)
+        | VmValue::Set(items)
+        | VmValue::BuiltinSet(items)
+        | VmValue::FrozenSet(items) => items.iter().map(deep_bytes).sum(),
+        VmValue::Dict(entries) => entries
+            .iter()
+            .map(|(key, item)| deep_bytes(key) + deep_bytes(item))
+            .sum(),
+        _ => 0,
+    };
+    payload_bytes(value) + nested
+}
+
+fn payload_bytes(value: &VmValue) -> usize {
+    match value {
+        VmValue::List(v)
+        | VmValue::Tuple(v)
+        | VmValue::Set(v)
+        | VmValue::BuiltinSet(v)
+        | VmValue::FrozenSet(v) => v.len() * heap_sizes::VALUE,
+        VmValue::Dict(v) => v.len() * heap_sizes::DICT_ENTRY,
+        VmValue::ContractHandle(v) => v.module.len() + v.origin.len(),
+        VmValue::String(v) => v.len(),
+        VmValue::Bytes(v) | VmValue::ByteArray(v) => v.len(),
+        VmValue::Int(v) => v.bits().div_ceil(8) as usize,
+        VmValue::Decimal(v) => v.scaled.bits().div_ceil(8) as usize,
+        VmValue::Iterator(v) => v.allocation_bytes(),
+        VmValue::Range(v) => v.allocation_bytes(),
+        VmValue::View(_) => heap_sizes::VIEW,
+        VmValue::BoundMethod(bound) => heap_sizes::BOUND_METHOD + bound.method.len(),
+        VmValue::MappingProxy(_) => heap_sizes::VALUE,
+        VmValue::InterfaceDescriptor(descriptor) => descriptor.allocation_bytes(),
+        VmValue::InterfaceSubject(subject) => subject.allocation_bytes(),
+        _ => 0,
+    }
 }
 
 fn map_children(
@@ -626,6 +694,39 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_storage_value_counts_with_everything_in_it_until_it_is_replaced() {
+        let heap = VmHeap::default();
+        let used = || heap.0.limits.usage.borrow().bytes;
+        let text = |length| VmValue::String("x".repeat(length));
+        let entry = heap_sizes::DICT_ENTRY + "key".len();
+        let nested = VmValue::Dict(vec![
+            (text(3), VmValue::List(vec![text(5), VmValue::None])),
+            (text(1), VmValue::Tuple(vec![crate::vm_int(300)])),
+        ]);
+        for (value, bytes) in [
+            (VmValue::None, 0),
+            (text(1_000), 1_000),
+            (
+                nested,
+                2 * heap_sizes::DICT_ENTRY + 3 * heap_sizes::VALUE + 3 + 5 + 1 + 2,
+            ),
+        ] {
+            let kept = heap.keep("key", value.clone()).unwrap();
+            assert_eq!((kept.value(), used()), (&value, entry + bytes));
+            drop(kept);
+            assert_eq!(used(), 0);
+        }
+        // Another heap of the transaction sees what is left of the limit.
+        let constructor = VmHeap::sharing(heap.0.limits.clone());
+        let fitting = MAX_HEAP_BYTES - entry;
+        assert!(constructor.keep("key", text(fitting + 1)).is_err());
+        let _kept = constructor.keep("key", text(fitting)).unwrap();
+        assert!(heap.keep("", VmValue::None).is_err());
+        assert!(heap.capture(crate::vm_int(1)).is_err());
+        assert_eq!(used(), MAX_HEAP_BYTES);
+    }
+
+    #[test]
     fn in_place_dictionary_entries_keep_heap_accounting() {
         let heap = VmHeap::default();
         let VmValue::Reference(dict) = heap.capture(VmValue::Dict(vec![])).unwrap() else {
@@ -687,6 +788,7 @@ mod tests {
             size_of::<(String, VmValue)>() + 3 * size_of::<usize>(),
         ];
         assert_eq!(accounted, actual);
+        assert!(heap_sizes::DICT_ENTRY >= size_of::<(String, Kept)>() * 3 / 2);
     }
 
     #[test]

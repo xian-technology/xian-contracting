@@ -141,6 +141,7 @@ mod syscall_dispatch;
 mod type_annotations;
 #[path = "unpacking.rs"]
 mod unpacking;
+use crate::heap::{Kept, VmHeap};
 use crate::values::*;
 use support::*;
 use type_annotations::{typecheck_error, TypeAnnotation};
@@ -485,20 +486,23 @@ struct DefaultValue(VmValue);
 impl DefaultValue {
     const NONE: Self = Self(VmValue::None);
 
-    fn declared(value: &VmValue, heap: &crate::heap::VmHeap) -> Result<Self, VmExecutionError> {
+    fn declared(value: &VmValue, heap: &VmHeap) -> Result<Self, VmExecutionError> {
         Ok(Self(heap.capture(value.detached()?)?))
     }
 
-    fn copy(&self) -> Result<VmValue, VmExecutionError> {
-        self.0.detached()
+    /// The stored value, or the default for a missing or deleted one.
+    fn unless(&self, kept: Option<&Kept>) -> Result<VmValue, VmExecutionError> {
+        match kept.map(Kept::value) {
+            None | Some(VmValue::None) => self.0.detached(),
+            Some(value) => Ok(value.clone()),
+        }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
 struct VariableState {
     value_type: Option<VmValue>,
     default_value: DefaultValue,
-    value: Option<VmValue>,
+    value: Option<Kept>,
     foreign_key: Option<String>,
     snapshot_local: bool,
     dirty: bool,
@@ -508,18 +512,14 @@ impl VariableState {
     /// A pending deletion reads like an absent key. Keep the tombstone
     /// itself for snapshots, foreign reads and commit.
     fn read(&self) -> Result<VmValue, VmExecutionError> {
-        match &self.value {
-            None | Some(VmValue::None) => self.default_value.copy(),
-            Some(value) => Ok(value.clone()),
-        }
+        self.default_value.unless(self.value.as_ref())
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
 struct HashState {
     default_value: DefaultValue,
     /// In key order, so a scan reads only the entries under its prefix.
-    entries: BTreeMap<String, VmValue>,
+    entries: BTreeMap<String, Kept>,
     foreign_key: Option<String>,
     snapshot_local: bool,
     dirty_entries: HashSet<String>,
@@ -542,17 +542,21 @@ impl HashState {
     /// deleted entry reads like an absent one.
     fn refreshed(
         &mut self,
+        heap: &VmHeap,
         key: String,
         loaded: Option<VmValue>,
     ) -> Result<VmValue, VmExecutionError> {
-        let entry = match loaded {
-            Some(value) => Some(self.entries.entry(key).insert_entry(value).into_mut()),
-            None => self.entries.get_mut(&key),
-        };
-        match entry.as_deref() {
-            None | Some(VmValue::None) => self.default_value.copy(),
-            Some(value) => Ok(value.clone()),
+        if let Some(value) = loaded {
+            self.keep(heap, key.clone(), value)?;
         }
+        self.default_value.unless(self.entries.get(&key))
+    }
+
+    /// Keep `value` as the entry at `key` instead of what was there.
+    fn keep(&mut self, heap: &VmHeap, key: String, value: VmValue) -> Result<(), VmExecutionError> {
+        let kept = heap.keep(&key, value)?;
+        self.entries.insert(key, kept);
+        Ok(())
     }
 }
 
@@ -605,7 +609,7 @@ enum ResolvedAssignmentTarget {
 }
 
 pub struct VmInstance {
-    heap: crate::heap::VmHeap,
+    heap: VmHeap,
     module: std::sync::Arc<ModuleIr>,
     functions: HashMap<String, function_table::DefinedFunction>,
     function_defaults: HashMap<(String, String), VmValue>,
@@ -784,7 +788,7 @@ impl VmInstance {
                 .filter(|(_, state)| state.snapshot_local && state.dirty)
                 .map(|(binding, state)| VmVariableSnapshot {
                     binding: binding.clone(),
-                    value: state.value.clone(),
+                    value: state.value.as_ref().map(|kept| kept.value().clone()),
                 })
                 .collect(),
             hashes: self
@@ -797,7 +801,7 @@ impl VmInstance {
                         .entries
                         .iter()
                         .filter(|(key, _)| state.dirty_entries.contains(*key))
-                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .map(|(key, kept)| (key.clone(), kept.value().clone()))
                         .collect(),
                 })
                 .filter(|snapshot| !snapshot.entries.is_empty())
@@ -805,30 +809,28 @@ impl VmInstance {
         }
     }
 
-    pub fn set_foreign_variable(
+    fn set_foreign_variable(
         &mut self,
-        foreign_contract: &str,
-        foreign_name: &str,
+        key: String,
         value: VmValue,
-    ) {
-        let key = foreign_storage_key(foreign_contract, foreign_name);
-        self.variables
-            .entry(key)
-            .and_modify(|state| state.value = Some(value.clone()))
-            .or_insert(VariableState {
-                value_type: None,
-                default_value: DefaultValue::NONE,
-                value: Some(value),
-                foreign_key: None,
-                snapshot_local: false,
-                dirty: false,
-            });
+    ) -> Result<(), VmExecutionError> {
+        let value = Some(self.heap.keep(&key, value)?);
+        let state = self.variables.entry(key).or_insert(VariableState {
+            value_type: None,
+            default_value: DefaultValue::NONE,
+            value: None,
+            foreign_key: None,
+            snapshot_local: false,
+            dirty: false,
+        });
+        state.value = value;
+        Ok(())
     }
 
     pub fn peek_variable_value(&self, binding: &str) -> Option<VmValue> {
         self.variables
             .get(binding)
-            .and_then(|state| state.value.clone())
+            .and_then(|state| Some(state.value.as_ref()?.value().clone()))
     }
 
     pub fn peek_hash_entry(
@@ -840,7 +842,7 @@ impl VmInstance {
         Ok(self
             .hashes
             .get(binding)
-            .and_then(|state| state.entries.get(&normalized).cloned()))
+            .and_then(|state| Some(state.entries.get(&normalized)?.value().clone())))
     }
 
     pub fn call_function(

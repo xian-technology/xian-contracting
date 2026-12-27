@@ -16,9 +16,11 @@ impl VmInstance {
         let module_name = &self.module.module_name;
         let storage_key = variable_storage_key(module_name, binding);
         if let Some(value) = host.read_recorded_storage_write(&storage_key)? {
-            state.value = Some(value);
+            state.value = Some(self.heap.keep(binding, value)?);
         } else if state.value.is_none() {
-            state.value = host.read_variable(module_name, binding)?;
+            let stored = host.read_variable(module_name, binding)?;
+            let kept = stored.map(|value| self.heap.keep(binding, value));
+            state.value = kept.transpose()?;
         }
         let value = state.read()?;
         charge_storage_read(host, &storage_key, &value)?;
@@ -32,13 +34,13 @@ impl VmInstance {
     ) -> Result<VmValue, VmExecutionError> {
         let (contract, binding) = split_foreign_storage_key(&key)?;
         if let Some(value) = host.read_variable(&contract, &binding)? {
-            self.set_foreign_variable(&contract, &binding, value);
+            self.set_foreign_variable(key.clone(), value)?;
         }
         // Only the owner's declaration has a default value.
         let value = self
             .variables
             .get(&key)
-            .and_then(|state| state.value.clone());
+            .and_then(|state| Some(state.value.as_ref()?.value().clone()));
         let value = value.unwrap_or(VmValue::None);
         charge_storage_read(host, &variable_storage_key(&contract, &binding), &value)?;
         Ok(value)
@@ -66,7 +68,7 @@ impl VmInstance {
                 }
             }
         }
-        state.value = Some(value.storage_value()?);
+        state.value = Some(self.heap.keep(binding, value.storage_value()?)?);
         state.dirty = true;
         Ok(())
     }
@@ -95,7 +97,7 @@ impl VmInstance {
                 .transpose()?,
         };
         let state = self.hashes.get_mut(binding).ok_or_else(unknown)?;
-        let value = state.refreshed(storage_key, loaded)?;
+        let value = state.refreshed(&self.heap, storage_key, loaded)?;
         charge_storage_read(host, &full_storage_key, &value)?;
         Ok(value)
     }
@@ -113,7 +115,7 @@ impl VmInstance {
             .hashes
             .entry(foreign_key)
             .or_insert_with(HashState::foreign)
-            .refreshed(storage_key, loaded)?;
+            .refreshed(&self.heap, storage_key, loaded)?;
         charge_storage_read(host, &hash_storage_key(&contract, &binding, key)?, &value)?;
         Ok(value)
     }
@@ -164,7 +166,8 @@ impl VmInstance {
             .entries
             .range(prefix.clone()..)
             .take_while(|(key, _)| key.starts_with(&prefix));
-        for (key, value) in cached {
+        for (key, kept) in cached {
+            let value = kept.value();
             if (state.snapshot_local || state.dirty_entries.contains(key))
                 && !ordered.contains_key(key)
                 && !matches!(value, VmValue::None)
@@ -184,7 +187,7 @@ impl VmInstance {
                 continue;
             }
             budget.observe(&key, &value)?;
-            state.entries.insert(key.clone(), value.clone());
+            state.keep(&self.heap, key.clone(), value.clone())?;
             values.push((key, value));
         }
 
@@ -205,9 +208,7 @@ impl VmInstance {
         if state.foreign_key.is_some() {
             return Err(foreign_hash_write_error(binding));
         }
-        state
-            .entries
-            .insert(storage_key.clone(), value.storage_value()?);
+        state.keep(&self.heap, storage_key.clone(), value.storage_value()?)?;
         state.dirty_entries.insert(storage_key);
         Ok(())
     }

@@ -98,7 +98,7 @@ impl VmInstance {
         if state.foreign_key.is_some() {
             return Err(VmExecutionError::new("cannot write to foreign storage"));
         }
-        state.entries.insert(key.to_owned(), value.clone());
+        state.keep(&self.heap, key.to_owned(), value.clone())?;
         state.dirty_entries.insert(key.to_owned());
         let full_key = hash_storage_key_from_normalized(&self.module.module_name, binding, key);
         record_storage_write(host, &full_key, &value)?;
