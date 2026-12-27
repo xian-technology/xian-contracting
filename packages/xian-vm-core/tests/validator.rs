@@ -308,12 +308,16 @@ fn first_and_later(call: Value) -> (Vec<u8>, Vec<u8>, Value) {
 }
 
 fn run(view: &StateView, raw: &[u8]) -> Value {
+    run_under(paid_policy(), view, raw)
+}
+
+fn run_under(policy: BlockPolicy, view: &StateView, raw: &[u8]) -> Value {
     use xian_vm_core::validator::prepared_tx;
     let doc = account_candidate(raw, "local").unwrap();
     let cached = prepared_cached_tx(raw, &doc, &meta()).unwrap();
-    let minimum = doc["payload"]["chi_supplied"].as_u64().unwrap().min(250);
-    let outcome = BlockExecutor::new(view.clone(), paid_policy())
-        .execute(&cached.with_minimum(minimum).unwrap())
+    // The lowest minimum: the chi used must show what each byte costs.
+    let outcome = BlockExecutor::new(view.clone(), policy)
+        .execute(&cached.with_minimum(1).unwrap())
         .unwrap();
     assert_eq!(
         prepared_tx(raw, &meta()).unwrap().sender(),
@@ -374,7 +378,7 @@ fn an_opening_whose_call_fails_still_leaves_its_record() {
         json!({"function": "missing"}),
         json!({"contract": "con_missing"}),
         json!({"kwargs": {"n": "x", "k": 1}}),
-        // Out of chi: the call uses more than ten.
+        // Out of chi: the transaction alone uses more than ten.
         json!({"chi_supplied": 10}),
     ] {
         let (first, later, record) = first_and_later(call.clone());
@@ -415,6 +419,20 @@ fn an_opening_that_cannot_pay_leaves_nothing() {
             assert!(state.iter().all(|write| write["key"] == balance));
             assert_eq!(stored_record(view, &balance), None);
         }
+    });
+}
+
+#[test]
+fn an_opening_on_a_network_without_fees_leaves_its_record() {
+    let (first, _, _) = first_and_later(json!({}));
+    let balance = balance_of(&first);
+    on_fresh_state("currency.balances:other", |view| {
+        let free = BlockPolicy {
+            charge_fees: false,
+            ..paid_policy()
+        };
+        assert_eq!(run_under(free, view, &first)["status"], 0);
+        assert!(stored_record(view, &balance).is_some());
     });
 }
 
