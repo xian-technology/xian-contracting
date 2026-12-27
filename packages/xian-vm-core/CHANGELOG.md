@@ -38,6 +38,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 - A `Hash` entry costs the same in every form. Reading or writing it through
   another name, or writing it in a swap, a chained assignment or a loop, cost
   too little.
+- The memory limit of a transaction covers the constructors it runs. Each
+  constructor had its own limit before, so nested deployments could take
+  gigabytes.
 - A contract whose code outside its functions fails is refused when it is
   submitted, also without a constructor. It was accepted before, and then every
   call of it failed. Submitting a contract without a constructor costs a few chi

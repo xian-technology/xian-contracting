@@ -11,7 +11,7 @@ const MAX_HEAP_OBJECTS: usize = 1024 * 1024;
 const MAX_VALUE_DEPTH: usize = 128;
 const MAX_VALUE_NODES: usize = 1024 * 128;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Usage {
     bytes: usize,
     objects: usize,
@@ -236,11 +236,18 @@ fn appended_byte(item: &VmValue) -> Result<u8, VmExecutionError> {
     u8::try_from(item.as_i64()?).map_err(|_| VmExecutionError::new("byte must be in range(0, 256)"))
 }
 
+/// What the heaps of one transaction count together: a constructor runs on
+/// its own heap while its deployer's still holds values.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedLimits {
+    usage: Rc<RefCell<Usage>>,
+    execution_stack: crate::execution_stack::ExecutionStack,
+}
+
 #[derive(Default)]
 struct HeapStorage {
     containers: RefCell<Vec<VmReference>>,
-    usage: Rc<RefCell<Usage>>,
-    execution_stack: crate::execution_stack::ExecutionStack,
+    limits: SharedLimits,
 }
 
 impl Drop for HeapStorage {
@@ -258,24 +265,21 @@ pub(crate) struct VmHeap(Rc<HeapStorage>);
 
 impl VmHeap {
     #[cfg(any(feature = "engine", test))]
-    pub(crate) fn with_execution_stack(
-        execution_stack: crate::execution_stack::ExecutionStack,
-    ) -> Self {
+    pub(crate) fn sharing(limits: SharedLimits) -> Self {
         Self(Rc::new(HeapStorage {
-            execution_stack,
             containers: RefCell::default(),
-            usage: Rc::default(),
+            limits,
         }))
     }
 
     pub(crate) fn enter_execution_frame(
         &self,
     ) -> Result<crate::execution_stack::ExecutionFrame, VmExecutionError> {
-        self.0.execution_stack.enter()
+        self.0.limits.execution_stack.enter()
     }
 
     pub(crate) fn execution_stack(&self) -> crate::execution_stack::ExecutionStack {
-        self.0.execution_stack.clone()
+        self.0.limits.execution_stack.clone()
     }
 
     pub(crate) fn capture(&self, value: VmValue) -> Result<VmValue, VmExecutionError> {
@@ -319,7 +323,7 @@ impl VmHeap {
             ));
         }
         let bytes = shallow_bytes(&value);
-        let mut usage = self.0.usage.borrow_mut();
+        let mut usage = self.0.limits.usage.borrow_mut();
         if usage.objects >= MAX_HEAP_OBJECTS || usage.bytes + bytes > MAX_HEAP_BYTES {
             return Err(VmExecutionError::new("VM heap allocation limit exceeded"));
         }
@@ -351,7 +355,7 @@ impl VmHeap {
             bytes: Cell::new(bytes),
             immutable_depth,
             version: Cell::new(0),
-            usage: self.0.usage.clone(),
+            usage: self.0.limits.usage.clone(),
         }));
         if mutable {
             self.0.containers.borrow_mut().push(object.clone());
@@ -609,7 +613,7 @@ mod tests {
             + 5
             + std::mem::size_of::<(String, VmValue)>()
             + std::mem::size_of::<usize>();
-        heap.0.usage.borrow_mut().bytes = MAX_HEAP_BYTES - minimum + 1;
+        heap.0.limits.usage.borrow_mut().bytes = MAX_HEAP_BYTES - minimum + 1;
         let value = VmValue::InterfaceDescriptor(Box::new(crate::VmInterfaceDescriptor {
             kind: crate::VmInterfaceKind::Func,
             attributes: std::collections::BTreeMap::from([("field".into(), VmValue::None)]),
@@ -627,7 +631,7 @@ mod tests {
         let VmValue::Reference(dict) = heap.capture(VmValue::Dict(vec![])).unwrap() else {
             unreachable!()
         };
-        let accounted = || (dict.0.bytes.get(), heap.0.usage.borrow().bytes);
+        let accounted = || (dict.0.bytes.get(), heap.0.limits.usage.borrow().bytes);
         let expected = || dict.with_value(shallow_bytes);
         let (_, before) = accounted();
         for key in 0..3 {
@@ -653,7 +657,7 @@ mod tests {
             vec![0, 2]
         );
         // A full heap refuses the entry without changing the dictionary.
-        heap.0.usage.borrow_mut().bytes = MAX_HEAP_BYTES;
+        heap.0.limits.usage.borrow_mut().bytes = MAX_HEAP_BYTES;
         assert!(dict
             .push_dict_entry(crate::vm_int(9), VmValue::None, 9)
             .is_err());
@@ -763,12 +767,12 @@ mod tests {
         let VmValue::Reference(list) = heap.capture(VmValue::List(vec![])).unwrap() else {
             panic!()
         };
-        heap.0.usage.borrow_mut().bytes = MAX_HEAP_BYTES;
+        heap.0.limits.usage.borrow_mut().bytes = MAX_HEAP_BYTES;
         assert!(list.replace(VmValue::List(vec![VmValue::None])).is_err());
         assert_eq!(list.value(), VmValue::List(vec![]));
-        assert_eq!(heap.0.usage.borrow().bytes, MAX_HEAP_BYTES);
+        assert_eq!(heap.0.limits.usage.borrow().bytes, MAX_HEAP_BYTES);
         assert!(heap.capture(VmValue::String("too much".into())).is_err());
-        heap.0.usage.borrow_mut().bytes = list.0.bytes.get();
+        heap.0.limits.usage.borrow_mut().bytes = list.0.bytes.get();
     }
 
     #[test]
@@ -877,7 +881,7 @@ mod tests {
         assert!(weak.upgrade().is_none());
 
         let heap = VmHeap::default();
-        heap.0.usage.borrow_mut().bytes = MAX_HEAP_BYTES - 1;
+        heap.0.limits.usage.borrow_mut().bytes = MAX_HEAP_BYTES - 1;
         assert!(heap
             .capture(VmValue::BoundMethod(Box::new(crate::VmBoundMethod {
                 receiver: VmValue::Builtin("str".into()),

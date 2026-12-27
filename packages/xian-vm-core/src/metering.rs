@@ -62,7 +62,7 @@ pub(crate) struct VmBudget {
     written_bytes: Arc<AtomicUsize>,
     limit: u64,
     rules: &'static Rules,
-    pub(crate) execution_stack: crate::execution_stack::ExecutionStack,
+    pub(crate) heap_limits: crate::heap::SharedLimits,
 }
 
 impl VmBudget {
@@ -73,7 +73,7 @@ impl VmBudget {
         Self {
             raw_cost: Arc::new(AtomicU64::new(0)),
             written_bytes: Arc::new(AtomicUsize::new(0)),
-            execution_stack: crate::execution_stack::ExecutionStack::default(),
+            heap_limits: crate::heap::SharedLimits::default(),
             limit: match chi_budget_raw {
                 0 => ceiling,
                 budget => budget.min(ceiling),

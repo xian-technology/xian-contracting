@@ -110,8 +110,8 @@ mod tests {
     #[test]
     fn constructor_heaps_share_the_transaction_stack() {
         let budget = crate::VmBudget::new(0, &crate::protocols::P1.rules);
-        let caller = crate::heap::VmHeap::with_execution_stack(budget.execution_stack.clone());
-        let constructor = crate::heap::VmHeap::with_execution_stack(budget.clone().execution_stack);
+        let caller = crate::heap::VmHeap::sharing(budget.heap_limits.clone());
+        let constructor = crate::heap::VmHeap::sharing(budget.heap_limits);
         let mut frames = Vec::new();
         for _ in 0..MAX_EXECUTION_DEPTH {
             frames.push(caller.enter_execution_frame().unwrap());

@@ -202,7 +202,7 @@ impl<H: HostServices> BundleExecutor<H> {
         budget: crate::VmBudget,
     ) -> Self {
         Self {
-            heap: crate::heap::VmHeap::with_execution_stack(budget.execution_stack.clone()),
+            heap: crate::heap::VmHeap::sharing(budget.heap_limits.clone()),
             host,
             modules,
             instances: HashMap::new(),

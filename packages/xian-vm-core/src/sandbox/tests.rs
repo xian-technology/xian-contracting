@@ -926,3 +926,35 @@ fn every_contract_sees_what_a_nested_call_wrote() {
     let outcome = call_probe(&chain, "go", json!({}));
     assert_eq!(outcome["result"], "[1,1,0,[2,3],2,0,3]", "{outcome}");
 }
+
+/// Each constructor fills 80 MB and deploys the next contract meanwhile.
+const FILLING: &str = r#"
+import submission
+@construct
+def seed(name: str, code: str, left: int):
+    big = [[0] * 100000 for i in range(8)]
+    if left > 0:
+        submission.submit_contract(name=name + 'x', code=code,
+            constructor_args={'name': name + 'x', 'code': code, 'left': left - 1})
+    assert len(big) == 8
+@export
+def ping():
+    return 1
+"#;
+
+#[test]
+fn nested_constructors_share_the_memory_limit() {
+    let deploy = |left: u64| {
+        let arguments = json!({"name": "con_fill", "code": FILLING, "left": left});
+        let request = json!({"sender": "alice", "name": "con_fill", "source": FILLING,
+                             "constructor_args": arguments, "environment": environment()});
+        parsed(&chain().deploy(&request.to_string()).unwrap())
+    };
+    assert_eq!(deploy(0)["status"], 0);
+    let outcome = deploy(1);
+    let error = outcome["error"].as_str().unwrap_or_default();
+    assert!(
+        error.ends_with("VM heap allocation limit exceeded"),
+        "{outcome}"
+    );
+}
