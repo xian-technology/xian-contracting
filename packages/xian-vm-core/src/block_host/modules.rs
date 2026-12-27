@@ -230,7 +230,7 @@ mod tests {
     use crate::committed_store::CommittedStore;
     use crate::memory_store::MemoryStore;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
+    use std::sync::{Mutex, PoisonError};
 
     struct CountedStore {
         store: MemoryStore,
@@ -304,6 +304,13 @@ mod tests {
             .is_err());
     }
 
+    /// Held by tests that fill the text cache of the process or expect it to
+    /// keep an entry.
+    fn text_cache() -> impl Drop {
+        static TURN: Mutex<()> = Mutex::new(());
+        TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The IR text one run reads for `con_shared` when its key holds `stored`.
     fn text_read(stored: Option<&str>) -> Result<Option<Arc<str>>, String> {
         let key = format!("con_shared.{}", super::super::IR_KEY);
@@ -318,6 +325,7 @@ mod tests {
 
     #[test]
     fn runs_share_the_text_of_identical_stored_bytes_only() {
+        let _turn = text_cache();
         let first = text_read(Some(r#""{\"v\":1}""#)).unwrap().unwrap();
         let again = text_read(Some(r#""{\"v\":1}""#)).unwrap().unwrap();
         assert_eq!(&*first, r#"{"v":1}"#);
@@ -339,6 +347,7 @@ mod tests {
 
     #[test]
     fn the_block_read_cache_bounds_retained_modules_and_bytes() {
+        let _turn = text_cache();
         for (count, text_bytes) in [(MAX_LOADED_MODULES + 1, 1), (17, 1024 * 1024)] {
             let encoded: Arc<[u8]> =
                 Arc::from(format!("\"{}\"", "x".repeat(text_bytes)).into_bytes());
