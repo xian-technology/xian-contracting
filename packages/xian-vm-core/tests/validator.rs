@@ -281,6 +281,160 @@ fn an_unfunded_transition_never_stages_the_new_authority() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
+/// An opening and the later spend of the same call, both structurally admitted.
+/// The node checks the proofs before this boundary.
+fn first_and_later(call: Value) -> (Vec<u8>, Vec<u8>, Value) {
+    use xian_fastpath_core::compact_account::{account_address, OPENING_TAG, TAG};
+    let pairs = [(1, 32), (3, 1952), (2, 32), (4, 1952)];
+    let keys: Vec<u8> = pairs.iter().flat_map(|(b, n)| vec![*b; *n]).collect();
+    let mut payload = json!({
+        "sender": account_address(keys.as_slice().try_into().unwrap()),
+        "chain_id": "local", "chi_supplied": 1000, "nonce": 0,
+        "contract": "con_copy_metering", "function": "index", "kwargs": {"n": 64, "k": 1}
+    });
+    for (key, value) in call.as_object().unwrap() {
+        payload[key] = value.clone();
+    }
+    let mut frame = b"XIAN-ACCOUNT-AUTH\0\x01\x01".to_vec();
+    frame.resize(3401, 0);
+    let body = canonical_json(&payload).unwrap().into_bytes();
+    let pair = |ed: u8, pq: u8| json!({"ed25519": hex::encode([ed; 32]), "ml_dsa_65": hex::encode([pq; 1952])});
+    let record = json!({"version": 1, "epoch": 0, "active": pair(1, 3), "recovery": pair(2, 4)});
+    (
+        [OPENING_TAG, &frame, &keys, &body].concat(),
+        [TAG, &frame, &body].concat(),
+        record,
+    )
+}
+
+fn run(view: &StateView, raw: &[u8]) -> Value {
+    use xian_vm_core::validator::prepared_tx;
+    let doc = account_candidate(raw, "local").unwrap();
+    let cached = prepared_cached_tx(raw, &doc, &meta()).unwrap();
+    let minimum = doc["payload"]["chi_supplied"].as_u64().unwrap().min(250);
+    let outcome = BlockExecutor::new(view.clone(), paid_policy())
+        .execute(&cached.with_minimum(minimum).unwrap())
+        .unwrap();
+    assert_eq!(
+        prepared_tx(raw, &meta()).unwrap().sender(),
+        doc["payload"]["sender"]
+    );
+    serde_json::from_slice(&encode_receipt("test", &outcome, None).unwrap()).unwrap()
+}
+
+fn balance_of(raw: &[u8]) -> String {
+    let doc = account_candidate(raw, "local").unwrap();
+    let sender = doc["payload"]["sender"].as_str().unwrap().to_owned();
+    format!("currency.balances:{sender}")
+}
+
+fn on_fresh_state(balance: &str, test: impl FnOnce(&StateView)) {
+    let (view, path) = seeded_view(balance);
+    test(&view);
+    drop(view);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+/// What the state holds under the sender's record key.
+fn stored_record(view: &StateView, balance: &str) -> Option<Vec<u8>> {
+    let key = record_key(balance.split_once(':').unwrap().1);
+    view.get(&key)
+        .unwrap()
+        .map(|record| encode_stored_value(&record).unwrap())
+}
+
+#[test]
+fn an_opening_costs_the_same_as_the_later_call_and_leaves_its_record() {
+    let (first, later, record) = first_and_later(json!({}));
+    let balance = balance_of(&first);
+    let mut later_receipt = Value::Null;
+    on_fresh_state(&balance, |view| {
+        later_receipt = run(view, &later);
+        assert_eq!(stored_record(view, &balance), None);
+    });
+    on_fresh_state(&balance, |view| {
+        let mut receipt = run(view, &first);
+        assert_eq!(receipt["status"], 0);
+        let stored = stored_record(view, &balance).unwrap();
+        assert_eq!(stored, canonical_json(&record).unwrap().as_bytes());
+        // The record is one more write. Everything else, the chi and the
+        // remaining balance included, is the receipt of the later call.
+        let written = receipt["state"].as_array_mut().unwrap().remove(0);
+        assert_eq!(written["value"], record);
+        assert_eq!(receipt, later_receipt);
+        // A second opening of the same account in the block adds nothing.
+        assert_eq!(run(view, &first)["state"].as_array().unwrap().len(), 1);
+        assert_eq!(stored_record(view, &balance).unwrap(), stored);
+    });
+}
+
+#[test]
+fn an_opening_whose_call_fails_still_leaves_its_record() {
+    for call in [
+        json!({"function": "missing"}),
+        json!({"contract": "con_missing"}),
+        json!({"kwargs": {"n": "x", "k": 1}}),
+        // Out of chi: the call uses more than ten.
+        json!({"chi_supplied": 10}),
+    ] {
+        let (first, later, record) = first_and_later(call.clone());
+        let balance = balance_of(&first);
+        let mut charged = Value::Null;
+        on_fresh_state(&balance, |view| charged = run(view, &later));
+        on_fresh_state(&balance, |view| {
+            let receipt = run(view, &first);
+            assert_eq!(receipt["status"], 1, "{call}");
+            assert_eq!(receipt["chi_used"], charged["chi_used"], "{call}");
+            let state = receipt["state"].as_array().unwrap();
+            assert_eq!(state[0]["value"], record, "{call}");
+            assert_eq!(state[1..], charged["state"].as_array().unwrap()[..]);
+            assert_eq!(state.len(), 2, "the fee was paid");
+            assert!(stored_record(view, &balance).is_some(), "{call}");
+        });
+    }
+}
+
+#[test]
+fn an_opening_that_cannot_pay_leaves_nothing() {
+    let (first, _, _) = first_and_later(json!({}));
+    let balance = balance_of(&first);
+    on_fresh_state("currency.balances:other", |view| {
+        // One chi less than the budget of 1000 chi at 1000 chi per token.
+        for poor in [
+            None,
+            Some(br#"{"__fixed__":"0.999"}"#.as_slice()),
+            Some(b"\"1\""),
+        ] {
+            view.overlay()
+                .lock()
+                .unwrap()
+                .write(&balance, poor.map(Into::into));
+            let receipt = run(view, &first);
+            assert_eq!(receipt["status"], 1);
+            let state = receipt["state"].as_array().unwrap();
+            assert!(state.iter().all(|write| write["key"] == balance));
+            assert_eq!(stored_record(view, &balance), None);
+        }
+    });
+}
+
+#[test]
+fn an_opening_never_replaces_a_stored_record() {
+    let (first, _, _) = first_and_later(json!({}));
+    let balance = balance_of(&first);
+    on_fresh_state(&balance, |view| {
+        let key = record_key(balance.split_once(':').unwrap().1);
+        let rotated = br#"{"epoch":1}"#;
+        view.overlay()
+            .lock()
+            .unwrap()
+            .write(&key, Some(rotated.as_slice().into()));
+        let receipt = run(view, &first);
+        assert_eq!(receipt["status"], 0);
+        assert_eq!(stored_record(view, &balance).unwrap(), rotated);
+    });
+}
+
 // The VM receives an already authenticated operation. Keep its opaque record
 // and proof fields short here. The node owns key validation and role framing.
 fn transition_wire() -> Vec<u8> {

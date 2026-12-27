@@ -21,7 +21,7 @@ use num_bigint::BigInt;
 use sad_chrono::{DateTime, Datelike, Timelike};
 use serde_json::{Map, Value};
 use sha3::{Digest, Sha3_256};
-use xian_fastpath_core::{canonical_json, decode_transaction};
+use xian_fastpath_core::{canonical_json, compact_account, decode_transaction};
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
@@ -39,6 +39,9 @@ pub struct PreparedTx {
     pub(crate) size_bytes: usize,
     /// Set only by the node's dedicated, authenticated lifecycle entry point.
     pub(crate) transition_chi: Option<u64>,
+    /// The record of the keys that an opening carries. The chain stores it once
+    /// the fee is paid, whatever the call does.
+    pub(crate) opening: Option<VmValue>,
 }
 
 /// What every transaction of a block shares (`current_block_meta`).
@@ -54,31 +57,32 @@ pub struct BlockMeta {
 /// The transaction `raw` as the block executor runs it, or `None` for bytes
 /// admission refuses.
 pub fn prepared_tx(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
-    use xian_fastpath_core::compact_account;
-    if raw.starts_with(compact_account::TAG) {
+    if compact_account::is_compact(raw) {
         let compact = compact_account::decode(raw).ok()?;
-        return prepare(
+        let tx = prepare(
             compact.payload.as_object()?,
             &hex::encode(compact.signature),
-            raw.len(),
+            compact_account::charged_bytes(raw),
             meta,
             None,
-        );
+        )?;
+        return Some(tx.carrying_keys(raw));
     }
     let decoded = decode_transaction(raw).ok()?;
     prepare_document(&decoded.document, ascii_json_size(&decoded.text), meta)
 }
 
 /// A structural cache hit for these exact bytes avoids a second JSON parse.
-/// The legacy metered size counts ASCII escapes, the compact size counts the wire.
+/// The legacy metered size counts ASCII escapes, the compact size counts the
+/// wire without the keys of an opening.
 #[cfg(any(feature = "python-extension", feature = "validator"))]
 pub fn prepared_cached_tx(raw: &[u8], document: &Value, meta: &BlockMeta) -> Option<PreparedTx> {
-    let size = if raw.starts_with(xian_fastpath_core::compact_account::TAG) {
-        raw.len()
+    let size = if compact_account::is_compact(raw) {
+        compact_account::charged_bytes(raw)
     } else {
         ascii_json_size(std::str::from_utf8(&hex::decode(raw).ok()?).ok()?)
     };
-    prepare_document(document, size, meta)
+    Some(prepare_document(document, size, meta)?.carrying_keys(raw))
 }
 
 fn prepare_document(document: &Value, size: usize, meta: &BlockMeta) -> Option<PreparedTx> {
@@ -196,6 +200,7 @@ impl ExternalCall {
         Some(PreparedTx {
             size_bytes,
             transition_chi,
+            opening: None,
             sender: self.sender,
             contract: self.contract,
             function: self.function,
@@ -294,6 +299,12 @@ pub fn ascii_json_size(text: &str) -> usize {
 mod tests;
 
 impl PreparedTx {
+    fn carrying_keys(mut self, raw: &[u8]) -> Self {
+        self.opening =
+            compact_account::opening_keys(raw).map(crate::account_policy::opening_record);
+        self
+    }
+
     /// The account whose nonce should be staged after admission.
     #[cfg(feature = "validator")]
     pub fn sender(&self) -> &str {

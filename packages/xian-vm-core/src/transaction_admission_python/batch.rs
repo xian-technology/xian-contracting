@@ -6,6 +6,7 @@ use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{IntoPyDict, PyBytes, PyDict};
 use std::collections::HashMap;
+use xian_fastpath_core::compact_account::{charged_bytes, is_compact};
 
 #[derive(FromPyObject)]
 struct Batch<'py> {
@@ -26,8 +27,8 @@ impl Batch<'_> {
         }
     }
 
-    fn charge(&self, tx: &Bound<'_, PyAny>, size: usize) -> PyResult<u64> {
-        self.cost.call1((tx, size))?.extract()
+    fn charge(&self, tx: &Bound<'_, PyAny>, raw: &[u8]) -> PyResult<u64> {
+        self.cost.call1((tx, charged_bytes(raw)))?.extract()
     }
 }
 
@@ -56,16 +57,16 @@ impl Ordered {
         let py = raw.py();
         match batch.decode.call1((raw, py.None())) {
             Ok(tx) => {
-                let result = self.include(batch, &tx, raw.as_bytes().len());
+                let result = self.include(batch, &tx, raw.as_bytes());
                 (tx, result)
             }
             Err(error) => (py.None().into_bound(py), Err(error)),
         }
     }
 
-    fn include(&mut self, batch: &Batch<'_>, tx: &Bound<'_, PyAny>, size: usize) -> PyResult<()> {
+    fn include(&mut self, batch: &Batch<'_>, tx: &Bound<'_, PyAny>, raw: &[u8]) -> PyResult<()> {
         // Even a full u64 budget per transaction fits in u128 across a block.
-        let total = self.chi + u128::from(batch.charge(tx, size)?);
+        let total = self.chi + u128::from(batch.charge(tx, raw)?);
         batch.validate_total.call1((total,))?;
         self.advance(batch, tx)?;
         batch.accept.call1((tx,))?;
@@ -180,7 +181,6 @@ impl Packing {
         &mut self,
         batch: &Batch<'_>,
         raw: Bound<'_, PyBytes>,
-        compact_prefix: &[u8],
         gap: Gap,
     ) -> PyResult<&'static str> {
         let size = raw.as_bytes().len();
@@ -193,7 +193,7 @@ impl Packing {
             Err(e) if e.is_instance_of::<PyException>(raw.py()) => return Ok("skipped_invalid"),
             Err(e) => return Err(e),
         };
-        let compact = raw.as_bytes().starts_with(compact_prefix);
+        let compact = is_compact(raw.as_bytes());
         if !self.try_include(batch, &tx, raw, compact, gap)? {
             return Ok("skipped_nonce");
         }
@@ -212,7 +212,7 @@ fn candidate<'py>(
     if tx.is_none() {
         return Ok(None);
     }
-    let cost = batch.charge(&tx, raw.as_bytes().len())?;
+    let cost = batch.charge(&tx, raw.as_bytes())?;
     if remaining.is_some_and(|budget| cost > budget) {
         return Ok(None);
     }
@@ -222,12 +222,11 @@ fn candidate<'py>(
 /// Fit a batch in priority order, retaining the original immutable bytes.
 /// `hold` runs parallel to `raws`: a held candidate may not skip a nonce.
 #[pyfunction]
-#[pyo3(signature = (raws, batch, byte_limit, compact_prefix, hold=Vec::new()))]
+#[pyo3(signature = (raws, batch, byte_limit, hold=Vec::new()))]
 fn select_proposal(
     raws: &Bound<'_, PyAny>,
     batch: Batch<'_>,
     byte_limit: i64,
-    compact_prefix: &[u8],
     hold: Vec<bool>,
 ) -> PyResult<(Vec<Raw>, Py<PyDict>)> {
     // The rejection summary preserves first occurrence order.
@@ -245,7 +244,7 @@ fn select_proposal(
             Some(true) => Gap::Hold,
             _ => Gap::Allow,
         };
-        let reason = packing.consider(&batch, raw?.cast_into::<PyBytes>()?, compact_prefix, gap)?;
+        let reason = packing.consider(&batch, raw?.cast_into::<PyBytes>()?, gap)?;
         if let Some((_, count)) = counts.iter_mut().find(|(key, _)| *key == reason) {
             *count += 1;
         } else {

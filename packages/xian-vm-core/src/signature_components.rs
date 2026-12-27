@@ -20,6 +20,9 @@ pub(crate) fn ml_dsa_65(
 pub enum AccountRole {
     /// An ordinary transaction by the active pair.
     Transaction,
+    /// The first transaction of an account, by the active pair it carries. No
+    /// signature is valid both with and without the keys on the wire.
+    Opening,
     /// A rotation or recovery authorized by the current recovery pair.
     Authority,
     /// Possession of the proposed active pair.
@@ -38,6 +41,7 @@ impl AccountRole {
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "transaction" => Self::Transaction,
+            "opening" => Self::Opening,
             "authority" => Self::Authority,
             "new_active" => Self::NewActive,
             "new_recovery" => Self::NewRecovery,
@@ -50,6 +54,7 @@ impl AccountRole {
     fn name(self) -> &'static [u8] {
         match self {
             Self::Transaction => b"transaction",
+            Self::Opening => b"opening",
             Self::Authority => b"authority",
             Self::NewActive => b"new_active",
             Self::NewRecovery => b"new_recovery",

@@ -195,3 +195,44 @@ def test_cache_budget_replacement_and_policy_do_not_widen_admission(tmp_path, ad
         cache.remember_account(
             wire, record, b'{"version":1,"transition_chi":100,"enrollment_open":false}'
         )
+
+
+def test_an_opening_is_checked_for_money_before_its_proof(tmp_path):
+    from tests.integration import test_account_opening_vectors as vectors
+
+    vector = vectors.load()
+    payload, wire, _ = next(vectors.openings(vector))
+    record = json.dumps(vector["record"], sort_keys=True, separators=(",", ":")).encode()
+    sender = vector["address"].encode()
+    balance, record_key = b"currency.balances:" + sender, b"_accounts.records:" + sender
+    cache = TransactionAdmissionCache(
+        vectors.CHAIN, max_entries=4, max_bytes=128_000, check_transfer_amount=False
+    )
+    env, state = LmdbEnvironment(tmp_path, 1024 * 1024), BlockState()
+    env.write([(POLICY_KEY, POLICY), (b"chi_cost.S:value", b"1000")])
+
+    def check(authority=None, **options):
+        return cache.check_account_live(
+            wire, env, state, max_chi=1000, require_balance=True, authority=authority, **options
+        )
+
+    absent, stored = (None, POLICY), (record, POLICY)
+    for options in [{"proven": False}, {}]:
+        with pytest.raises(ValueError, match="balance cannot cover"):
+            check(absent, **options)
+    env.write([(balance, b"1")])
+    # A passed check of the live state alone is remembered nowhere.
+    assert check(absent, proven=False)
+    assert cache.stats()["entries"] == 0 and not check()
+    assert check(absent)
+    assert cache.stats()["entries"] == 1 and check()
+    # Once the record exists, the proof has to be checked against it again.
+    env.write([(record_key, record)])
+    assert not check() and not check(absent)
+    assert check(stored) and check()
+    assert not check((record + b" ", POLICY))
+    # Only an opening can do without a record.
+    later = b"XIAN\x01" + wire[5:3406] + payload
+    with pytest.raises(ValueError, match="committed record"):
+        cache.remember_account(later, None, POLICY)
+    cache.remember_account(later, record, POLICY)

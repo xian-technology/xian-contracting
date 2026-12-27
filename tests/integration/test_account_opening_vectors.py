@@ -136,5 +136,34 @@ def test_the_signer_reads_and_writes_the_vectors():
             assert not hybrid.verify(record.active, 0, payload, frame, role=role)
 
 
+def test_the_node_reads_the_vectors():
+    from xian_vm_core import charged_bytes, decode_account_candidate, verify_account_proof
+
+    vector = load()
+    keys = vector["record"]["active"]
+    pair = [bytes.fromhex(keys[name]) for name in ("ed25519", "ml_dsa_65")]
+    for payload, wire, case in openings(vector):
+        frame = bytes.fromhex(case["signature"])
+        document = decode_account_candidate(wire, CHAIN)
+        assert _json(document["payload"]) == payload
+        assert document["metadata"] == {
+            "tx_format": "xian_account_v1",
+            "auth": {"scheme": "xian_account_opening_v1", "signature": case["signature"]},
+        }
+        assert charged_bytes(wire) == len(wire) - 3968
+        later = b"XIAN\x01" + frame + wire[5 + len(frame) + 3968 :]
+        assert charged_bytes(later) == len(later) == charged_bytes(wire)
+        assert verify_account_proof(*pair, 0, "opening", payload, frame)
+        for role in ["transaction", "authority", "new_active", "contract_proof"]:
+            assert not verify_account_proof(*pair, 0, role, payload, frame)
+        with pytest.raises(ValueError, match="Wrong chain_id"):
+            decode_account_candidate(wire, "other")
+        # One changed key byte belongs to another address.
+        for at in [len(frame) + 5, len(frame) + 5 + 3967]:
+            foreign = wire[:at] + bytes([wire[at] ^ 1]) + wire[at + 1 :]
+            with pytest.raises(ValueError, match="not the address of the carried account keys"):
+                decode_account_candidate(foreign, CHAIN)
+
+
 if __name__ == "__main__":
     FIXTURE.write_text(json.dumps(generate(), indent=1, ensure_ascii=False) + "\n")

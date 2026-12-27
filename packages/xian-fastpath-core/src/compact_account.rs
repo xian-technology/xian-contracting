@@ -1,26 +1,73 @@
 //! Strict spends carry a tag, authorization frame, optional native pay record
-//! and canonical JSON header. ABCI verifies the reconstructed payload.
+//! and canonical JSON header. The first spend of an account also carries its
+//! public keys. ABCI verifies the reconstructed payload.
 use crate::{canonical_json, AdmissionError, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
+use sha3::{Digest, Sha3_256};
 
+/// A spend by an account whose keys the chain knows.
 pub const TAG: &[u8] = b"XIAN\x01";
+/// An opening: the first spend of an account. It carries the public keys that
+/// its sender address commits to, between the frame and the body.
+pub const OPENING_TAG: &[u8] = b"XIAN\x02";
 pub const MAX_PAYLOAD_BYTES: usize = 131_072;
 pub const FRAME_BYTES: usize = 3401;
 /// The hybrid account frame: this tag, a u64 epoch and both signatures.
 pub const FRAME_TAG: &[u8] = b"XIAN-ACCOUNT-AUTH\0\x01\x01";
 
+pub const OPENING_SCHEME: &str = "xian_account_opening_v1";
+/// One hybrid pair: an Ed25519 key, then an ML-DSA-65 key.
+pub const PAIR_BYTES: usize = 32 + 1952;
+/// The active pair, then the recovery pair.
+pub const OPENING_KEY_BYTES: usize = 2 * PAIR_BYTES;
+
+/// Whether `raw` is an opening or an ordinary compact spend.
+pub fn is_compact(raw: &[u8]) -> bool {
+    raw.starts_with(TAG) || raw.starts_with(OPENING_TAG)
+}
+
+/// The public keys an opening carries, by their fixed place alone. Only
+/// [`decode`] ties them to the sender.
+pub fn opening_keys(raw: &[u8]) -> Option<&[u8; OPENING_KEY_BYTES]> {
+    raw.strip_prefix(OPENING_TAG)?
+        .get(FRAME_BYTES..)?
+        .first_chunk()
+}
+
+/// The transaction bytes a sender pays for. The keys of an opening are free,
+/// so a first transaction costs what every later one costs.
+pub fn charged_bytes(raw: &[u8]) -> usize {
+    raw.len() - opening_keys(raw).map_or(0, |keys| keys.len())
+}
+
+/// The self-certifying address of a new account.
+pub fn account_address(keys: &[u8; OPENING_KEY_BYTES]) -> String {
+    let mut hash = Sha3_256::new();
+    hash.update(b"XIAN_ACCOUNT_ADDRESS_V1\0");
+    hash.update(keys);
+    hex::encode(hash.finalize())
+}
+
 pub struct CompactAccount<'a> {
     pub payload: Value,
     pub header_bytes: &'a [u8],
     pub signature: &'a [u8],
+    opening: bool,
 }
 
 impl CompactAccount<'_> {
+    /// The scheme names the signing role. The document leaves out the keys of
+    /// an opening: the chain state holds them.
     pub fn into_document(self) -> Value {
+        let scheme = if self.opening {
+            OPENING_SCHEME
+        } else {
+            "ed25519_ml_dsa_65_v1"
+        };
         json!({"payload": self.payload, "metadata": {
             "tx_format": crate::ACCOUNT_TX_FORMAT,
-            "auth": {"scheme": "ed25519_ml_dsa_65_v1", "signature": hex::encode(self.signature)}
+            "auth": {"scheme": scheme, "signature": hex::encode(self.signature)}
         }})
     }
 }
@@ -64,29 +111,55 @@ fn restore_payment(payload: &mut Value, header_len: usize, record: &[u8]) -> Res
 }
 
 pub fn decode(raw: &[u8]) -> Result<CompactAccount<'_>> {
-    let body = raw
-        .strip_prefix(TAG)
-        .ok_or_else(|| AdmissionError::new("Invalid account wire tag"))?;
-    if !(FRAME_BYTES + 1..=FRAME_BYTES + MAX_PAYLOAD_BYTES).contains(&body.len()) {
+    if !is_compact(raw) {
+        return Err(AdmissionError::new("Invalid account wire tag"));
+    }
+    let opening = raw.starts_with(OPENING_TAG);
+    let body = &raw[TAG.len()..];
+    let key_bytes = if opening { OPENING_KEY_BYTES } else { 0 };
+    if !(FRAME_BYTES + 1..=FRAME_BYTES + MAX_PAYLOAD_BYTES)
+        .contains(&body.len().saturating_sub(key_bytes))
+    {
         return Err(AdmissionError::new(
             "Invalid compact account transaction length",
         ));
     }
-    let (signature, header_bytes) = body.split_at(FRAME_BYTES);
+    let (signature, rest) = body.split_at(FRAME_BYTES);
     if !signature.starts_with(FRAME_TAG) {
         return Err(AdmissionError::new("Invalid account signature frame"));
     }
-    let (payload, header_bytes) = decode_payload(header_bytes)?;
+    let (payload, header_bytes) = decode_payload(&rest[key_bytes..])?;
     if payload["contract"] == "_accounts" {
         return Err(AdmissionError::new(
             "Account transitions require lifecycle encoding",
         ));
     }
+    if let Some(keys) = opening_keys(raw) {
+        require_own_keys(&payload, keys)?;
+    }
     Ok(CompactAccount {
         payload,
         header_bytes,
         signature,
+        opening,
     })
+}
+
+/// Nobody can open an address with keys it does not commit to. A listed old
+/// address is itself a key, so no keys open it either.
+fn require_own_keys(payload: &Value, keys: &[u8; OPENING_KEY_BYTES]) -> Result<()> {
+    if payload["sender"] != account_address(keys) {
+        return Err(AdmissionError::new(
+            "The sender is not the address of the carried account keys",
+        ));
+    }
+    let (active, recovery) = keys.split_at(PAIR_BYTES);
+    if active[..32] == recovery[..32] || active[32..] == recovery[32..] {
+        return Err(AdmissionError::new(
+            "Active and recovery keys must be distinct",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -116,5 +189,108 @@ mod tests {
         ] {
             assert!(decode(&malformed).is_err());
         }
+    }
+
+    /// The keys of a test account: every key filled with its own byte.
+    fn keys(fill: [u8; 4]) -> [u8; OPENING_KEY_BYTES] {
+        let sizes = [32, 1952, 32, 1952];
+        let bytes: Vec<u8> = fill
+            .iter()
+            .zip(sizes)
+            .flat_map(|(byte, size)| vec![*byte; size])
+            .collect();
+        bytes.try_into().unwrap()
+    }
+
+    fn opening(keys: &[u8], sender: &str, contract: &str) -> Vec<u8> {
+        let mut raw = [OPENING_TAG, FRAME_TAG].concat();
+        raw.resize(TAG.len() + FRAME_BYTES, 0);
+        raw.extend_from_slice(keys);
+        let payload = json!({"contract": contract, "sender": sender});
+        raw.extend_from_slice(canonical_json(&payload).unwrap().as_bytes());
+        raw
+    }
+
+    fn refusal(raw: &[u8]) -> String {
+        decode(raw).err().expect("a refusal").message().to_owned()
+    }
+
+    #[test]
+    fn an_opening_belongs_to_the_address_of_its_keys() {
+        let keys = keys([1, 3, 2, 4]);
+        let sender = account_address(&keys);
+        let raw = opening(&keys, &sender, "currency");
+        let document = decode(&raw).unwrap().into_document();
+        assert_eq!(document["payload"]["sender"], sender);
+        assert_eq!(document["metadata"]["auth"]["scheme"], OPENING_SCHEME);
+        assert_eq!(opening_keys(&raw), Some(&keys));
+        let foreign = "The sender is not the address of the carried account keys";
+        assert_eq!(
+            refusal(&opening(&keys, &"ab".repeat(32), "currency")),
+            foreign
+        );
+        let mut changed = raw.clone();
+        changed[TAG.len() + FRAME_BYTES + OPENING_KEY_BYTES - 1] ^= 1;
+        assert_eq!(refusal(&changed), foreign);
+        assert_eq!(
+            refusal(&opening(&keys, &sender, "_accounts")),
+            "Account transitions require lifecycle encoding"
+        );
+    }
+
+    #[test]
+    fn an_opening_needs_two_different_pairs() {
+        for fill in [[1, 3, 1, 4], [1, 3, 2, 3]] {
+            let keys = keys(fill);
+            assert_eq!(
+                refusal(&opening(&keys, &account_address(&keys), "currency")),
+                "Active and recovery keys must be distinct"
+            );
+        }
+    }
+
+    #[test]
+    fn the_keys_of_an_opening_are_free_and_part_of_no_other_wire() {
+        let keys = keys([1, 3, 2, 4]);
+        let raw = opening(&keys, &account_address(&keys), "currency");
+        let start = TAG.len() + FRAME_BYTES;
+        let body = &raw[start + OPENING_KEY_BYTES..];
+        let later = [TAG, &raw[TAG.len()..start], body].concat();
+        assert_eq!(charged_bytes(&raw), later.len());
+        assert_eq!(charged_bytes(&later), later.len());
+        assert!(decode(&later).is_ok());
+        assert_eq!(opening_keys(&later), None);
+        // Neither tag reads the other's bytes.
+        assert!(decode(&[OPENING_TAG, &later[TAG.len()..]].concat()).is_err());
+        assert!(decode(&[TAG, &raw[TAG.len()..]].concat()).is_err());
+        // Every truncation is refused, also inside the keys.
+        for end in [
+            0,
+            4,
+            5,
+            start,
+            start + 1,
+            raw.len() - body.len(),
+            raw.len() - 1,
+        ] {
+            assert!(decode(&raw[..end]).is_err(), "{end}");
+        }
+    }
+
+    #[test]
+    fn the_payload_limit_does_not_count_the_keys() {
+        let keys = keys([1, 3, 2, 4]);
+        let sender = account_address(&keys);
+        let fits = |extra: usize| {
+            let empty = json!({"contract": "currency", "sender": sender, "x": ""});
+            let fill = MAX_PAYLOAD_BYTES + extra - canonical_json(&empty).unwrap().len();
+            let payload = json!({"contract": "currency", "sender": sender, "x": "a".repeat(fill)});
+            let mut raw = opening(&keys, &sender, "currency");
+            raw.truncate(TAG.len() + FRAME_BYTES + OPENING_KEY_BYTES);
+            raw.extend_from_slice(canonical_json(&payload).unwrap().as_bytes());
+            decode(&raw).is_ok()
+        };
+        assert!(fits(0));
+        assert!(!fits(1));
     }
 }

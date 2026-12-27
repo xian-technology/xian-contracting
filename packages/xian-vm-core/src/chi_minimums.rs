@@ -59,7 +59,8 @@ impl ChiMinimums {
         Ok(())
     }
 
-    /// The chi a transaction of `wire_len` signed bytes must supply.
+    /// The chi a transaction of `wire_len` charged bytes must supply (the wire
+    /// without the keys of an opening, see `compact_account::charged_bytes`).
     pub fn required(&self, wire_len: usize) -> u64 {
         self.min_tx_chi
             .max((wire_len as u64).div_ceil(self.bytes_per_chi))

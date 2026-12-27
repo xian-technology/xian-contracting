@@ -10,11 +10,15 @@ use serde_json::Value;
 
 type Decision = Result<(), String>;
 
+/// The committed bytes that authenticated a spend: the sender's record (`None`
+/// for the opening of an account without one) and the account policy.
+pub type Authority<'a> = (Option<&'a [u8]>, &'a [u8]);
+
 /// An ambiguous stored value or amount is left to the application, which
 /// defines how to report irregular state and non-numeric inputs.
 pub fn check(
     payload: &Value,
-    expected_authority: Option<(&[u8], &[u8])>,
+    expected_authority: Option<Authority<'_>>,
     environment: &LmdbEnv,
     min_chi: u64,
     max_chi: Option<u64>,
@@ -30,7 +34,7 @@ pub fn check(
             let record = state.get(crate::account_policy::record_key(sender).as_bytes())?;
             if let Some((expected_record, expected_policy)) = expected_authority {
                 // One snapshot covers authority, nonce, budget and fee inputs.
-                if record != Some(expected_record) || policy != Some(expected_policy) {
+                if record != expected_record || policy != Some(expected_policy) {
                     return Ok(None);
                 }
             } else if record.is_some() || !legacy_policy(policy) {

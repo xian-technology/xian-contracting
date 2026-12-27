@@ -4,11 +4,37 @@
 //! owns account proof verification and writes.
 use crate::VmValue;
 use num_traits::ToPrimitive;
+use xian_fastpath_core::compact_account::{OPENING_KEY_BYTES, PAIR_BYTES};
 
 pub const POLICY_KEY: &str = "_accounts.policy";
 
 pub fn record_key(owner: &str) -> String {
     format!("_accounts.records:{owner}")
+}
+
+/// The epoch 0 record of the keys an opening carries, in stored key order: the
+/// record that a registration of the same keys writes.
+pub fn opening_record(keys: &[u8; OPENING_KEY_BYTES]) -> VmValue {
+    let dict = |fields: [(&str, VmValue); 2]| {
+        VmValue::Dict(fields.map(|(key, value)| (text(key), value)).into())
+    };
+    let pair = |keys: &[u8]| {
+        dict([
+            ("ed25519", text(&hex::encode(&keys[..32]))),
+            ("ml_dsa_65", text(&hex::encode(&keys[32..]))),
+        ])
+    };
+    let (active, recovery) = keys.split_at(PAIR_BYTES);
+    VmValue::Dict(vec![
+        (text("active"), pair(active)),
+        (text("epoch"), VmValue::Int(0.into())),
+        (text("recovery"), pair(recovery)),
+        (text("version"), VmValue::Int(1.into())),
+    ])
+}
+
+fn text(value: &str) -> VmValue {
+    VmValue::String(value.to_owned())
 }
 
 pub fn allows_classical(policy: Option<&VmValue>) -> bool {

@@ -702,6 +702,7 @@ impl BlockExecutor {
             Some(rewards) => self.paid(&mut writes, rewards)?,
             None => None,
         };
+        writes.extend(self.opened(tx, &execution, rate)?);
         let writes = self.receipt_order(writes, &execution, balance_key);
         self.stage_all(&writes)?;
         Ok(TxOutcome {
@@ -717,6 +718,24 @@ impl BlockExecutor {
             contract_costs: execution.contract_costs,
             unprepared: execution.unprepared,
         })
+    }
+
+    /// The account record an opening leaves. It needs the reservation, which
+    /// covers the whole fee, and no successful call: a failed one paid too.
+    /// The host writes the first record only; a stored one is never replaced.
+    fn opened(
+        &self,
+        tx: &PreparedTx,
+        execution: &Execution,
+        rate: Option<&BigInt>,
+    ) -> Settled<Option<(String, VmValue)>> {
+        let unpaid = rate.is_some() && execution.reservation.is_none();
+        let Some(record) = tx.opening.as_ref().filter(|_| !unpaid) else {
+            return Ok(None);
+        };
+        let key = crate::account_policy::record_key(&tx.sender);
+        let stored = self.view.contains(&key).map_err(fault)?;
+        Ok((!stored).then(|| (key, record.clone())))
     }
 
     /// The unused-chi charge (`settlement::unused_chi_charge`) on the chi

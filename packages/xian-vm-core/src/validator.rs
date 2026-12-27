@@ -9,7 +9,9 @@
 //! authenticating the lifecycle operation and all required possession proofs
 //! for the current registry policy with `verify_account_proof`.
 
-pub use crate::account_policy::{allows_classical, policy_version, record_key, POLICY_KEY};
+pub use crate::account_policy::{
+    allows_classical, opening_record, policy_version, record_key, POLICY_KEY,
+};
 pub use crate::block_executor::{event_value, BlockExecutor, BlockPolicy, TxOutcome};
 pub use crate::block_state::{BlockState, BlockStateError, Stored};
 pub use crate::chi_minimums::{ChiMinimums, CHI_MINIMUMS_KEY};

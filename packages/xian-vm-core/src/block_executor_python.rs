@@ -15,6 +15,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 use std::time::Instant;
+use xian_fastpath_core::compact_account::charged_bytes;
 
 /// Values the executor moves across `Python::detach`.
 ///
@@ -284,7 +285,7 @@ impl PyBlockExecutor {
             let (document, raw): (Bound<'_, PyDict>, &[u8]) = pair.extract()?;
             let tx =
                 self.batch_input(&document, raw, transition_chi, &mut cost, admission_cache)?;
-            let minimum = minimums.map_or(0, |minimums| minimums.required(raw.len()));
+            let minimum = minimums.map_or(0, |minimums| minimums.required(charged_bytes(raw)));
             batch.push(tx.with_minimum(minimum).map_err(PyValueError::new_err)?);
         }
         self.txs.extend(batch);

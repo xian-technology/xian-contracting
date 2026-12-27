@@ -9,7 +9,10 @@ Rust crate with the transaction admission rules:
   (`validate_transaction_static`)
 - `compact_account::decode` reads the strict ordinary-spend tag, fixed
   signature frame and canonical UTF-8 header, with a fixed binary record
-  before that header for native private payments
+  before that header for native private payments. It also reads an opening, the
+  first spend of an account, and ties the public keys in it to the sender
+- `compact_account::charged_bytes` is the length a sender pays for: the wire
+  without the keys of an opening
 - `validate_account_candidate` and `validate_account_payload` apply static
   shape checks before the node resolves the current authority
 - `ADMISSION_REVISION`, the rule revision nodes fence on at startup

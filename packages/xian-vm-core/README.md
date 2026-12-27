@@ -45,7 +45,7 @@ overlay. The application must discard an interrupted run before retrying.
 For hybrid transactions, the host reads the committed record and policy and
 passes the keys, epoch, role, signed payload and frame to
 `verify_account_proof`. After authorization use
-`prepared_cached_tx` for ordinary transactions. Only call
+`prepared_cached_tx` for ordinary transactions and openings. Only call
 `prepared_transition` for an authenticated lifecycle operation, using the
 signed wire bytes and the committed transition cost. Both paths use
 `with_minimum` for the chain fee floor.
@@ -425,7 +425,7 @@ The crate ships a small PyO3/maturin surface for integration work:
   least-recently-used entries against both limits and can be disabled with a
   zero limit. `stats()` reports hits, misses, evictions, entries and the
   conservative byte charge for retained wire bytes and native documents.
-- `select_proposal(raws, batch, byte_limit, compact_prefix)` and
+- `select_proposal(raws, batch, byte_limit)` and
   `admit_batch(raws, batch, on_error, on_success)` use a fresh admission
   context for each pass. The host resolves current authority and fee rules.
   Selection tracks byte and chi budgets and orders contiguous compact spends.
@@ -545,6 +545,12 @@ hybrid calls retain their sender and use the full framed signature for
 five tag/version bytes (`5849414e01` in hex), 3,401 raw signature bytes and
 the canonical UTF-8 V2 payload. Byte metering counts the actual compact
 wire length. The migration envelope keeps its canonical ASCII document size.
+The first spend of an account is an opening: the tag ends in `02`, and 3,968
+bytes of public keys stand before the payload. The decoder refuses an opening
+whose sender is not the address of its keys. `charged_bytes(raw)` is the wire
+without these keys. Every price uses it, so a first spend costs what a later
+one costs. The executor stores the record of the keys once the fee was
+reserved, also when the call fails, and never replaces a stored record.
 Lifecycle operations use `add_account_transition(raw, transition_chi)` only
 after authorization. They settle fees, rewards, receipts and the one account
 record in the normal ordered block overlay.
@@ -564,7 +570,9 @@ After verifying a strict spend, ABCI passes the exact committed record and
 policy bytes as `authority` to `TransactionAdmissionCache.check_account_live`.
 The native check reads that authority, nonce, balance and chi rate in one
 LMDB snapshot and applies current fee limits. Only successful admissions
-enter the bounded LRU. An overlay or irregular state requires the application
+enter the bounded LRU. With `proven=False` the check retains nothing: the
+application uses it to refuse an opening without money before it verifies the
+signatures. The record in `authority` is `None` for an account without one. An overlay or irregular state requires the application
 checks before `remember_account`. A changed authority invalidates a hit.
 
 The cache belongs to one application and chain ID. For an exact wire match,

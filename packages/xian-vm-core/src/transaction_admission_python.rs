@@ -2,6 +2,7 @@
 #[path = "transaction_admission_python/batch.rs"]
 mod batch;
 use crate::chi_minimums::ChiMinimums;
+use crate::live_admission::Authority;
 use crate::transaction_admission::{admit_transaction, admit_transaction_with_chi_limit};
 use crate::{block_state::lock, block_state_python::PyBlockState, lmdb_python::PyLmdbEnvironment};
 use lru::LruCache;
@@ -12,6 +13,7 @@ use pyo3::IntoPyObjectExt;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::mem::size_of;
+use xian_fastpath_core::compact_account::{self, opening_keys};
 use xian_fastpath_core::{exceeds_chi_limit, AdmissionError};
 
 // Charge for the entry, key handle, LRU and index structure apart from the
@@ -22,7 +24,7 @@ enum Admitted {
     Legacy(Value),
     Account {
         document: Value,
-        record: Box<[u8]>,
+        record: Option<Box<[u8]>>,
         policy: Box<[u8]>,
     },
 }
@@ -121,15 +123,14 @@ impl TransactionAdmissionCache {
     fn remember_account(
         &mut self,
         raw: &[u8],
-        expected_record: &[u8],
+        expected_record: Option<&[u8]>,
         expected_policy: &[u8],
     ) -> PyResult<()> {
         let compact = crate::transaction_admission::compact_candidate(raw, &self.chain_id)
             .map_err(admission_error)?;
         self.retain_account(
             raw,
-            expected_record,
-            expected_policy,
+            (expected_record, expected_policy),
             compact.into_document(),
         )
     }
@@ -143,10 +144,12 @@ impl TransactionAdmissionCache {
         }
     }
 
-    /// True means this exact proof and current live state passed. A miss,
+    /// True means this exact proof and current live state passed. With
+    /// `proven=False` it means only that the live state passed: nothing is
+    /// retained, so the caller still has to verify the proof. A miss,
     /// overlay, changed authority or irregular state takes the full ABCI path.
     /// Only trusted ABCI may supply authority, after verifying the exact wire.
-    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0, authority=None))]
+    #[pyo3(signature = (raw, environment, overlay, *, max_chi, require_balance, min_chi=0, authority=None, proven=true))]
     #[allow(clippy::too_many_arguments)]
     fn check_account_live(
         &mut self,
@@ -156,15 +159,16 @@ impl TransactionAdmissionCache {
         max_chi: Option<u64>,
         require_balance: bool,
         min_chi: u64,
-        authority: Option<(&[u8], &[u8])>,
+        authority: Option<Authority<'_>>,
+        proven: bool,
     ) -> PyResult<bool> {
         if lock(&overlay.shared()).len() != 0 {
             return Ok(false);
         }
-        let check = |payload: &Value, record: &[u8], policy: &[u8]| {
+        let check = |payload: &Value, authority: Authority<'_>| {
             crate::live_admission::check(
                 payload,
-                Some((record, policy)),
+                Some(authority),
                 environment.env(),
                 min_chi,
                 max_chi,
@@ -172,14 +176,16 @@ impl TransactionAdmissionCache {
                 self.check_transfer_amount,
             )
         };
-        if let Some((record, policy)) = authority {
+        if let Some(authority) = authority {
             let compact = crate::transaction_admission::compact_candidate(raw, &self.chain_id)
                 .map_err(admission_error)?;
-            let Some(decision) = check(&compact.payload, record, policy) else {
+            let Some(decision) = check(&compact.payload, authority) else {
                 return Ok(false);
             };
             decision.map_err(PyValueError::new_err)?;
-            self.retain_account(raw, record, policy, compact.into_document())?;
+            if proven {
+                self.retain_account(raw, authority, compact.into_document())?;
+            }
             return Ok(true);
         }
         let result = match self.transactions.get(raw).map(|entry| &entry.admitted) {
@@ -187,7 +193,7 @@ impl TransactionAdmissionCache {
                 document,
                 record,
                 policy,
-            }) => check(&document["payload"], record, policy),
+            }) => check(&document["payload"], (record.as_deref(), policy)),
             _ => None,
         };
         match result {
@@ -225,25 +231,24 @@ impl TransactionAdmissionCache {
     fn retain_account(
         &mut self,
         raw: &[u8],
-        expected_record: &[u8],
-        expected_policy: &[u8],
+        (record, policy): Authority<'_>,
         document: Value,
     ) -> PyResult<()> {
         let bytes = raw
             .len()
-            .saturating_add(expected_record.len())
-            .saturating_add(expected_policy.len())
+            .saturating_add(record.map_or(0, <[u8]>::len))
+            .saturating_add(policy.len())
             .saturating_add(ENTRY_OVERHEAD);
         if self.max_entries == 0 || bytes > self.max_bytes {
             return Ok(());
         }
-        let policy = crate::stored_value::decode_stored_value(expected_policy).ok();
-        if expected_record.is_empty()
-            || policy
-                .as_ref()
-                .and_then(crate::account_policy::policy_version)
-                != Some(2)
-        {
+        let version = crate::stored_value::decode_stored_value(policy)
+            .ok()
+            .as_ref()
+            .and_then(crate::account_policy::policy_version);
+        // Only an opening can do without a committed record.
+        let known = record.map_or(opening_keys(raw).is_some(), |record| !record.is_empty());
+        if !known || version != Some(2) {
             return Err(PyValueError::new_err(
                 "a committed record and a strict account policy are required",
             ));
@@ -254,8 +259,8 @@ impl TransactionAdmissionCache {
                 raw,
                 Admitted::Account {
                     document,
-                    record: expected_record.into(),
-                    policy: expected_policy.into(),
+                    record: record.map(Into::into),
+                    policy: policy.into(),
                 },
                 retained,
             );
@@ -384,12 +389,19 @@ fn validated_chi_minimums(
     Ok(minimums.fields())
 }
 
-/// The chi a transaction of `wire_bytes` signed bytes must supply.
+/// The chi a transaction of `wire_bytes` charged bytes must supply.
 #[pyfunction]
 fn required_chi(minimums: (u64, u64), wire_bytes: usize) -> PyResult<u64> {
     let (floor, per_chi) = minimums;
     let minimums = ChiMinimums::new(floor, per_chi).map_err(PyValueError::new_err)?;
     Ok(minimums.required(wire_bytes))
+}
+
+/// The bytes of `raw` its sender pays for (`required_chi`): all but the public
+/// keys an opening carries.
+#[pyfunction]
+fn charged_bytes(raw: &[u8]) -> usize {
+    compact_account::charged_bytes(raw)
 }
 
 /// The decoded transaction document (plain JSON types) if `raw` is admitted
@@ -501,6 +513,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(validate_nonce, module)?)?;
     module.add_function(wrap_pyfunction!(validated_chi_minimums, module)?)?;
     module.add_function(wrap_pyfunction!(required_chi, module)?)?;
+    module.add_function(wrap_pyfunction!(charged_bytes, module)?)?;
     module.add_class::<TransactionAdmissionCache>()?;
     Ok(())
 }

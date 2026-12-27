@@ -47,7 +47,7 @@ pub fn compact_candidate<'a>(
 /// committed state before admitting, executing or caching a decision.
 pub fn account_candidate(raw: &[u8], chain_id: &str) -> Result<Value, AdmissionError> {
     use xian_fastpath_core::compact_account;
-    if raw.starts_with(compact_account::TAG) {
+    if compact_account::is_compact(raw) {
         return compact_candidate(raw, chain_id).map(|compact| compact.into_document());
     }
     if raw.len() > 524_288 {
