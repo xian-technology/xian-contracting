@@ -200,6 +200,49 @@ fn normalize_set_items_by_key<K: Ord>(
     Ok(normalized.into_iter().map(|(value, _)| value).collect())
 }
 
+#[cfg(any(feature = "engine", test))]
+impl VmSetKey {
+    /// The same key for equal values: an int and a decimal can be equal, but
+    /// a set sorts them by type.
+    fn by_equality(&self) -> Self {
+        let members = |keys: &[Self]| keys.iter().map(Self::by_equality).collect::<Vec<_>>();
+        match self {
+            Self::Int(value) => Self::Decimal(value * crate::values::decimal_scale_factor()),
+            Self::Tuple(keys) => Self::Tuple(members(keys)),
+            Self::FrozenSet(keys) => {
+                let mut keys = members(keys);
+                keys.sort();
+                Self::FrozenSet(keys)
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn is_normalized(&self) -> bool {
+        match self {
+            Self::Tuple(keys) => keys.iter().all(Self::is_normalized),
+            Self::FrozenSet(keys) => Self::are_normalized(keys),
+            _ => true,
+        }
+    }
+
+    fn are_normalized(keys: &[Self]) -> bool {
+        let ascending = |keys: &[Self]| keys.is_sorted_by(|left, right| left < right);
+        ascending(keys) && keys.iter().all(Self::is_normalized) && {
+            let mut distinct: Vec<_> = keys.iter().map(Self::by_equality).collect();
+            distinct.sort();
+            ascending(&distinct)
+        }
+    }
+}
+
+/// Whether `normalize_set_items` gives `values` back unchanged, and so for
+/// each frozenset in them, without comparing every pair.
+#[cfg(any(feature = "engine", test))]
+pub(crate) fn is_normalized_set(values: &[VmValue]) -> Result<bool, VmExecutionError> {
+    Ok(VmSetKey::are_normalized(&member_set_keys(values)?))
+}
+
 /// Insert into an already canonical set without re-normalizing every pair.
 fn insert_set_item_by_key<K: Ord>(
     values: &mut Vec<VmValue>,

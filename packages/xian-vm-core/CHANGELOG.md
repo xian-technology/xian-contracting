@@ -48,6 +48,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Reading a stored set, or checking a transaction with a set in its arguments,
+  takes time in proportion to the size of the set. One unsigned transaction of
+  85 KB could keep a node busy for a tenth of a second.
 - Contracts could stop a network with an endless iterator, a list that
   contains itself, or a `bytearray` appended to itself.
 - Validators could disagree about object identity, and about calls with many

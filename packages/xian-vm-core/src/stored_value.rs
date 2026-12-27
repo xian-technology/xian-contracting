@@ -467,14 +467,17 @@ impl<const DECODE_TAGS: bool> Decoder<DECODE_TAGS> {
             .iter()
             .map(|item| self.member(item, &mut budget, 1))
             .collect::<Result<Vec<_>>>()?;
-        let members = crate::interpreter::normalize_set_members(members)?;
+        let ordered = crate::interpreter::is_normalized_set(&members)?;
         let value = if tag == "__set__" {
             VmValue::Set(members)
         } else {
             VmValue::FrozenSet(members)
         };
-        require_canonical_set(tag, payload, &value)?;
-        Ok(value)
+        if ordered && is_canonical_payload(tag, payload, &value)? {
+            Ok(value)
+        } else {
+            Err(corrupt("noncanonical set codec members"))
+        }
     }
 
     fn member(&mut self, node: &Json, budget: &mut SetBudget, depth: usize) -> Result<VmValue> {
@@ -516,7 +519,7 @@ impl<const DECODE_TAGS: bool> Decoder<DECODE_TAGS> {
         Ok(if tag == "tuple" {
             VmValue::Tuple(children)
         } else {
-            VmValue::FrozenSet(crate::interpreter::normalize_set_members(children)?)
+            VmValue::FrozenSet(children)
         })
     }
 }
@@ -588,17 +591,12 @@ fn set_items(payload: &Json) -> Result<&[Json]> {
     }
 }
 
-/// Accept only the canonical member order and representatives.
-fn require_canonical_set(tag: &str, payload: &Json, value: &VmValue) -> Result<()> {
+/// Whether `payload` is how the codec writes `value`.
+fn is_canonical_payload(tag: &str, payload: &Json, value: &VmValue) -> Result<bool> {
     let canonical = set_member_codec::encode_set_value(value)?;
-    if canonical
+    Ok(canonical
         .get(tag)
-        .is_some_and(|envelope| json_matches(payload, envelope))
-    {
-        Ok(())
-    } else {
-        Err(corrupt("noncanonical set codec members"))
-    }
+        .is_some_and(|envelope| json_matches(payload, envelope)))
 }
 
 /// Tags whose list payload must hold safe integers only.
@@ -1030,8 +1028,58 @@ mod tests {
         );
         rejects(&set(r#"[["str","a"],["int","1"]]"#));
         rejects(&set(r#"[["int","1"],["int","1"]]"#));
+        rejects(&set(r#"[["fixed","01"]]"#));
+        rejects(&set(r#"[["bytes","FF"]]"#));
+        rejects(r#"{"__set__":{"codec":"xian-set-1","items":[],"x":1}}"#);
         rejects(&set(r#"[["float","3ff0000000000000"]]"#));
         rejects(r#"{"__set__":[1,2]}"#);
+    }
+
+    #[test]
+    fn a_set_is_read_in_linear_time() {
+        // Each transaction pays for the bytes it reads, not for their pairs.
+        let set = |count: usize| {
+            let members: Vec<_> = (0..count).map(|n| VmValue::Int(n.into())).collect();
+            crate::stored_value_encoder::encode_stored_value(&VmValue::Set(members)).unwrap()
+        };
+        let elapsed = |reads: usize, count: usize| {
+            let bytes = set(count);
+            let started = std::time::Instant::now();
+            for _ in 0..reads {
+                decode_stored_value(&bytes).unwrap();
+            }
+            started.elapsed()
+        };
+        let (small, large) = (elapsed(28, 100), elapsed(1, 2_800));
+        assert!(
+            large < 4 * small + std::time::Duration::from_millis(50),
+            "{small:?} {large:?}"
+        );
+    }
+
+    #[test]
+    fn equal_set_members_of_different_types_are_not_canonical() {
+        let one = r#"["int","1"],["fixed","1000000000000000000000000000000"]"#;
+        let set =
+            |items: &str| format!(r#"{{"__set__":{{"codec":"xian-set-1","items":[{items}]}}}}"#);
+        rejects(&set(one));
+        let [int, fixed] = [
+            r#"["int","1"]"#,
+            r#"["fixed","1000000000000000000000000000000"]"#,
+        ];
+        for kind in ["tuple", "frozenset"] {
+            rejects(&set(&format!(r#"["{kind}",[{int}]],["{kind}",[{fixed}]]"#)));
+            rejects(&set(&format!(r#"["tuple",[["frozenset",[{one}]]]]"#)));
+        }
+        // A frozenset sorts its members by type first, then by value.
+        rejects(&set(&format!(
+            r#"["frozenset",[["int","1"],["fixed","2000000000000000000000000000000"]]],["frozenset",[["int","2"],{fixed}]]"#
+        )));
+        // Members sort by type, not by numeric value.
+        let two = r#"["fixed","2000000000000000000000000000000"]"#;
+        assert!(decode(&set(&format!(r#"{int},["int","3"],{two}"#))).is_ok());
+        // True is not a number.
+        assert!(decode(&set(&format!(r#"["bool",true],{int}"#))).is_ok());
     }
 
     /// Python's readings (`decode` + `py_to_vm`) of encoded samples and of
