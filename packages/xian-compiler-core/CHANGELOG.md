@@ -19,6 +19,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
     augmented assignment to a tuple or list (E029)
   - `Hash`, `Variable` and `LogEvent` declared inside a module-level `if`,
     `for` or `while` (E022)
+  - a module-level `if`, `for` or `while` that gives a declared `Hash`,
+    `Variable` or event, an import or a function another value. The name then
+    meant two things at once
   - unknown options and extra arguments in a declaration, such as
     `Hash(default_vaule=0)` (E023)
   - types in an exported function that the VM can't check, such as `'int'` in

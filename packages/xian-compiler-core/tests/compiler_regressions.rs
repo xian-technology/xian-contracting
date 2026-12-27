@@ -215,3 +215,35 @@ fn lexical_variadic_parameters_shadow_module_calls() {
         assert!(call["func"]["value"]["host_binding_id"].is_null());
     }
 }
+
+#[test]
+fn compound_module_statements_cannot_rebind_a_declaration() {
+    let compile = |vm_profile: &str, module: &str| {
+        let options = CompileOptions {
+            vm_profile: vm_profile.to_owned(),
+        };
+        let source = format!("{module}\n@export\ndef f():\n    return 1\n");
+        lower_source_to_ir_json("con_names", &source, &options)
+            .map(drop)
+            .map_err(|diagnostics| diagnostics[0].message.clone())
+    };
+    let duplicate = Err("duplicate global declaration 'h'".to_owned());
+    let conflict = Err("conflicting module binding 'h'".to_owned());
+    for (module, expected) in [
+        ("h = Hash()\nfor h in [1]:\n    pass", &duplicate),
+        ("for h in [1]:\n    pass\nh = Hash()", &duplicate),
+        ("h = Hash()\nfor a, (b, h) in []:\n    pass", &duplicate),
+        ("h = Hash()\nif True:\n    h = {}", &duplicate),
+        ("h = Variable()\nwhile True:\n    if True:\n        pass\n    else:\n        h = 1\n    break", &duplicate),
+        ("h = LogEvent('E', {'a': {'type': int}})\nfor h in [1]:\n    pass", &duplicate),
+        ("def h():\n    return 1\nfor h in [1]:\n    pass", &conflict),
+        ("import con_b as h\nif True:\n    h = 1", &conflict),
+        ("h = 1\nfor h in [2]:\n    if h:\n        h = 3", &Ok(())),
+        ("h = Hash()\nfor h['a'] in [1]:\n    h['b'] = 2", &Ok(())),
+        ("h = Hash()\na = [h for h in [1]]", &Ok(())),
+    ] {
+        assert_eq!(&compile("xian_vm_v2", module), expected, "{module}");
+        // The rules of the retired profile stay as they were.
+        assert_eq!(compile("xian_vm_v1", module), Ok(()), "{module}");
+    }
+}

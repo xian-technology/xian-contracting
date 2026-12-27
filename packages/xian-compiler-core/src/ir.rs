@@ -674,7 +674,8 @@ impl<'a> IrLowerer<'a> {
             .chain(self.host_module_aliases.keys())
             .cloned()
             .collect();
-        validate_unique_module_bindings(body, &fixed_bindings)?;
+        let compound = self.vm_profile == crate::constants::XIAN_VM_V2_PROFILE;
+        validate_unique_module_bindings(body, &fixed_bindings, compound)?;
         let functions = body
             .iter()
             .filter(|statement| matches!(statement, SyntaxStatement::FunctionDef { .. }))
@@ -2115,8 +2116,12 @@ fn split_docstring(statements: &[SyntaxStatement]) -> (Option<String>, &[SyntaxS
 fn validate_unique_module_bindings(
     statements: &[SyntaxStatement],
     fixed_bindings: &HashSet<String>,
+    compound: bool,
 ) -> Result<(), IrLoweringError> {
-    let mut bindings = ModuleBindings::default();
+    let mut bindings = ModuleBindings {
+        compound,
+        ..ModuleBindings::default()
+    };
     for statement in statements {
         bindings.record(statement, fixed_bindings)?;
     }
@@ -2133,6 +2138,9 @@ fn validate_unique_module_bindings(
 /// independent of the randomized hash seeds used for membership checks.
 #[derive(Default)]
 struct ModuleBindings {
+    /// Whether names bound inside `for`, `while` and `if` count. The retired
+    /// profile v1 did not look at them.
+    compound: bool,
     imports: HashSet<String>,
     globals: HashSet<String>,
     functions: HashSet<String>,
@@ -2146,8 +2154,15 @@ impl ModuleBindings {
     ) -> Result<(), IrLoweringError> {
         match statement {
             SyntaxStatement::Import { names, .. } => self.record_imports(names)?,
-            SyntaxStatement::Assign { targets, span, .. } => {
-                self.record_globals(targets, *span, fixed_bindings)?;
+            SyntaxStatement::Assign { span, .. } => {
+                self.record_globals(statement, *span, fixed_bindings)?;
+            }
+            SyntaxStatement::For { span, .. }
+            | SyntaxStatement::While { span, .. }
+            | SyntaxStatement::If { span, .. }
+                if self.compound =>
+            {
+                self.record_globals(statement, *span, fixed_bindings)?;
             }
             SyntaxStatement::FunctionDef { name, span, .. } => {
                 if !self.functions.insert(name.to_owned()) {
@@ -2177,14 +2192,12 @@ impl ModuleBindings {
 
     fn record_globals(
         &mut self,
-        targets: &[SyntaxExpression],
+        statement: &SyntaxStatement,
         span: SourceRange,
         fixed_bindings: &HashSet<String>,
     ) -> Result<(), IrLoweringError> {
         let mut assigned = HashSet::new();
-        for target in targets {
-            collect_target_binding_names(target, &mut assigned);
-        }
+        collect_statement_binding_names(std::slice::from_ref(statement), &mut assigned);
         let mut assigned: Vec<_> = assigned.into_iter().collect();
         assigned.sort();
         for name in assigned {
