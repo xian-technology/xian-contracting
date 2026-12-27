@@ -78,3 +78,56 @@ pub fn import_failure<E>(
         Err(Err(limit)) => Ok(Some(limit)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// Why no call of `entry` could prepare `graph`, a list of contracts with
+    /// their imports, and how often a contract was read.
+    fn walk(entry: &str, graph: &[(&str, &str)]) -> (Option<String>, usize) {
+        let irs: HashMap<_, _> = graph
+            .iter()
+            .map(|(name, imports)| {
+                let imports = imports.split_whitespace();
+                let imports: String = imports.map(|name| format!("import {name}\n")).collect();
+                let source = format!("{imports}@export\ndef f():\n    return 1\n");
+                let (_, ir) = crate::block_host::compile(name, &source).unwrap();
+                (*name, ir)
+            })
+            .collect();
+        let mut reads = 0;
+        let failure = import_failure(entry, |name| {
+            reads += 1;
+            Ok::<_, ()>(irs.get(name).cloned())
+        });
+        (failure.unwrap(), reads)
+    }
+
+    #[test]
+    fn a_shared_import_is_read_once_and_a_missing_one_is_allowed() {
+        let diamond = [
+            ("con_a", "con_b con_c"),
+            ("con_b", "con_d con_gone"),
+            ("con_c", "con_b con_d"),
+            ("con_d", ""),
+        ];
+        assert_eq!(walk("con_a", &diamond), (None, 5));
+        assert_eq!(walk("con_gone", &diamond), (None, 1));
+    }
+
+    #[test]
+    fn a_cycle_is_found_behind_other_contracts() {
+        let graph = [
+            ("con_a", "con_b"),
+            ("con_b", "con_c"),
+            ("con_c", "con_b con_d"),
+        ];
+        let (failure, _) = walk("con_a", &graph);
+        assert_eq!(
+            failure.unwrap(),
+            "xian_vm_v2 import graph contains a cycle: con_a -> con_b -> con_c -> con_b"
+        );
+    }
+}
