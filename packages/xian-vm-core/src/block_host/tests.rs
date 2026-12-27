@@ -556,6 +556,12 @@ fn registered_accounts_and_strict_policy_disable_classical_signature_authority()
         (transition, false, true),
         (transition, true, false),
         (r#"{"version":2,"transition_chi":100}"#, false, false),
+        // Open enrollment only lets the node register keys. It is no classical authority.
+        (
+            r#"{"version":2,"transition_chi":100,"enrollment_open":true}"#,
+            false,
+            false,
+        ),
         (r#"{"version":1,"enrollment_open":true}"#, false, false),
         ("null", false, false),
     ] {

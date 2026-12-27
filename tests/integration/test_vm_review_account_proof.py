@@ -69,7 +69,10 @@ def proof(
     return hybrid.sign(keys, epoch, payload, ed_seed=seed, pq_secret=pq, role=role).hex()
 
 
-def call(tmp_path, account, owner, msg, signature, *, policy=True, entry="con_proof"):
+STRICT = {"version": 2, "transition_chi": 4096}
+
+
+def call(tmp_path, account, owner, msg, signature, *, policy=STRICT, entry="con_proof"):
     from tests.vm_calls import execute_contract
 
     record_owner, record, _ = account
@@ -77,7 +80,7 @@ def call(tmp_path, account, owner, msg, signature, *, policy=True, entry="con_pr
         driver.set_contract_from_source("con_proof", SOURCE, owner=None)
         driver.set_contract_from_source("con_outer", OUTER, owner=None)
         if policy:
-            driver.set("_accounts.policy", {"version": 2, "transition_chi": 4096})
+            driver.set("_accounts.policy", policy)
         driver.set("_accounts.records:" + record_owner, record.to_dict())
         driver.commit()
         result = execute_contract(
@@ -93,9 +96,13 @@ def call(tmp_path, account, owner, msg, signature, *, policy=True, entry="con_pr
     return result.result
 
 
-def test_a_proof_by_the_active_pair_verifies(tmp_path, account):
-    owner = account[0]
-    assert call(tmp_path, account, owner, "permit:1", proof(account, "permit:1")) is True
+@pytest.mark.parametrize(
+    "policy",
+    [STRICT, {**STRICT, "enrollment_open": True}, {**STRICT, "enrollment_open": False}],
+)
+def test_a_proof_by_the_active_pair_verifies(tmp_path, account, policy):
+    signature = proof(account, "permit:1")
+    assert call(tmp_path, account, account[0], "permit:1", signature, policy=policy) is True
 
 
 @pytest.mark.parametrize(
@@ -135,7 +142,8 @@ def test_a_changed_input_does_not_verify(tmp_path, account, change):
         signature = proof(account, msg, role="transaction", payload=draft)
     elif change == "uppercase":
         signature = signature.upper()
-    assert call(tmp_path, account, owner, msg, signature, policy=change != "policy") is False
+    policy = None if change == "policy" else STRICT
+    assert call(tmp_path, account, owner, msg, signature, policy=policy) is False
 
 
 def test_the_verifying_contract_is_the_one_calling_verify_account(tmp_path, account):

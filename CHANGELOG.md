@@ -29,6 +29,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
   also returned helpers and the constructor.
 - Submitting a contract costs less chi. An empty or padded owner is refused.
 - A contract that would close an import cycle can no longer be deployed.
+- The strict account policy may carry `enrollment_open`. Ed25519 signatures
+  stay invalid in contracts either way.
 - The Python copies of the hash and key functions in
   `contracting.stdlib.bridge` and the `Contract` helper in
   `contracting.storage` are gone. Contracts use the VM for both.

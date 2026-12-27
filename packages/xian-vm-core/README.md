@@ -554,7 +554,10 @@ state before accepting a signature. A recorded owner always requires hybrid
 transaction authority. Strict account policy v2 also disables Ed25519
 verification for unknown owners and disables the zk host, including raw and
 registered BN254 proof verification. The migration policy v1 retains legacy
-verification for accounts without a record. The node owns policy activation.
+verification for accounts without a record. A strict policy may also carry the
+boolean `enrollment_open`: the node then lets the addresses that genesis listed
+under `_accounts.legacy:` register keys once. The VM treats both strict forms
+alike. The node owns policy activation.
 
 
 After verifying a strict spend, ABCI passes the exact committed record and

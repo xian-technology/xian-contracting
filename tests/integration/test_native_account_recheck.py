@@ -93,12 +93,15 @@ def test_cached_candidate_is_an_isolated_parse_of_the_exact_wire(admitted):
     assert cache.account_document(wire()) is None
 
 
-def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path, admitted):
+@pytest.mark.parametrize(
+    "policy", [POLICY, b'{"enrollment_open":true,"transition_chi":100,"version":2}']
+)
+def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path, admitted, policy):
     admitted_wire, record = admitted
     cache = TransactionAdmissionCache("local", max_entries=8, max_bytes=128_000)
     env = LmdbEnvironment(tmp_path, 1024 * 1024)
     env.write(
-        [(POLICY_KEY, POLICY), (RECORD_KEY, record), (BALANCE, b"12"), (b"chi_cost.S:value", b"10")]
+        [(POLICY_KEY, policy), (RECORD_KEY, record), (BALANCE, b"12"), (b"chi_cost.S:value", b"10")]
     )
     overlay = BlockState()
     wire = admitted_wire()
@@ -107,7 +110,7 @@ def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path,
         return cache.check_account_live(raw, env, overlay, max_chi=limit, require_balance=balance)
 
     assert check() is False
-    cache.remember_account(wire, record, POLICY)
+    cache.remember_account(wire, record, policy)
     assert check() is True
     assert check(admitted_wire(2)) is False
     assert check(wire[:100] + bytes([wire[100] ^ 1]) + wire[101:]) is False
@@ -123,10 +126,11 @@ def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path,
     )
 
     for key, old, changed in [
-        (POLICY_KEY, POLICY, b'{"version":2,"transition_chi":101}'),
+        (POLICY_KEY, policy, b'{"version":2,"transition_chi":101}'),
+        (POLICY_KEY, policy, b'{"enrollment_open":false,"transition_chi":100,"version":2}'),
         (RECORD_KEY, record, b'{"epoch":1}'),
         (RECORD_KEY, record, None),
-        (POLICY_KEY, POLICY, None),
+        (POLICY_KEY, policy, None),
     ]:
         env.write([(key, changed)])
         assert check() is False
@@ -139,7 +143,7 @@ def test_compact_recheck_reuses_only_the_exact_authenticated_authority(tmp_path,
     fee_only = TransactionAdmissionCache(
         "local", max_entries=8, max_bytes=128_000, check_transfer_amount=False
     )
-    fee_only.remember_account(wire, record, POLICY)
+    fee_only.remember_account(wire, record, policy)
     assert fee_only.check_account_live(wire, env, overlay, max_chi=100, require_balance=True)
     env.write([(BALANCE, b"9")])
     with pytest.raises(ValueError, match="balance cannot cover"):

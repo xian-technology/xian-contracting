@@ -195,10 +195,53 @@ fn account_proof_requires_both_signatures_frame_epoch_and_role() {
 }
 
 #[test]
+fn only_exact_policies_have_a_version_and_strict_ones_are_never_classical() {
+    use xian_vm_core::validator::{allows_classical, policy_version};
+    for (raw, version) in [
+        (
+            r#"{"version":1,"transition_chi":1,"enrollment_open":true}"#,
+            Some(1),
+        ),
+        (r#"{"version":1,"transition_chi":1}"#, None),
+        (r#"{"version":2,"transition_chi":1}"#, Some(2)),
+        (
+            r#"{"version":2,"transition_chi":1,"enrollment_open":true}"#,
+            Some(2),
+        ),
+        (
+            r#"{"version":2,"transition_chi":1,"enrollment_open":false}"#,
+            Some(2),
+        ),
+        (
+            r#"{"version":2,"transition_chi":1,"enrollment_open":1}"#,
+            None,
+        ),
+        (
+            r#"{"version":2,"transition_chi":1,"enrollment_open":null}"#,
+            None,
+        ),
+        (r#"{"version":2,"transition_chi":1,"open":true}"#, None),
+        (
+            r#"{"version":2,"transition_chi":0,"enrollment_open":true}"#,
+            None,
+        ),
+        (
+            r#"{"version":2,"transition_chi":1,"enrollment_open":true,"legacy":true}"#,
+            None,
+        ),
+        (
+            r#"{"version":3,"transition_chi":1,"enrollment_open":true}"#,
+            None,
+        ),
+    ] {
+        let policy = decode_stored_value(raw.as_bytes()).unwrap();
+        assert_eq!(policy_version(&policy), version, "{raw}");
+        assert_eq!(allows_classical(Some(&policy)), version == Some(1), "{raw}");
+    }
+}
+
+#[test]
 fn strict_transition_uses_the_dedicated_preparation_path() {
-    use xian_vm_core::validator::policy_version;
-    let policy = decode_stored_value(br#"{"version":2,"transition_chi":100}"#).unwrap();
-    assert_eq!(policy_version(&policy), Some(2));
     let raw = transition_wire();
     let doc = account_candidate(&raw, "local").unwrap();
     assert!(prepared_cached_tx(&raw, &doc, &meta()).is_none());
