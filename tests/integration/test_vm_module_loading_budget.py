@@ -2,6 +2,7 @@
 
 import pytest
 from xian_runtime_types.time import Datetime
+from xian_vm_core import VmIrValidationError, module_load_failure_json
 
 from contracting.artifacts import compile_contract_source
 from contracting.local.client import BUILTIN_SUBMISSION_SOURCE_PATH
@@ -188,3 +189,55 @@ def test_an_absent_lookup_cannot_hide_ir_loaded_by_a_new_constructor(driver):
     assert "module graph exceeds 16777216 IR bytes" in str(result.result)
     assert result.writes == {}
     assert result.events == []
+
+
+READ = "\n@export\ndef read():\n    return 1\n"
+
+
+def replace_and_call(driver, module):
+    """Replace the code of a used contract, as a source patch does, and call it."""
+    install(driver, "con_probe", "price = Variable()" + READ)
+    driver.set("con_probe.price", 5)
+    driver.commit()
+    install(driver, "con_probe", module + READ)
+    driver.commit()
+    compiled = compile_contract_source(module_name="con_probe", source=module + READ)
+    return module_load_failure_json(compiled["vm_ir_json"]), call(driver, budget=1_000_000)
+
+
+@pytest.mark.parametrize(
+    ("module", "reason"),
+    [
+        ("rate = 1 // 0", "division by zero"),
+        ("def rate(a: int = 1 // 0):\n    return a", "division by zero"),
+        ("big = [0] * 10000\nwhile True:\n    big = sorted(big)", "Out of chi."),
+    ],
+)
+def test_replaced_code_reported_as_unloadable_fails_every_call(driver, module, reason):
+    failure, result = replace_and_call(driver, module)
+    assert failure == reason
+    assert result.status_code == 1
+    assert reason in str(result.result)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "rate = 1 // 1",
+        # A deployment would fail here, because nothing is stored yet.
+        "price = Variable()\nrate = 100 // price.get()",
+        # A deployment has other values.
+        "assert ctx.submission_name is None",
+        "assert ctx.caller == 'alice'",
+        "def rate(a: int = 1 if ctx.caller == 'alice' else 1 // 0):\n    return a",
+    ],
+)
+def test_replaced_code_that_a_call_can_load_is_not_reported(driver, module):
+    failure, result = replace_and_call(driver, module)
+    assert failure is None
+    assert result.status_code == 0, result.result
+
+
+def test_the_load_check_refuses_text_that_is_no_module():
+    with pytest.raises(VmIrValidationError):
+        module_load_failure_json("{}")

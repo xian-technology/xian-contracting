@@ -44,6 +44,8 @@ mod chi_minimums;
 mod committed_store;
 mod decimal_format;
 mod interpreter;
+mod loading;
+pub use loading::load_failure;
 #[cfg(feature = "lmdb")]
 pub mod lmdb_env;
 #[cfg(any(feature = "wasm", test))]

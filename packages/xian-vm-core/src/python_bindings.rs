@@ -539,6 +539,15 @@ fn validate_module_ir_json(module_ir_json: &str) -> PyResult<()> {
         .map_err(|error| VmIrValidationError::new_err(error.to_string()))
 }
 
+/// Why no transaction of any network can load this module, or `None` if that
+/// is not certain.
+#[pyfunction]
+fn module_load_failure_json(module_ir_json: &str) -> PyResult<Option<String>> {
+    parse_module_ir(module_ir_json)
+        .map(|module| crate::load_failure(module, crate::XIAN_VM_MAX_TRANSACTION_CHI))
+        .map_err(|error| VmIrValidationError::new_err(error.to_string()))
+}
+
 #[pymodule]
 fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("VmIrValidationError", py.get_type::<VmIrValidationError>())?;
@@ -549,6 +558,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(runtime_info_json, module)?)?;
     module.add_function(wrap_pyfunction!(supports_execution_policy, module)?)?;
     module.add_function(wrap_pyfunction!(validate_module_ir_json, module)?)?;
+    module.add_function(wrap_pyfunction!(module_load_failure_json, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_vm_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_encode_debug, module)?)?;

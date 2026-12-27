@@ -12,6 +12,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Added
 
+- `module_load_failure_json` (Rust: `load_failure`) says why no transaction can
+  load a compiled contract. It stays silent about code that depends on stored
+  values, other contracts, the caller, the block or the chain.
 - `@xian-tech/vm` exports the functions of `@xian-tech/compiler`. A page that
   uses both only has to load the VM.
 
