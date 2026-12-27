@@ -21,6 +21,8 @@ from nacl.exceptions import BadSignatureError
 from nacl.signing import SigningKey, VerifyKey
 
 COMPACT_TAG = b"XIAN\x01"
+# The first transaction of a self-certifying account. It carries the public keys.
+OPENING_TAG = b"XIAN\x02"
 TX_FORMAT = "xian_account_v1"
 SCHEME = "ed25519_ml_dsa_65_v1"
 CREATE_SCHEME = "xian_account_create_v1"
@@ -33,8 +35,17 @@ AUTH_DOMAIN = b"XIAN-ACCOUNT-AUTH\0"
 FRAME_TAG = AUTH_DOMAIN + b"\x01\x01"
 HEADER_BYTES = len(FRAME_TAG) + 8
 AUTH_BYTES = HEADER_BYTES + 64 + PQ_SIGNATURE_BYTES
+OPENING_KEY_BYTES = 2 * (32 + PQ_PUBLIC_BYTES)
 ROLES = frozenset(
-    {"transaction", "authority", "new_active", "new_recovery", "contract_proof", "wallet_approval"}
+    {
+        "transaction",
+        "opening",
+        "authority",
+        "new_active",
+        "new_recovery",
+        "contract_proof",
+        "wallet_approval",
+    }
 )
 
 
@@ -88,6 +99,13 @@ class PublicKeys:
     def to_dict(self) -> dict:
         return {"ed25519": self.ed25519.hex(), "ml_dsa_65": self.ml_dsa_65.hex()}
 
+    def to_bytes(self) -> bytes:
+        return self.ed25519 + self.ml_dsa_65
+
+    @classmethod
+    def from_bytes(cls, raw: bytes):
+        return cls(raw[:32], raw[32:])
+
     @classmethod
     def from_dict(cls, value):
         exact_dict(value, {"ed25519", "ml_dsa_65"})
@@ -129,18 +147,23 @@ class AccountRecord:
             PublicKeys.from_dict(value["recovery"]),
         )
 
+    def opening_keys(self) -> bytes:
+        """The public keys a new account's address commits to, in wire order."""
+        if self.epoch != 0:
+            raise ValueError("account creation requires epoch zero")
+        return self.active.to_bytes() + self.recovery.to_bytes()
+
+    @classmethod
+    def from_opening_keys(cls, raw: bytes):
+        if len(raw) != OPENING_KEY_BYTES:
+            raise ValueError("invalid opening key size")
+        half = OPENING_KEY_BYTES // 2
+        return cls(0, PublicKeys.from_bytes(raw[:half]), PublicKeys.from_bytes(raw[half:]))
+
 
 def account_address(record: AccountRecord) -> str:
     """The stable self-certifying address of a fresh, epoch-zero account."""
-    if record.epoch != 0:
-        raise ValueError("account creation requires epoch zero")
-    return hashlib.sha3_256(
-        b"XIAN_ACCOUNT_ADDRESS_V1\0"
-        + record.active.ed25519
-        + record.active.ml_dsa_65
-        + record.recovery.ed25519
-        + record.recovery.ml_dsa_65
-    ).hexdigest()
+    return hashlib.sha3_256(b"XIAN_ACCOUNT_ADDRESS_V1\0" + record.opening_keys()).hexdigest()
 
 
 def _check_payload(payload: bytes) -> None:
@@ -207,16 +230,52 @@ def signed_payload(body: bytes) -> bytes:
     return message
 
 
-def compact_transaction(payload: bytes, signature: bytes) -> bytes:
-    """Frame an ordinary strict-policy spend from its canonical signed payload."""
-    _check_payload(payload)
+def _check_frame(signature: bytes, prefix: bytes) -> None:
     if (
         type(signature) is not bytes
         or len(signature) != AUTH_BYTES
-        or not signature.startswith(FRAME_TAG)
+        or not signature.startswith(prefix)
     ):
         raise ValueError("invalid hybrid signature frame")
+
+
+def compact_transaction(payload: bytes, signature: bytes) -> bytes:
+    """Frame an ordinary strict-policy spend from its canonical signed payload."""
+    _check_payload(payload)
+    _check_frame(signature, FRAME_TAG)
     return COMPACT_TAG + signature + compact_body(payload)
+
+
+def _check_opening(record: AccountRecord, payload: bytes, signature: bytes) -> None:
+    _check_frame(signature, _header(0))
+    call = json.loads(payload)
+    if type(call) is not dict or call.get("sender") != account_address(record):
+        raise ValueError("the sender is not the address of these account keys")
+
+
+def opening_transaction(record: AccountRecord, payload: bytes, signature: bytes) -> bytes:
+    """Frame the first spend of a new strict-policy account.
+
+    The active pair signs ``payload`` at epoch 0 with the role ``opening``. The
+    keys cost the sender nothing, and the chain keeps them.
+    """
+    body = compact_body(payload)
+    _check_opening(record, payload, signature)
+    return OPENING_TAG + signature + record.opening_keys() + body
+
+
+def parse_opening(raw: bytes) -> tuple[AccountRecord, bytes, bytes]:
+    """The record, signature frame and signed payload of an opening.
+
+    The keys belong to the sender. Neither signature is checked here.
+    """
+    if type(raw) is not bytes or not raw.startswith(OPENING_TAG):
+        raise ValueError("not an account opening")
+    signature, rest = raw[len(OPENING_TAG) :][:AUTH_BYTES], raw[len(OPENING_TAG) + AUTH_BYTES :]
+    record = AccountRecord.from_opening_keys(rest[:OPENING_KEY_BYTES])
+    payload = signed_payload(rest[OPENING_KEY_BYTES:])
+    _check_opening(record, payload, signature)
+    return record, signature, payload
 
 
 def contract_proof_payload(contract: str, owner: str, message: str) -> bytes:

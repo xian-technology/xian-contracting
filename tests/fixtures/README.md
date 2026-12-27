@@ -26,3 +26,10 @@ text, or `null` when Python rejects the value. The Rust stored-value reader in
 `xian-vm-core` must give the same reading for every case. The Python side is the
 reference here, so `tests/integration/test_stored_value_reader.py` regenerates
 the file (run it as a script) and its tests fail when the file is stale.
+
+# First transaction of an account
+
+`account_opening.json` pins the wire form in which a new account's first
+transaction carries its public keys: a transfer, a private payment, the signed
+transcripts and the transaction hashes. `tests/integration/test_account_opening_vectors.py`
+describes the fields and writes the file.

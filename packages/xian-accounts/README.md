@@ -31,7 +31,11 @@ bytes and obtains the keys and epoch from trusted account state. Use
 private payment record as binary. `signed_payload(body)` recovers the original
 canonical message from the bytes after the signature frame. New account
 addresses commit to the initial active and recovery key pairs through
-`account_address(record)`. An enrolled legacy account retains its address.
+`account_address(record)`. The first spend of such an account carries both key
+pairs: sign it at epoch 0 with the role `opening` and frame it with
+`opening_transaction(record, payload, signature)`. Afterwards the chain knows
+the keys, and `compact_transaction` applies. `parse_opening(raw)` returns the
+record, signature and payload. An enrolled legacy account retains its address.
 
 ## Validation
 

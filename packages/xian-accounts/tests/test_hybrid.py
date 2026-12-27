@@ -243,3 +243,85 @@ def test_wallet_approvals_are_their_own_role(material):
     for proposal_id in ["ab" * 32, "AB" * 31, "AB" * 33, "XY" * 32, b"\xab" * 32, None]:
         with pytest.raises(ValueError, match="proposal ID"):
             hybrid.wallet_approval_payload(proposal_id)
+
+
+def account(material):
+    """The keys of a new account, with the secrets of its active pair."""
+    keys, seed, secret = material
+    ed = SigningKey.generate()
+    public, _ = hybrid.backend().generate_keypair()
+    recovery = hybrid.PublicKeys(bytes(ed.verify_key), public)
+    record = hybrid.AccountRecord(0, keys, recovery)
+    return record, hybrid.account_address(record), seed, secret
+
+
+def test_an_opening_carries_the_keys_its_sender_address_commits_to(material):
+    record, address, seed, secret = account(material)
+    payload = b'{"chain_id":"local","nonce":0,"sender":"%s"}' % address.encode()
+    signature = hybrid.sign(
+        record.active, 0, payload, ed_seed=seed, pq_secret=secret, role="opening"
+    )
+    raw = hybrid.opening_transaction(record, payload, signature)
+    keys = b"".join(
+        [
+            record.active.ed25519,
+            record.active.ml_dsa_65,
+            record.recovery.ed25519,
+            record.recovery.ml_dsa_65,
+        ]
+    )
+    assert len(keys) == hybrid.OPENING_KEY_BYTES == 3968
+    assert raw == b"XIAN\x02" + signature + keys + payload
+    assert hybrid.parse_opening(raw) == (record, signature, payload)
+    # One signature belongs to one wire form.
+    assert not hybrid.verify(record.active, 0, payload, signature)
+    ordinary = hybrid.sign(record.active, 0, payload, ed_seed=seed, pq_secret=secret)
+    assert not hybrid.verify(record.active, 0, payload, ordinary, role="opening")
+
+
+def test_an_opening_for_another_address_or_epoch_does_not_exist(material):
+    record, address, seed, secret = account(material)
+    payload = b'{"nonce":0,"sender":"%s"}' % address.encode()
+    frame = hybrid.sign(record.active, 0, payload, ed_seed=seed, pq_secret=secret, role="opening")
+    raw = hybrid.opening_transaction(record, payload, frame)
+    later = hybrid.sign(record.active, 1, payload, ed_seed=seed, pq_secret=secret, role="opening")
+    swapped = hybrid.AccountRecord(0, record.recovery, record.active)
+    for bad_record, bad_payload, bad_frame in [
+        (swapped, payload, frame),
+        (hybrid.AccountRecord(1, record.active, record.recovery), payload, frame),
+        (record, payload.replace(address[:4].encode(), b"zzzz"), frame),
+        (record, b'{"nonce":0}', frame),
+        (record, b"[]", frame),
+        (record, payload, frame[:-1]),
+        (record, payload, later),
+    ]:
+        with pytest.raises(ValueError):
+            hybrid.opening_transaction(bad_record, bad_payload, bad_frame)
+    end = len(hybrid.OPENING_TAG) + hybrid.AUTH_BYTES
+    for bad in [
+        b"XIAN\x01" + raw[5:],
+        raw[: end + hybrid.OPENING_KEY_BYTES],
+        raw[:100],
+        raw[:5] + later + raw[end:],
+        raw[:end] + raw[end + 1984 : end + 3968] + raw[end : end + 1984] + raw[end + 3968 :],
+        raw[:end] + bytes(32) + raw[end + 32 :],
+        raw.decode("latin1"),
+    ]:
+        with pytest.raises(ValueError):
+            hybrid.parse_opening(bad)
+
+
+def test_an_opening_of_a_native_payment_keeps_the_binary_record(material):
+    import base64
+
+    record, address, *_ = account(material)
+    note = b"XMP1\x02" + bytes(97236)
+    header = (
+        '{"contract":"con_native_shielded_pool","function":"pay",'
+        f'"kwargs":{{"record":""}},"sender":"{address}"}}'
+    ).encode()
+    payload = header.replace(b'"record":""', b'"record":"' + base64.b64encode(note) + b'"')
+    frame = hybrid.FRAME_TAG.ljust(hybrid.AUTH_BYTES, b"\0")
+    raw = hybrid.opening_transaction(record, payload, frame)
+    assert raw.endswith(note + header)
+    assert hybrid.parse_opening(raw) == (record, frame, payload)
