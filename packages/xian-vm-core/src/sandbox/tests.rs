@@ -842,9 +842,10 @@ def scan(writes: int, scans: int):
     for i in range(writes):
         kept[i] = 1
     for i in range(scans):
-        assert kept.all('none') == []
+        assert kept.all('30') == []
 "#,
     );
+    // Written entries sort before and after the scanned prefix.
     let elapsed = |writes: u64, scans: u64| {
         let started = std::time::Instant::now();
         chi_of(&chain, "scan", json!({"writes": writes, "scans": scans}));
