@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-28
+
 ### Breaking
 
 - `CREATE_SCHEME` is gone, together with the account registration it stood for.
