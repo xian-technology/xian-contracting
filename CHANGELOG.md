@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- A contract scanning a hash pays no chi for stored `null` entries that
+  the state root treats as absent.
 - Storage scans now decode only visible entries as they are read. Pending
   replacements and deletions hide the previous value just as in point reads.
 - Opening a second `ContractingClient` on a driver that already has the

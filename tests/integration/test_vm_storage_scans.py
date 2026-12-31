@@ -79,6 +79,34 @@ def probe(target: str):
         assert output.writes == {}
 
 
+def test_stored_null_omitted_from_the_root_cannot_change_a_scan_receipt(tmp_path):
+    from xian_vm_core import StateRootTree
+
+    source = """
+values = Hash(default_value=0)
+@export
+def probe(target: str):
+    return [values[target], values.all()]
+"""
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set_contract_from_source("con_scan", source)
+        driver.set("con_scan.values:a", 7)
+        driver.commit()
+        env, overlay = driver.committed_storage()
+        root = StateRootTree.from_storage(env, [], []).root_hash
+        expected = execute(driver)
+        assert expected.status_code == 0
+        assert expected.result == [0, [7]]
+        budget = expected.chi_used * 1000
+        key = b"con_scan.values:con_scan"
+        env.write([(key, b"null")])
+        assert StateRootTree.from_storage(env, [], []).root_hash == root
+        assert execute(driver, budget=budget) == expected
+        env.write([(key, None)])
+        overlay.write(key.decode(), b"null")
+        assert execute(driver, budget=budget) == expected
+
+
 def test_scan_order_survives_fresh_process_hash_seeds(tmp_path):
     import json
     import os

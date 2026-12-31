@@ -10,6 +10,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Hash scans skip stored `null` entries that the state root excludes. Such
+  entries in imported storage can no longer change the chi cost of a scan.
 - A complete storage key must contain at least one byte. The driver and
   state root reject empty keys before a commit can fail in LMDB.
 - A panic in a native LMDB callback releases the read slot or write lock.

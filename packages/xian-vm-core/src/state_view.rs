@@ -101,12 +101,25 @@ impl StateView {
     /// the scan reaches them: the metered visitor may stop after one entry
     /// even if earlier transactions wrote a large overlay under this prefix.
     /// A read or decode failure is a host fault, described by the error.
+    #[cfg(any(feature = "validator", test))]
     pub fn visit_prefix(
         &self,
         prefix: &str,
         visit: &mut dyn FnMut(String, VmValue) -> bool,
     ) -> Result<(), String> {
-        let pending = PendingEntries::new(&self.overlay, prefix);
+        self.visit_prefix_if(prefix, |_| true, visit)
+    }
+
+    /// Apply a scan's visibility rule to the stored bytes before decoding.
+    /// An excluded overlay entry still hides the committed entry at that key.
+    pub(crate) fn visit_prefix_if(
+        &self,
+        prefix: &str,
+        visible: impl Fn(&[u8]) -> bool,
+        visit: &mut dyn FnMut(String, VmValue) -> bool,
+    ) -> Result<(), String> {
+        let pending = PendingEntries::new(&self.overlay, prefix)
+            .map(|(key, value)| (key, value.filter(|bytes| visible(bytes))));
         let mut merge = OverlayMerge::new(
             pending,
             |key, bytes: Arc<[u8]>| decode_entry(key, &bytes),
@@ -119,6 +132,9 @@ impl StateView {
                 }
                 let key =
                     std::str::from_utf8(key).map_err(|error| format!("stored key: {error}"))?;
+                if !visible(stored) {
+                    return Ok(true);
+                }
                 merge.stored(key, || decode_entry(key, stored))
             })
             .map_err(|error| format!("scanning {prefix:?}: {error}"))?;

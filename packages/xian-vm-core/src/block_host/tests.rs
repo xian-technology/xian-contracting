@@ -99,6 +99,42 @@ fn scans_merge_staged_entries_into_the_overlay_and_lmdb() {
 }
 
 #[test]
+fn hash_scans_skip_only_the_exact_null_excluded_from_the_state_root() {
+    let fixture = Fixture::new(
+        "block-host-absent",
+        &[
+            ("c.h:a", b"null"),
+            ("c.h:b", b"7"),
+            ("c.h:c", b"null"),
+            ("c.h:d", br#""null""#),
+            ("c.h:e", b"[null]"),
+            ("c.h:f", b" null "),
+        ],
+        &[],
+    );
+    fixture
+        .view
+        .overlay()
+        .lock()
+        .unwrap()
+        .write("c.h:b", Some(b"null".as_slice().into()));
+    let modules = Modules::default();
+    let mut host = host(&fixture, &modules);
+    host.writes.stage("c.h:c", int(3));
+    assert_eq!(host.get("c.h:a").unwrap(), None);
+    assert_eq!(host.get("c.h:b").unwrap(), None);
+    assert_eq!(
+        scan(&mut host, "c.h:"),
+        vec![
+            ("c.h:c".to_owned(), int(3)),
+            ("c.h:d".to_owned(), text("null")),
+            ("c.h:e".to_owned(), VmValue::List(vec![VmValue::None])),
+            ("c.h:f".to_owned(), VmValue::None),
+        ]
+    );
+}
+
+#[test]
 fn a_staged_ir_text_is_the_contracts_module_and_nothing_else_is() {
     let fixture = fixture("ir", &[("con_a.__xian_ir_v1__", "stored ir")], &[]);
     let modules = Modules::default();

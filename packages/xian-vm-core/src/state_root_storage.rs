@@ -8,7 +8,7 @@ use crate::committed_store::{storage_key_error, CommittedStore};
 use crate::state_root::{leaf_hash, DuplicateKey, Hash, StateRootTree};
 
 /// A stored JSON `null`: the key reads as absent, as the driver reads it.
-const ABSENT: &[u8] = b"null";
+pub(crate) const ABSENT: &[u8] = b"null";
 
 /// The keys the state root hashes: every key that does not start with `__`,
 /// and the node keys and node key prefixes listed.

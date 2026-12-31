@@ -190,10 +190,15 @@ impl<'a> BlockHost<'a> {
         visit: &mut dyn FnMut(String, VmValue) -> bool,
     ) -> Result<(), VmExecutionError> {
         let mut merge = self.writes.merge_under(prefix, visit);
-        let scanned = self.view.visit_prefix(prefix, &mut |key, value| {
-            let Ok(more) = merge.stored(key, || Ok::<_, Infallible>(value));
-            more
-        });
+        // A stored null excluded from the root must not cost a hash scan chi.
+        let scanned = self.view.visit_prefix_if(
+            prefix,
+            |bytes| bytes != crate::state_root_storage::ABSENT,
+            &mut |key, value| {
+                let Ok(more) = merge.stored(key, || Ok::<_, Infallible>(value));
+                more
+            },
+        );
         let Ok(()) = merge.finish();
         scanned.map_err(|error| self.halt(fault(error)))
     }
