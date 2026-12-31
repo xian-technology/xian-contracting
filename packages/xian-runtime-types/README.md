@@ -55,7 +55,10 @@ text as `canonical_fixed` and the V2 VM's `str(decimal)`: no exponent, no
 trailing fractional zeros, `0` for zero (`1000`, not `1E+3`). Format specs such
 as `f"{amount:.4f}"` apply to that plain value as V2 `format(decimal, spec)`
 does: discarded digits are truncated toward zero whatever the ambient
-`decimal` context says, and specs the VM refuses raise `ValueError`.
+`decimal` context says. The `n` presentation uses the same decimal point
+and digits as `g` in every locale. The spec and result each fit in 128 KiB
+of UTF-8. Specs outside the VM's grammar, width or precision limits and
+oversized results raise `ValueError`.
 
 The SDK refuses what a V2 contract refuses. `//`, `%` and `**` (and `pow()`)
 with a `ContractingDecimal` operand raise `TypeError` ("operator 'floordiv'

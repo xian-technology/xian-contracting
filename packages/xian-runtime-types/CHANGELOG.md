@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Decimal formatting follows the V2 width, precision and UTF-8 byte limits
+  and keeps `n` independent of the host's numeric locale.
 - V2 wire conversion rejects Python strings containing surrogate code points
   before JSON serialization can merge two different keys.
 - Binary wire tags require hex text. Python 3.14 could accept nested

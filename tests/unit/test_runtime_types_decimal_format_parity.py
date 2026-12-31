@@ -6,6 +6,7 @@ uses no ambient ``decimal`` context and refuses specs outside its grammar
 where the contract fails.
 """
 
+import locale
 from decimal import ROUND_UP, localcontext
 
 import pytest
@@ -91,3 +92,57 @@ def test_ambient_decimal_context_does_not_change_sdk_formatting(literal, spec):
         context.rounding = ROUND_UP
         context.prec = 3
         assert sdk_format(value, spec) == expected
+
+
+def test_numeric_locale_does_not_change_sdk_formatting(contract_format):
+    previous = locale.setlocale(locale.LC_NUMERIC)
+    try:
+        for language in ("de_DE.UTF-8", "fr_FR.UTF-8", "en_US.UTF-8"):
+            try:
+                locale.setlocale(locale.LC_NUMERIC, language)
+                break
+            except locale.Error:
+                continue
+        else:
+            pytest.skip("No grouping locale installed")
+        value = ContractingDecimal("1234.5")
+        for spec in ("n", ".2n", "010n", "0=10n"):
+            assert format(value, spec) == contract_format(value, spec)
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, previous)
+
+
+@pytest.mark.parametrize(
+    "literal, spec",
+    [
+        ("1", "131073f"),
+        ("1", "🦊>32769f"),
+        ("1", "0131072,.0f"),
+        ("1", ".131056g"),
+        ("9" * 61, ".131010f"),
+        ("9" * 61, ".131010%"),
+    ],
+)
+def test_sdk_refuses_oversized_decimal_formats(contract_format, literal, spec):
+    value = ContractingDecimal(literal)
+    assert contract_format(value, spec) is None
+    with pytest.raises(ValueError):
+        format(value, spec)
+
+
+@pytest.mark.parametrize(
+    "literal, spec",
+    [("1", "131072f"), ("1", ".131055g"), ("9" * 61, ".131009f")],
+)
+def test_sdk_allows_decimal_formats_at_the_limits(contract_format, literal, spec):
+    value = ContractingDecimal(literal)
+    assert format(value, spec) == contract_format(value, spec)
+
+
+def test_decimal_format_limits_count_spec_bytes_and_numeric_width(contract_format):
+    value = ContractingDecimal("1")
+    spec = "0" * (131072 - 2) + "2f"
+    assert format(value, spec) == contract_format(value, spec) == "01"
+    assert contract_format(value, "0" + spec) is None
+    with pytest.raises(ValueError):
+        format(value, "0" + spec)

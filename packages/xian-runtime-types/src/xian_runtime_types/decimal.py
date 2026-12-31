@@ -32,10 +32,12 @@ _SPELLING = re.compile(r"([+-]?)(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))([eE][+-]?
 # are truncated toward zero, whatever the ambient ``decimal`` context says.
 _FORMAT_SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<flags>[-+ ]?z?)(?P<zero>0?)"
-    r"(?P<rest>[0-9]*(?P<grouping>,)?(?:\.[0-9]+)?(?P<kind>[eEfFgGn%])?)",
+    r"(?P<width>[0-9]*)(?P<rest>(?P<grouping>,)?(?:\.(?P<precision>[0-9]+))?"
+    r"(?P<kind>[eEfFgGn%])?)",
     re.DOTALL,
 )
 _FORMAT_CONTEXT = Context(rounding=ROUND_DOWN)
+_FORMAT_LIMIT = 128 * 1024
 
 
 def make_min_decimal_str(prec):
@@ -212,20 +214,41 @@ def _refused(name):
     return refuse, refuse
 
 
-def _cpython_format_spec(spec: str) -> str:
+def _bounded_format(text: str) -> str:
+    if len(text.encode()) > _FORMAT_LIMIT:
+        raise ValueError("formatted output exceeds allocation limit")
+    return text
+
+
+def _check_format_limits(grammar: re.Match[str], number: Decimal) -> str:
+    """Mirror decimal_format.rs before allocating any padding or fractional digits."""
+    # CPython refuses wide runs of padding flags, even for a small width.
+    width = grammar["width"].lstrip("0")
+    precision = int((grammar["precision"] or "").lstrip("0") or "0")
+    if int(width or "0") > _FORMAT_LIMIT or precision >= _FORMAT_LIMIT - 16:
+        raise ValueError("decimal format width or precision exceeds limit")
+    if grammar["kind"] in ("f", "F", "%"):
+        if number.adjusted() + 3 + precision > _FORMAT_LIMIT:
+            raise ValueError("decimal format precision exceeds limit for this number")
+    return width
+
+
+def _cpython_format_spec(spec: str, number: Decimal) -> str:
     """The CPython ``Decimal`` spec that renders ``spec`` as a contract does.
 
     In a contract the ``0`` flag pads with zeros after the sign (grouping the
     padding), whatever fill and alignment precede it, and an explicit ``0=``
     pads the same way; CPython refuses the first and does not group the second.
     """
-    grammar = _FORMAT_SPEC.fullmatch(spec)
+    grammar = _FORMAT_SPEC.fullmatch(_bounded_format(spec))
     if grammar is None or (grammar["grouping"] and grammar["kind"] == "n"):
         raise ValueError(f"Invalid format specifier {spec!r} for a decimal")
+    width = _check_format_limits(grammar, number)
     zero_padded = grammar["zero"] or (grammar["fill"] == "0" and grammar["align"] == "=")
-    if not zero_padded:
-        return spec
-    return f"{grammar['flags']}0{grammar['rest']}"
+    if zero_padded:
+        spec = f"{grammar['flags']}0{width}{grammar['rest']}"
+    # The VM renders 'n' like 'g', independent of the host's numeric locale.
+    return spec[:-1] + "g" if grammar["kind"] == "n" else spec
 
 
 class ContractingDecimal:
@@ -257,7 +280,8 @@ class ContractingDecimal:
         if not spec:
             return text
         with localcontext(_FORMAT_CONTEXT):
-            return format(Decimal(text), _cpython_format_spec(spec))
+            number = Decimal(text)
+            return _bounded_format(format(number, _cpython_format_spec(spec, number)))
 
     def __bool__(self):
         return self._scaled != 0

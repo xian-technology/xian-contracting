@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python decimal formatting matches the VM's locale-independent `n`
+  presentation and its width, precision and UTF-8 byte limits.
 - Local V2 hash reads and writes match the VM when a `bytes` or
   `bytearray` key part contains a single quote.
 - Python wire conversion rejects surrogate code points before transaction
