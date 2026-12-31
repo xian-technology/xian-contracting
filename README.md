@@ -79,6 +79,10 @@ function that contains the contract definition. Pass fractional inputs as
   the client refuses to open a default store marked with a node's execution
   policy. Keep test paths away from node data: `flush()` clears the entire
   selected store.
+- When passing a `driver`, create the first client before staging other
+  writes. Installing a missing `submission` contract commits all pending
+  writes on that driver. Once `submission` exists, opening another client
+  leaves pending changes for the caller to commit or roll back.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 

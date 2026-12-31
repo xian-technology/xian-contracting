@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Opening a second `ContractingClient` on a driver that already has the
+  submission contract leaves the caller's pending writes uncommitted.
 - VM compatibility reports count features in accepted source files with a
   leading byte order mark or a null character in a string literal.
 - Reading a variable or a single balance through a local contract proxy

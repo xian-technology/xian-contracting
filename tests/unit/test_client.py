@@ -380,6 +380,17 @@ def ping():
         self.assertIs(result["result"], error)
 
 
+def test_second_client_does_not_commit_a_borrowed_drivers_pending_deployment(tmp_path):
+    with Driver(storage_home=tmp_path) as driver, ContractingClient(driver=driver) as writer:
+        writer.submit("@export\ndef value():\n    return 17", name="con_pending")
+        with ContractingClient(driver=driver) as reader:
+            assert reader.get_contract_proxy("con_pending").value() == 17
+
+        driver.rollback()
+        assert writer.get_contract_proxy("con_pending") is None
+        assert driver.has_contract("submission")
+
+
 def test_default_client_runs_exact_native_arithmetic(tmp_path):
     from decimal import Decimal
 
