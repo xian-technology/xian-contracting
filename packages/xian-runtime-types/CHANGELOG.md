@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Mixed decimal arithmetic accepts the full V2 integer range when the
+  result fits. Long decimal inputs no longer depend on Python's integer
+  string conversion limit.
 - Decimal formatting follows the V2 width, precision and UTF-8 byte limits
   and keeps `n` independent of the host's numeric locale.
 - V2 wire conversion rejects Python strings containing surrogate code points

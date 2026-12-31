@@ -94,6 +94,35 @@ def test_decimal_arithmetic_comparison_rounding_and_text_match_the_vm():
                 assert _same(mine, theirs), (row, index, mine, theirs)
 
 
+def test_large_integers_are_not_narrowed_before_decimal_arithmetic():
+    source = """@export
+def probe(n: int, largest: int):
+    one = decimal(1)
+    tiny = decimal("1e-30")
+    return [n - one, one - n, n + -one, -one + n, n * tiny, tiny * n,
+            n / decimal(2), one / largest, decimal(0) * -largest]
+"""
+    n = 10**61
+    largest = 2**512 - 1
+    result = call(source, kwargs={"n": n, "largest": largest})
+    assert result.status_code == 0, result.result
+    one = ContractingDecimal(1)
+    tiny = ContractingDecimal("1e-30")
+    expected = [
+        n - one,
+        one - n,
+        n + -one,
+        -one + n,
+        n * tiny,
+        tiny * n,
+        n / ContractingDecimal(2),
+        one / largest,
+        ContractingDecimal(0) * -largest,
+    ]
+    for mine, theirs in zip(expected, result.result, strict=True):
+        assert _same(mine, theirs)
+
+
 def _time_cases():
     rng = random.Random(20261116)
     rows = [

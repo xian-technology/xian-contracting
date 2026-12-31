@@ -22,8 +22,9 @@ CONTEXT = Context(prec=MAX_SCALED_DIGITS, rounding=ROUND_DOWN, Emin=-100, Emax=1
 # round(x, n) never needs a unit above 10**156: the VM shares this bound with
 # 512-bit ints, and every decimal rounds to zero well before it.
 _ROUNDING_DIGITS_CAP = 156
-# canonical_fixed shares the VM's integer bound for integer input.
+# V2 mixed arithmetic scales full-width integers and checks only the decimal result.
 _INTEGER_BITS = 512
+_MAX_INTEGER = (1 << _INTEGER_BITS) - 1
 _EXPONENT_DIGITS_CAP = 30
 _SPELLING = re.compile(r"([+-]?)(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))([eE][+-]?[0-9]+)?")
 # A contract's decimal format spec (``decimal_format.rs``):
@@ -79,36 +80,29 @@ def _decimal_to_scaled(value: Decimal) -> int:
     """Truncate an exact ``Decimal`` to the 30-digit grid (``VmDecimal::from_str_literal``)."""
     if not value.is_finite():
         raise _overflow(value)
-    sign, digits, exponent = value.as_tuple()
-    coefficient = int("".join(map(str, digits)))
-    if not coefficient:
+    places = value.adjusted() + 1 + MAX_LOWER_PRECISION
+    if value.is_zero() or places <= 0:
         return 0
-    if len(digits) + exponent > MAX_UPPER_PRECISION:
+    if places > MAX_SCALED_DIGITS:
         raise _overflow(value)
-    shift = exponent + MAX_LOWER_PRECISION
-    if shift >= 0:
-        magnitude = coefficient * 10**shift
-    elif -shift > len(digits):
-        magnitude = 0
-    else:
-        magnitude = coefficient // 10**-shift
+    # Discard off-grid digits before converting to an integer. Python's
+    # process-wide integer text limit must not affect decimal conversion.
+    sign, digits, _ = value.as_tuple()
+    kept = digits[:places]
+    magnitude = int("".join(map(str, kept))) * 10 ** (places - len(kept))
     return -magnitude if sign else magnitude
 
 
-def _int_to_scaled(number: int) -> int:
-    if abs(number) > MAX_SCALED // SCALE:
-        raise _overflow(Decimal(number))
-    return number * SCALE
-
-
-def _to_scaled(value) -> int:
+def _to_scaled(value, *, integer_limit=MAX_SCALED // SCALE) -> int:
     """The scaled value of an operand: exact for ints, text for floats and bools."""
     if isinstance(value, ContractingDecimal):
         return value._scaled
     if isinstance(value, (bool, float)):
         value = str(value)
     elif isinstance(value, int):
-        return _int_to_scaled(value)
+        if abs(value) > integer_limit:
+            raise _overflow(Decimal(value))
+        return value * SCALE
     if not isinstance(value, Decimal):
         value = Decimal(value)
     return _decimal_to_scaled(value)
@@ -192,10 +186,12 @@ def _comparison(compare, bool_answer=None):
 
 def _arithmetic(name, operation):
     def forward(self, other):
-        return type(self)._from_scaled(operation(self._scaled, _to_scaled(other)))
+        right = _to_scaled(other, integer_limit=_MAX_INTEGER)
+        return type(self)._from_scaled(operation(self._scaled, right))
 
     def reflected(self, other):
-        return type(self)._from_scaled(operation(_to_scaled(other), self._scaled))
+        left = _to_scaled(other, integer_limit=_MAX_INTEGER)
+        return type(self)._from_scaled(operation(left, self._scaled))
 
     for method, dunder in ((forward, f"__{name}__"), (reflected, f"__r{name}__")):
         method.__name__ = dunder

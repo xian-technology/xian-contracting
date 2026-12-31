@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python decimal arithmetic preserves full-width integer operands until
+  the result is checked. Long decimal inputs convert on the 30-place grid
+  independently of Python's integer string conversion limit.
 - Local storage scans apply key filters once in merged order, so a filter
   that skips a pending write cannot expose its older value on disk.
 - A successful `Driver.delete_contract` removes the deleted contract's

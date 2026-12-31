@@ -60,6 +60,12 @@ and digits as `g` in every locale. The spec and result each fit in 128 KiB
 of UTF-8. Specs outside the VM's grammar, width or precision limits and
 oversized results raise `ValueError`.
 
+Mixed arithmetic keeps integers up to 512 bits until the operation finishes.
+For example, `10**61 - ContractingDecimal(1)` fits and returns a decimal.
+Constructing `ContractingDecimal(10**61)` still raises `DecimalOverflowError`.
+When converting a Python decimal to this type, only digits on the 30-place
+grid contribute to the value. Use `canonical_fixed` to require exact input.
+
 The SDK refuses what a V2 contract refuses. `//`, `%` and `**` (and `pow()`)
 with a `ContractingDecimal` operand raise `TypeError` ("operator 'floordiv'
 requires integers"), as in a contract, where these operators take integers. A

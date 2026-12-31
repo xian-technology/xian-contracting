@@ -59,6 +59,15 @@ def test_construction_truncates_onto_the_grid(value, text, normalized):
     assert (str(value), repr(value), str(value._d)) == (text, text, normalized)
 
 
+def test_decimal_conversion_keeps_only_digits_on_the_grid():
+    assert cd(Decimal("-1." + "9" * 10000)) == cd("-1." + "9" * 30)
+    assert cd("1." + "0" * 10000) == 1
+    assert fix_precision("9" * 10000 + "e-10030") == 0
+    assert cd("0e+99999") == 0
+    with pytest.raises(DecimalOverflowError):
+        cd("1." + "0" * 10000 + "e61")
+
+
 @pytest.mark.parametrize(
     ("value", "error", "message"),
     [
@@ -102,6 +111,17 @@ def test_arithmetic_truncates_toward_zero(left, op, right, expected):
 def test_division_by_zero():
     with pytest.raises(DivisionByZero):
         cd("1") / 0
+
+
+def test_mixed_arithmetic_checks_the_integer_operand_and_final_decimal():
+    assert cd(0) * (2**512 - 1) == 0
+    assert -(10**61) + cd(1) == -(10**61 - 1)
+    with pytest.raises(DecimalOverflowError):
+        cd(0) * 2**512
+    with pytest.raises(DecimalOverflowError):
+        -(2**512) * cd(0)
+    with pytest.raises(DecimalOverflowError):
+        cd(1) + 10**61
 
 
 def test_results_outside_the_range_name_the_scaled_result():
