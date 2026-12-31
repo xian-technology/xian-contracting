@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- VM compatibility reports count features in accepted source files with a
+  leading byte order mark or a null character in a string literal.
 - Reading a variable or a single balance through a local contract proxy
   avoids scanning all of the contract's committed state.
 - The storage driver refuses an empty key before staging a batch, so it

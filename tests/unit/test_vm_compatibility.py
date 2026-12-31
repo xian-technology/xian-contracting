@@ -3,6 +3,7 @@ from unittest import TestCase
 from contracting.compilation.compiler import ContractingCompiler
 from contracting.compilation.vm import (
     XIAN_VM_V1_PROFILE,
+    XIAN_VM_V2_PROFILE,
     VmCompatibilityChecker,
 )
 
@@ -34,6 +35,17 @@ def total(items: list[int]) -> int:
         source = "import con_check\n\n@export\ndef f():\n    return con_check.g()\n"
 
         self.assertTrue(self.checker.check(source).compatible)
+
+    def test_feature_counts_survive_a_byte_order_mark_or_literal_null(self):
+        for profile in (XIAN_VM_V1_PROFILE, XIAN_VM_V2_PROFILE):
+            for source in (
+                "\ufeff@export\ndef f():\n    return len(['x'])",
+                "@export\ndef f():\n    return len(['\x00'])",
+            ):
+                with self.subTest(profile=profile, source=source):
+                    report = self.checker.check(source, profile=profile)
+                    self.assertTrue(report.compatible)
+                    self.assertEqual(report.feature_counts, {"len_calls": 1, "list_literals": 1})
 
     def test_vm_profile_accepts_while_loops(self):
         source = """
