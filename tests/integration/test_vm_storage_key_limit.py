@@ -168,3 +168,14 @@ def test_the_driver_refuses_to_stage_an_over_long_key(tmp_path, profile):
         driver.set("k" * 511, 1)
         driver.commit()
         assert driver.get("k" * 511) == 1
+
+
+@pytest.mark.parametrize("profile", ["xian_vm_v1", "xian_vm_v2"])
+def test_empty_storage_key_refuses_the_whole_batch_but_not_empty_hash_parts(tmp_path, profile):
+    with Driver(storage_home=tmp_path / "state", vm_profile=profile) as driver:
+        driver.set("con_keys.data:", 3)
+        with pytest.raises(ValueError, match="Storage key must not be empty"):
+            driver.apply_writes({"con_keys.data:next": 4, "": 5})
+        assert driver.pending_items() == [("con_keys.data:", 3)]
+        driver.commit()
+        assert driver.items("") == {"con_keys.data:": 3}

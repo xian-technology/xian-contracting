@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- The storage driver refuses an empty key before staging a batch, so it
+  cannot block the next commit. An empty hash key part remains valid.
 - `ContractingClient.lint` and `compile` check a Python function for imports
   of its own inferred contract name. Unnamed source can import contracts
   called `con_lint` and `con_compile`.

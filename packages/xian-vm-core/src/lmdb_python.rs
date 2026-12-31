@@ -402,7 +402,7 @@ impl PyLmdbItems {
     }
 }
 
-/// Raise `ValueError` when `key` is longer than a storage key may be.
+/// Raise `ValueError` when LMDB cannot store the complete key.
 #[pyfunction]
 fn validate_storage_key(key: &str) -> PyResult<()> {
     match storage_key_error(key) {

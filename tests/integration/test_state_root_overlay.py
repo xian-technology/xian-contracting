@@ -66,3 +66,14 @@ def test_invalid_local_key_discards_previous_stage_before_validating_replacement
         tree.prepare_overlay(overlay, [], [])
     assert tree.root_hash == original
     assert len(tree) == 0
+
+
+@pytest.mark.parametrize("value", [b"1", None])
+def test_root_rejects_an_empty_storage_key_before_commit(value):
+    tree = StateRootTree()
+    original = tree.root_hash
+    overlay = BlockState()
+    overlay.write("", value)
+    with pytest.raises(ValueError, match="Storage key must not be empty"):
+        tree.prepare_overlay(overlay, [], [])
+    assert tree.root_hash == original

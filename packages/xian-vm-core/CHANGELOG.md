@@ -10,6 +10,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- A complete storage key must contain at least one byte. The driver and
+  state root reject empty keys before a commit can fail in LMDB.
 - A panic in a native LMDB callback releases the read slot or write lock.
   Interrupted writes are discarded so the next writer can continue.
 

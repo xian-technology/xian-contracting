@@ -1155,6 +1155,12 @@ mod tests {
     fn the_storage_key_limit_is_the_largest_key_lmdb_stores() {
         let dir = temp_dir("maxkey");
         let env = LmdbEnv::open(&dir, options()).unwrap();
+        let empty = env.write(|txn| txn.put(b"", b"1")).unwrap_err();
+        assert!(empty.to_string().contains("MDB_BAD_VALSIZE"), "{empty}");
+        assert_eq!(
+            storage_key_error("").as_deref(),
+            Some("Storage key must not be empty.")
+        );
         let largest = vec![b'k'; MAX_STORAGE_KEY_BYTES];
         env.write(|txn| txn.put(&largest, b"1")).unwrap();
         let refused = env

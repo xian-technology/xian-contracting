@@ -19,6 +19,9 @@ pub const MAX_STORAGE_KEY_BYTES: usize = 511;
 
 /// Why `key` cannot be stored, or `None` when it can.
 pub fn storage_key_error(key: &str) -> Option<String> {
+    if key.is_empty() {
+        return Some("Storage key must not be empty.".to_owned());
+    }
     (key.len() > MAX_STORAGE_KEY_BYTES).then(|| {
         format!(
             "Storage key is too long ({} bytes). Max is {MAX_STORAGE_KEY_BYTES}.",
