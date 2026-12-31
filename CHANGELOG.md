@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Reading a variable or a single balance through a local contract proxy
+  avoids scanning all of the contract's committed state.
 - The storage driver refuses an empty key before staging a batch, so it
   cannot block the next commit. An empty hash key part remains valid.
 - `ContractingClient.lint` and `compile` check a Python function for imports

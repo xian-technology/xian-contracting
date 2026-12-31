@@ -136,10 +136,12 @@ class AbstractContract:
     def __getattr__(self, item):
         name, driver = _proxy_storage(self)
         full_name = f"{name}.{item}"
-        if full_name in driver.keys(f"{name}."):
-            variable = Variable(contract=name, name=item, driver=driver)
-            return variable.get() if item.startswith("__") else variable
-        if driver.values(prefix=f"{full_name}:"):
+        value = driver.get(full_name)
+        if value is not None:
+            if item.startswith("__"):
+                return value
+            return Variable(contract=name, name=item, driver=driver)
+        if next(driver.iter_items(f"{full_name}:"), None) is not None:
             return Hash(contract=name, name=item, driver=driver)
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {item!r}")
 

@@ -564,6 +564,40 @@ def keys():
         assert contract.balances["alice"] == 9
 
 
+def test_local_proxy_single_reads_do_not_decode_every_balance(tmp_path):
+    from unittest.mock import patch
+
+    from contracting.storage import lmdb_store
+
+    source = """\
+count = Variable()
+balances = Hash()
+
+@export
+def total():
+    return count.get()
+"""
+    with ContractingClient(storage_home=tmp_path) as client:
+        client.submit(source, name="con_ledger")
+        proxy = client.get_contract_proxy("con_ledger")
+        assert proxy.__source__ == client.get_contract_source("con_ledger")
+        client.set_var("con_ledger", "count", value=0)
+        for i in range(32):
+            client.set_var("con_ledger", "balances", [str(i)], i)
+        client.raw_driver.commit()
+
+        with patch.object(lmdb_store, "decode", wraps=lmdb_store.decode) as decode:
+            assert proxy.count.get() == 0
+            assert proxy.balances["9"] == 9
+            assert decode.call_count < 32
+
+        for i in range(32):
+            client.set_var("con_ledger", "balances", [str(i)], None)
+        assert not hasattr(proxy, "balances")
+        client.set_var("con_ledger", "balances", ["alice"], 7)
+        assert proxy.balances["alice"] == 7
+
+
 def test_local_proxy_can_override_context_without_shadowing_exports(tmp_path):
     from xian_runtime_types.time import Datetime
 
