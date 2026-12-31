@@ -22,7 +22,9 @@ from contracting.artifacts import (
     diagnose_contract_source,
 )
 from contracting.local.native_executor import NativeExecutor
+from contracting.names import is_safe_contract_name
 from contracting.storage.driver import Driver
+from contracting.storage.keys import SOURCE_KEY, XIAN_VM_V1_IR_KEY
 from contracting.storage.orm import Hash, Variable
 
 BUILTIN_SUBMISSION_SOURCE_PATH = (
@@ -406,13 +408,12 @@ class ContractingClient:
         )
 
     def get_contracts(self):
-        contracts = set()
-        for key in self.raw_driver.keys():
-            if key.endswith(".__source__"):
-                contracts.add(key.replace(".__source__", ""))
-            elif key.endswith(".__xian_ir_v1__"):
-                contracts.add(key.replace(".__xian_ir_v1__", ""))
-        return sorted(contracts)
+        def is_artifact(key):
+            name, _, field = key.partition(constants.INDEX_SEPARATOR)
+            return field in (SOURCE_KEY, XIAN_VM_V1_IR_KEY) and is_safe_contract_name(name)
+
+        artifacts = self.raw_driver.iter_items(key_filter=is_artifact)
+        return sorted({key.partition(constants.INDEX_SEPARATOR)[0] for key, _ in artifacts})
 
     def get_var(self, contract, variable, arguments=None):
         if arguments is None:

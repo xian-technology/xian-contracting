@@ -4,6 +4,7 @@ import decimal
 import functools
 import json
 import sys
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
@@ -287,11 +288,11 @@ class Driver:
     def value_from_disk(self, key):
         return self._store.get(key)
 
-    def iter_items(self, prefix: str = ""):
-        """Read a canonical merged view without copying the complete disk range."""
+    def iter_items(self, prefix: str = "", *, key_filter: Callable[[str], bool] | None = None):
+        """Read a canonical merged view, filtering keys before decoding values."""
         # As with find(), only decode the bytes visible after pending writes.
         overlay = dict(self._pending.items(prefix))
-        for key, value in self._store.iter_items(prefix, overlay=overlay):
+        for key, value in self._store.iter_items(prefix, overlay=overlay, key_filter=key_filter):
             if value is not None:
                 yield key, value
 
@@ -423,10 +424,11 @@ class Driver:
         initiator=None,
         is_txn_write: bool = False,
     ):
-        """Stage the supplied contract artifacts and metadata as one update."""
+        """Replace the contract's artifacts and metadata together on overwrite."""
         assert_safe_contract_name(name)
 
-        if self.has_contract(name) and not overwrite:
+        replacing = self.has_contract(name)
+        if replacing and not overwrite:
             return
 
         source, vm_ir_json = self._prepare_contract_artifacts(name, source, vm_ir_json)
@@ -436,7 +438,7 @@ class Driver:
         fields = [
             (key, value)
             for key, value in ((SOURCE_KEY, source), (XIAN_VM_V1_IR_KEY, vm_ir_json))
-            if value is not None
+            if value is not None or replacing
         ]
         fields.extend(
             [
@@ -454,8 +456,8 @@ class Driver:
     @_outside_discarding_scope
     def delete_contract(self, name):
         prefix = f"{name}{INDEX_SEPARATOR}"
-        self._pending.forget_prefix(prefix)
         self._store.delete_prefix(prefix)
+        self._pending.forget_prefix(prefix)
 
     def get_contract_files(self):
         contracts = set()

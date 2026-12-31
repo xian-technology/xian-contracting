@@ -8,6 +8,7 @@ import pytest
 
 from contracting.artifacts import compile_contract_source
 from contracting.compilation.compiler import ContractingCompiler
+from contracting.local import ContractingClient
 from contracting.storage.driver import Driver
 
 
@@ -106,3 +107,52 @@ def test_archival_source_storage_preserves_pre_ir_source_without_executing_it():
         driver.set_contract("con_archive", source=source)
         assert driver.get_contract_source("con_archive") == source
         assert driver.get_contract_ir("con_archive") is None
+
+
+@pytest.mark.parametrize("is_txn_write", [False, True])
+def test_ir_only_overwrite_never_reports_source_of_previous_contract(tmp_path, is_txn_write):
+    name = "con_answer"
+    original = "@export\ndef read():\n    return 7"
+    replacement = compile_contract_source(module_name=name, source=original.replace("7", "8"))
+    with ContractingClient(storage_home=tmp_path) as client:
+        driver = client.raw_driver
+        client.submit(original, name=name)
+        driver.commit()
+        assert client.get_contract_proxy(name).read() == 7
+        driver.set_contract(name, vm_ir_json=replacement["vm_ir_json"])
+        assert driver.pending_items() == []
+
+        def replace():
+            driver.set_contract(
+                name,
+                vm_ir_json=replacement["vm_ir_json"],
+                overwrite=True,
+                is_txn_write=is_txn_write,
+            )
+
+        with driver.discarding_changes():
+            replace()
+            assert client.get_contract_ir(name) == replacement["vm_ir_json"]
+            assert client.get_contract_source(name) is None
+
+        assert "return 7" in client.get_contract_source(name)
+        assert client.get_contract_proxy(name).read() == 7
+        replace()
+        assert client.get_contract_proxy(name).read() == 8
+        if is_txn_write:
+            assert driver.transaction_writes[f"{name}.__source__"] is None
+        driver.commit()
+
+    with ContractingClient(storage_home=tmp_path) as reopened:
+        assert reopened.get_contract_proxy(name).read() == 8
+        assert reopened.get_contract_source(name) is None
+
+
+def test_archival_source_overwrite_drops_previous_ir(tmp_path):
+    source = "@export\ndef read():\n    return 7"
+    with Driver(storage_home=tmp_path, vm_profile="xian_vm_v1") as driver:
+        driver.set_contract_from_source("con_archive", source)
+        assert driver.get_contract_ir("con_archive") is not None
+        driver.set_contract("con_archive", source=source.replace("7", "8"), overwrite=True)
+        assert driver.get_contract_ir("con_archive") is None
+        assert "return 8" in driver.get_contract_source("con_archive")

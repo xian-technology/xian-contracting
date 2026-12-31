@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from xian_runtime_types.encoding import decode, encode
@@ -149,11 +150,21 @@ class LMDBStore:
         )
         return [key.decode("utf-8") for key in keys], more
 
-    def iter_items(self, prefix: str = "", *, overlay: dict[str, bytes | None] | None = None):
+    def iter_items(
+        self,
+        prefix: str = "",
+        *,
+        overlay: dict[str, bytes | None] | None = None,
+        key_filter: Callable[[str], bool] | None = None,
+    ):
         """Decode visible entries from one snapshot, in UTF-8 key order."""
         entries = self._require_open().iter_items(prefix.encode("utf-8"))
         try:
             stored = ((key.decode("utf-8"), raw) for key, raw in entries)
+            if key_filter is not None:
+                stored = ((key, raw) for key, raw in stored if key_filter(key))
+                if overlay:
+                    overlay = {key: raw for key, raw in overlay.items() if key_filter(key)}
             if overlay:
                 stored = iter_overlay_items(overlay, stored, prefix)
             for key, raw in stored:

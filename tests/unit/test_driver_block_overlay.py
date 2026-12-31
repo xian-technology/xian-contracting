@@ -175,3 +175,23 @@ def test_deleting_a_contract_forgets_its_pending_writes(driver):
     driver.delete_contract("con_a")
 
     assert driver.pending_items() == [("con_ab.x", 2)]
+
+
+def test_failed_contract_delete_preserves_the_pending_block(driver, monkeypatch):
+    driver.set("con_a.x", 1)
+    driver.commit()
+    driver.set("con_a.x", 2)
+    driver.set("con_ab.y", 3)
+    before = driver.snapshot_state()
+
+    def failed_delete(prefix):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(driver._store, "delete_prefix", failed_delete)
+        with pytest.raises(OSError, match="disk full"):
+            driver.delete_contract("con_a")
+
+    assert driver.snapshot_state() == before
+    driver.commit()
+    assert driver.value_from_disk("con_a.x") == 2

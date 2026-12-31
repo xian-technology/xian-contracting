@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Replacing a contract through `Driver.set_contract` removes stale source
+  or IR when the new deployment provides only one artifact.
+- A failed `Driver.delete_contract` leaves pending writes intact for retry.
+- `ContractingClient.get_contracts()` recognizes only exact artifact keys
+  and skips decoding unrelated state such as account balances.
 - Combining a VM or storage set with a locally constructed wrapper in
   Python keeps booleans distinct from integers in either operand order.
 - `Driver.keys_from_disk(length=...)` stops at the requested page instead
