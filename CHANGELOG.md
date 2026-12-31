@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python wire conversion rejects surrogate code points before transaction
+  preparation can silently drop a dictionary entry.
 - Opening a store without a submission contract ignores ordinary state
   keys ending in artifact names and stored nulls when detecting its VM profile.
 - A failed local Python `Hash.clone_from()` leaves the destination and

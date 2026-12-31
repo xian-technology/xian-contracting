@@ -6,6 +6,7 @@ from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed, fix_
 from xian_runtime_types.numeric_wire import (
     SAFE_INTEGER,
     _persistent_numbers,
+    _wire_text,
     decode_wire_numbers,
     normalize_wire_numbers,
 )
@@ -223,10 +224,7 @@ def _reject_lone_surrogates(value):
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            try:
-                item.encode("utf-8")
-            except UnicodeEncodeError:
-                raise ValueError("wire JSON contains a lone surrogate") from None
+            _wire_text(item)
         elif isinstance(item, dict):
             pending.extend(item)
             pending.extend(item.values())

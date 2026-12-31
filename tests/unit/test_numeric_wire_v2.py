@@ -274,6 +274,42 @@ def test_wire_json_refuses_lone_surrogates_like_the_validator(data):
         loads_wire_json(data)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "\ud800",
+        {"memo": ("a\udfff",)},
+        {"kwargs": {"\ud800": 1}},
+        # These distinct Python keys would both be serialized as \ud801\udc01.
+        {"kwargs": {"\U00010401": "first", "\ud801\udc01": "second"}},
+    ],
+)
+def test_v2_wire_trees_refuse_surrogate_code_points_before_json_round_trip(value):
+    from xian_runtime_types import encoding
+
+    for convert in (
+        encoding.encode_wire,
+        encoding.normalize_wire_numbers,
+        encoding.decode_wire_numbers,
+    ):
+        with pytest.raises(ValueError, match="surrogate"):
+            convert(value)
+
+
+def test_v2_wire_trees_preserve_scalar_text_and_literal_escapes():
+    kwargs = {"\U00010401": "first", "\\ud801\\udc01": "second", "🌱": "字"}
+    assert decode(encode_wire(kwargs)) == kwargs
+    assert encode_wire("\ud800", vm_profile="xian_vm_v1") == '"\\ud800"'
+
+
+def test_v2_decoding_preserves_boolean_values_and_requires_decimal_tags():
+    from xian_runtime_types import encoding
+
+    assert encoding.decode_wire_numbers({"ok": True})["ok"] is True
+    with pytest.raises(TypeError, match="decimal wrapper"):
+        encoding.decode_wire_numbers({"price": Decimal("1.2")})
+
+
 def test_wire_json_keeps_surrogate_pairs_escaped_backslashes_and_file_encodings():
     assert loads_wire_json('{"\\ud83c\\udf31":"\\\\ud800"}') == {"\U0001f331": "\\ud800"}
     assert loads_wire_json('"\\uD83C\\uDF31"'.encode()) == "\U0001f331"

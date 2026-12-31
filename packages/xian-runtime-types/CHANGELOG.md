@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- V2 wire conversion rejects Python strings containing surrogate code points
+  before JSON serialization can merge two different keys.
 - Binary wire tags require hex text. Python 3.14 could accept nested
   binary objects that failed later during JSON serialization.
 - Reinitializing a frozen set fails before changing its members or

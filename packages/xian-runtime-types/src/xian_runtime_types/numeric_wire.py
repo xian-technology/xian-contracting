@@ -1,5 +1,6 @@
 """Exact numeric interchange for the fresh-genesis VM profile."""
 
+import re
 from decimal import Decimal
 
 from .decimal import ContractingDecimal, _decimal_to_scaled, canonical_fixed
@@ -15,6 +16,7 @@ from .time import Datetime, Timedelta
 
 SAFE_INTEGER = 2**53 - 1
 MAX_INTEGER_BITS = 512
+_SURROGATE_CODE_POINT = re.compile(r"[\ud800-\udfff]")
 
 
 def _check_int(number):
@@ -94,38 +96,65 @@ def _integer(number, decoding):
     return {"__big_int__": str(number)}
 
 
-def _numbers(value, decoding, budget):
-    if isinstance(value, dict):
+def _wire_text(value):
+    # A Python string can contain surrogate code points. A pair would
+    # become a different key after JSON round-trip, a lone one is invalid.
+    if not str.isascii(value) and _SURROGATE_CODE_POINT.search(value):
+        raise ValueError("wire JSON contains a surrogate code point")
+    return value
+
+
+class _Conversion:
+    """One document shares a set normalization budget and one text policy."""
+
+    def __init__(self, *, decoding, wire):
+        self.decoding = decoding
+        self.budget = _NormalizationBudget()
+        self.wire = wire
+
+    def _object(self, value):
         tags = value.keys() & RESERVED_TAGS
         if tags:
             if len(value) != 1:
                 raise ValueError("runtime wrapper must contain a single key")
             tag = next(iter(tags))
-            decoded = _decode_tag(tag, value[tag], budget)
-            return decoded if decoding else value
-        return {key: _numbers(item, decoding, budget) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_numbers(item, decoding, budget) for item in value]
-    if isinstance(value, int) and not isinstance(value, bool):
-        return _integer(int.__int__(value), decoding)
-    if isinstance(value, float):
-        raise TypeError("binary float is not a contract number")
-    if isinstance(value, (ContractingDecimal, Decimal)):
-        if decoding:
-            raise TypeError("expected JSON decimal wrapper")
-        return {"__fixed__": canonical_fixed(value)}
-    if is_wrapper_set(value):
-        return _numbers(encode_set_value(value), decoding, budget)
-    if isinstance(value, (bytes, bytearray, Datetime, Timedelta)):
-        from .encoding import Encoder
+            decoded = _decode_tag(tag, value[tag], self.budget)
+            return decoded if self.decoding else value
+        return {self._text(key): self.convert(item) for key, item in value.items()}
 
-        return _numbers(Encoder().default(value), decoding, budget)
-    return value
+    def _text(self, value):
+        return _wire_text(value) if self.wire else value
+
+    def convert(self, value):
+        if isinstance(value, dict):
+            return self._object(value)
+        if isinstance(value, (list, tuple)):
+            return [self.convert(item) for item in value]
+        if isinstance(value, str):
+            return self._text(value)
+        if is_wrapper_set(value):
+            return self._object(encode_set_value(value))
+        if isinstance(value, (bytes, bytearray, Datetime, Timedelta)):
+            from .encoding import Encoder
+
+            return self._object(Encoder().default(value))
+        return self._scalar(value)
+
+    def _scalar(self, value):
+        if isinstance(value, int) and not isinstance(value, bool):
+            return _integer(int.__int__(value), self.decoding)
+        if isinstance(value, float):
+            raise TypeError("binary float is not a contract number")
+        if isinstance(value, (ContractingDecimal, Decimal)):
+            if self.decoding:
+                raise TypeError("expected JSON decimal wrapper")
+            return {"__fixed__": canonical_fixed(value)}
+        return value
 
 
 def _process(value, *, decoding, allow_codec_tags=True):
     _validate_serializable_value(value, allow_codec_tags=allow_codec_tags)
-    result = _numbers(value, decoding, _NormalizationBudget())
+    result = _Conversion(decoding=decoding, wire=allow_codec_tags).convert(value)
     if not decoding:
         # The reader counts the expanded JSON tree, including generated tags.
         _validate_serializable_value(result, allow_codec_tags=True)
