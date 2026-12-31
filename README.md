@@ -83,6 +83,10 @@ function that contains the contract definition. Pass fractional inputs as
   writes. Installing a missing `submission` contract commits all pending
   writes on that driver. Once `submission` exists, opening another client
   leaves pending changes for the caller to commit or roll back.
+- `driver.iter_items(prefix, key_filter=...)` merges pending changes before
+  calling the filter once per key in sorted order. A pending deletion hides
+  the key. `driver.delete_contract(name)` immediately removes the contract
+  from disk and clears its pending writes and transaction journal entries.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 

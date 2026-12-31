@@ -169,19 +169,21 @@ def test_detached_state_comes_back_and_interim_writes_are_dropped(driver):
 
 
 def test_deleting_a_contract_forgets_its_pending_writes(driver):
-    driver.set("con_a.x", 1)
-    driver.set("con_ab.x", 2)
+    driver.set("con_a.x", 1, is_txn_write=True)
+    driver.set("con_ab.x", 2, is_txn_write=True)
+    driver.set("con_a.h:key", None, is_txn_write=True)
 
     driver.delete_contract("con_a")
 
     assert driver.pending_items() == [("con_ab.x", 2)]
+    assert driver.snapshot_state()["transaction_writes"] == {"con_ab.x": 2}
 
 
 def test_failed_contract_delete_preserves_the_pending_block(driver, monkeypatch):
     driver.set("con_a.x", 1)
     driver.commit()
-    driver.set("con_a.x", 2)
-    driver.set("con_ab.y", 3)
+    driver.set("con_a.x", 2, is_txn_write=True)
+    driver.set("con_ab.y", 3, is_txn_write=True)
     before = driver.snapshot_state()
 
     def failed_delete(prefix):

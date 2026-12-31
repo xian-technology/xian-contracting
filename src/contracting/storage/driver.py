@@ -478,6 +478,9 @@ class Driver:
         prefix = f"{name}{INDEX_SEPARATOR}"
         self._store.delete_prefix(prefix)
         self._pending.forget_prefix(prefix)
+        for key in list(self.transaction_writes):
+            if key.startswith(prefix):
+                del self.transaction_writes[key]
 
     def get_contract_files(self):
         contracts = set()

@@ -33,6 +33,28 @@ def test_driver_merges_disk_cache_and_pending_in_key_order(tmp_path):
         assert driver.get("con.h:a") == ["a"]
 
 
+def test_key_filter_skips_the_first_visible_key_without_revisiting_its_disk_value(tmp_path):
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set("con.h:a", "old")
+        driver.set("con.h:b", "removed")
+        driver.set("con.h:d", "kept")
+        driver.commit()
+        driver.set("con.h:a", "new")
+        driver.delete("con.h:b")
+        driver.set("con.h:c", "added")
+        visited = []
+
+        def skip_first(key):
+            visited.append(key)
+            return len(visited) > 1
+
+        assert list(driver.iter_items("con.h:", key_filter=skip_first)) == [
+            ("con.h:c", "added"),
+            ("con.h:d", "kept"),
+        ]
+        assert visited == ["con.h:a", "con.h:c", "con.h:d"]
+
+
 def test_scan_only_decodes_visible_values_and_still_reports_visible_corruption(tmp_path):
     with Driver(storage_home=tmp_path) as driver:
         bad = b'{"__fixed__":"1.50"}'

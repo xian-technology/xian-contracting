@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local storage scans apply key filters once in merged order, so a filter
+  that skips a pending write cannot expose its older value on disk.
+- A successful `Driver.delete_contract` removes the deleted contract's
+  pending transaction journal entries from subsequent snapshots.
 - Python decimal formatting matches the VM's locale-independent `n`
   presentation and its width, precision and UTF-8 byte limits.
 - Local V2 hash reads and writes match the VM when a `bytes` or

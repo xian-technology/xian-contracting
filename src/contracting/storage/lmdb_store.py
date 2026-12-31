@@ -161,14 +161,11 @@ class LMDBStore:
         entries = self._require_open().iter_items(prefix.encode("utf-8"))
         try:
             stored = ((key.decode("utf-8"), raw) for key, raw in entries)
-            if key_filter is not None:
-                stored = ((key, raw) for key, raw in stored if key_filter(key))
-                if overlay:
-                    overlay = {key: raw for key, raw in overlay.items() if key_filter(key)}
             if overlay:
                 stored = iter_overlay_items(overlay, stored, prefix)
             for key, raw in stored:
-                yield key, decode(raw, vm_profile=self.vm_profile)
+                if key_filter is None or key_filter(key):
+                    yield key, decode(raw, vm_profile=self.vm_profile)
         finally:
             entries.close()
 
