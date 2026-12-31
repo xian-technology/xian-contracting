@@ -95,6 +95,9 @@ function that contains the contract definition. Pass fractional inputs as
   that argument instead.
 - A local `Hash` rejects slices in any key position. Use `ledger.all()`
   to read all values or `ledger.all(account)` to read a prefix.
+- Local `Variable` and `Hash` objects capture their defaults at declaration.
+  Each missing read gets its own copy, including collections inside tuples.
+  To keep a change, call `variable.set(value)` or assign `ledger[key] = value`.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 

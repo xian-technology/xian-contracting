@@ -89,6 +89,18 @@ class TestVariable(ORMTestCase):
         second = v.get()
         self.assertEqual(second, {"a": []})
 
+    def test_default_is_captured_when_declared(self):
+        initial = {"members": []}
+        v = Variable("stustu", "cfg", driver=self.driver, default_value=initial)
+        initial["members"].append("late")
+        self.assertEqual(v.get(), {"members": []})
+
+    def test_preview_cannot_change_a_tuple_default(self):
+        v = Variable("stustu", "cfg", driver=self.driver, default_value=([], {}))
+        with self.driver.discarding_changes():
+            v.get()[0].append("preview")
+        self.assertEqual(v.get(), ([], {}))
+
     def test_stored_mutable_value_is_copied_on_get(self):
         contract = "stustu"
         name = "cfg"
@@ -437,6 +449,19 @@ class TestHash(ORMTestCase):
         # The whole storage key "blah.scoob:<key>" is 511 bytes.
         h["a" * 500] = 1
         self.assertEqual(h["a" * 500], 1)
+
+    def test_missing_keys_do_not_share_nested_defaults(self):
+        h = Hash("stustu", "cfg", driver=self.driver, default_value=({}, []))
+        h["alice"][0]["active"] = True
+        self.assertEqual(h["bob"], ({}, []))
+        self.assertEqual(h["alice"], ({}, []))
+
+    def test_set_default_is_captured_and_copied_on_read(self):
+        initial = {"public"}
+        h = Hash("stustu", "roles", driver=self.driver, default_value=initial)
+        initial.add("admin")
+        h["alice"].add("owner")
+        self.assertEqual(h["bob"], {"public"})
 
     def test_getitem_returns_default_value_if_none(self):
         contract = "blah"

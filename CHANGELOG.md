@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local `Variable` and `Hash` defaults retain their declared values after
+  callers mutate the original collection or a missing key's result.
 - Local `Hash` access rejects single slices as well as slices in
   multidimensional keys. A slice can no longer overwrite a string key
   such as `"slice(None, None, None)"`.

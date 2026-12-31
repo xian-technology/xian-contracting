@@ -22,7 +22,8 @@ EVENT_ALLOWED_TYPES = (
 
 
 def _copy_mutable(value):
-    if isinstance(value, (list, dict, bytearray, ContractingSet)):
+    # A tuple can contain mutable values such as a list of members.
+    if isinstance(value, (list, dict, tuple, set, bytearray, ContractingSet)):
         return deepcopy(value)
     return value
 
@@ -67,7 +68,7 @@ class Variable(Datum):
         if isinstance(t, type):
             self._type = t
 
-        self._default_value = default_value
+        self._default_value = _copy_mutable(default_value)
 
         resolved_driver = driver or Driver()
         super().__init__(contract, name, driver=resolved_driver)
@@ -197,7 +198,7 @@ class Hash(Datum):
         resolved_driver = driver or Driver()
         super().__init__(contract, name, driver=resolved_driver)
         self._delimiter = constants.DELIMITER
-        self._default_value = default_value
+        self._default_value = _copy_mutable(default_value)
 
     def _set(self, key, value):
         _require_receiver(self, Hash, write=True)
@@ -213,11 +214,7 @@ class Hash(Datum):
 
         if isinstance(value, float | ContractingDecimal):
             return ContractingDecimal(str(value))
-        # Return a defensive copy for mutable structures to prevent in-place
-        # mutations from affecting cached objects in the driver.
-        if isinstance(value, (list, dict, bytearray, ContractingSet)):
-            return deepcopy(value)
-        return value
+        return _copy_mutable(value)
 
     def _validate_key(self, key):
         parts = key if isinstance(key, tuple) else (key,)
