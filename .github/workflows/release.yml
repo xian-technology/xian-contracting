@@ -147,7 +147,7 @@ jobs:
 
       - name: Check the release
         id: notes
-        uses: xian-technology/xian-meta/.github/actions/check-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@ad0b80b8e25941ae7380df3da9752b83a325aa83 # main
         with:
           tag: ${{ env.RELEASE_TAG }}
           file: ${{ steps.resolve.outputs.changelog }}
@@ -466,7 +466,7 @@ jobs:
           merge-multiple: true
 
       - name: Verify built version matches tag
-        uses: xian-technology/xian-meta/.github/actions/check-dist@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
+        uses: xian-technology/xian-meta/.github/actions/check-dist@ad0b80b8e25941ae7380df3da9752b83a325aa83 # main
         with:
           tag: ${{ env.RELEASE_TAG }}
           name: ${{ needs.release-context.outputs.project_name }}
@@ -525,7 +525,7 @@ jobs:
           path: release-dist-npm
 
       - name: Publish package to npm
-        uses: xian-technology/xian-meta/.github/actions/publish-npm@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
+        uses: xian-technology/xian-meta/.github/actions/publish-npm@ad0b80b8e25941ae7380df3da9752b83a325aa83 # main
         with:
           tag: ${{ env.RELEASE_TAG }}
           directory: release-dist-npm
@@ -562,7 +562,7 @@ jobs:
           path: dist
 
       - name: Create GitHub release
-        uses: xian-technology/xian-meta/.github/actions/github-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
+        uses: xian-technology/xian-meta/.github/actions/github-release@ad0b80b8e25941ae7380df3da9752b83a325aa83 # main
         with:
           tag: ${{ env.RELEASE_TAG }}
           name: ${{ needs.release-context.outputs.project_name }}
