@@ -124,6 +124,14 @@ def test_mixed_arithmetic_checks_the_integer_operand_and_final_decimal():
         cd(1) + 10**61
 
 
+def test_decimal_arithmetic_requires_numbers_even_when_explicit_conversion_is_possible():
+    amount = cd("1.5")
+    assert amount + cd("2.5") == amount + Decimal("2.5") == 4
+    for other in ("2.5", (0, (2, 5), -1), True):
+        with pytest.raises(TypeError, match="expected an int or decimal"):
+            _ = amount + other
+
+
 def test_results_outside_the_range_name_the_scaled_result():
     with pytest.raises(
         DecimalOverflowError, match="Value scaled integer 1" + "0" * 91 + " exceeds"

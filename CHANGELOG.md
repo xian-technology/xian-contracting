@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python `ContractingDecimal` arithmetic rejects text and digit sequences
+  that a V2 contract would refuse as operands. Convert decimal strings
+  explicitly before using them in calculations.
 - Local `Variable` and `Hash` defaults retain their declared values after
   callers mutate the original collection or a missing key's result.
 - Local `Hash` access rejects single slices as well as slices in

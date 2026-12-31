@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- `ContractingDecimal` arithmetic rejects text and digit sequences in
+  either operand position, matching the V2 VM. Explicit conversion from
+  a decimal string remains supported.
 - Adding one member to a decoded V2 set no longer compares every existing
   pair again. Historical wrapper equality remains unchanged.
 - Mixed decimal arithmetic accepts the full V2 integer range when the

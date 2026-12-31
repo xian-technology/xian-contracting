@@ -184,13 +184,21 @@ def _comparison(compare, bool_answer=None):
     return method
 
 
+def _operand_scaled(value) -> int:
+    # Decimal's constructor also parses text and digit tuples. Arithmetic
+    # accepts numbers only, including the SDK's existing float conversions.
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, ContractingDecimal)):
+        raise TypeError("expected an int or decimal")
+    return _to_scaled(value, integer_limit=_MAX_INTEGER)
+
+
 def _arithmetic(name, operation):
     def forward(self, other):
-        right = _to_scaled(other, integer_limit=_MAX_INTEGER)
+        right = _operand_scaled(other)
         return type(self)._from_scaled(operation(self._scaled, right))
 
     def reflected(self, other):
-        left = _to_scaled(other, integer_limit=_MAX_INTEGER)
+        left = _operand_scaled(other)
         return type(self)._from_scaled(operation(left, self._scaled))
 
     for method, dunder in ((forward, f"__{name}__"), (reflected, f"__r{name}__")):

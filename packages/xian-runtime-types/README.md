@@ -65,6 +65,8 @@ oversized results raise `ValueError`.
 Mixed arithmetic keeps integers up to 512 bits until the operation finishes.
 For example, `10**61 - ContractingDecimal(1)` fits and returns a decimal.
 Constructing `ContractingDecimal(10**61)` still raises `DecimalOverflowError`.
+Convert text explicitly before calculating, as in `amount + ContractingDecimal("2.5")`.
+Arithmetic operators reject strings and digit sequences in either position.
 When converting a Python decimal to this type, only digits on the 30-place
 grid contribute to the value. Use `canonical_fixed` to require exact input.
 

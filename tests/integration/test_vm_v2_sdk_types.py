@@ -5,6 +5,7 @@ contract and in Python on the SDK types and requires identical results
 (values, types and text).
 """
 
+import operator
 import random
 
 import pytest
@@ -121,6 +122,28 @@ def probe(n: int, largest: int):
     ]
     for mine, theirs in zip(expected, result.result, strict=True):
         assert _same(mine, theirs)
+
+
+@pytest.mark.parametrize(
+    ("sign", "operation"),
+    [("+", operator.add), ("-", operator.sub), ("*", operator.mul), ("/", operator.truediv)],
+)
+@pytest.mark.parametrize("reflected", [False, True])
+@pytest.mark.parametrize("value", ["2.5", [0, [2, 3], 0]])
+def test_decimal_arithmetic_does_not_parse_nonnumeric_operands(sign, operation, reflected, value):
+    left, right = ("x", "amount") if reflected else ("amount", "x")
+    source = f"""@export
+def probe(x: Any):
+    amount = decimal("1.5")
+    return {left} {sign} {right}
+"""
+    result = call(source, kwargs={"x": value})
+    assert result.status_code == 1
+    assert "expected an int or decimal" in str(result.result)
+    amount = ContractingDecimal("1.5")
+    operands = (value, amount) if reflected else (amount, value)
+    with pytest.raises(TypeError, match="expected an int or decimal"):
+        operation(*operands)
 
 
 def _time_cases():
