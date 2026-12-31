@@ -435,13 +435,14 @@ class LogEvent(Datum):
             assert arg in self._params, f"Unexpected argument {arg} in the data dictionary."
 
         # Check for missing and type-mismatched arguments
-        for arg in self._params:
+        data_indexed, data = {}, {}
+        for arg, param in self._params.items():
             assert arg in event_data, f"Argument {arg} is missing from the data dictionary."
 
             # Check the type of the argument
-            assert isinstance(event_data[arg], self._params[arg]["type"]), (
+            assert isinstance(event_data[arg], param["type"]), (
                 f"Argument {arg} is the wrong type! "
-                f"Expected {self._params[arg]['type']}, got {type(event_data[arg])}."
+                f"Expected {param['type']}, got {type(event_data[arg])}."
             )
 
             # Check the size of the argument
@@ -449,22 +450,16 @@ class LogEvent(Datum):
             assert value_size <= 1024, (
                 f"Argument {arg} is too large ({value_size} bytes). Max is 1024 bytes."
             )
+            target = data_indexed if param["idx"] else data
+            target[arg] = event_data[arg]
 
         event = {
             "contract": self._contract,
             "event": self._event,
             "signer": None,
             "caller": None,
-            "data_indexed": {
-                arg: _copy_mutable(event_data[arg])
-                for arg in self._params
-                if self._params[arg].get("idx", False)
-            },
-            "data": {
-                arg: _copy_mutable(event_data[arg])
-                for arg in self._params
-                if not self._params[arg].get("idx", False)
-            },
+            "data_indexed": data_indexed,
+            "data": data,
         }
 
         self._driver.set_event(event)

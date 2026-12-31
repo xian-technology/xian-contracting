@@ -259,7 +259,8 @@ class Driver:
             stored = stored_value_bytes(value)
             return stored, self._decode(key, stored)
         journal_value = _legacy_storage_value(value)
-        return self._stored_v1(journal_value), journal_value
+        # Preserve archival Python types without retaining the caller's containers.
+        return self._stored_v1(journal_value), deepcopy(journal_value)
 
     def _stage_transaction_writes(self, items: list[tuple[str, object]]) -> None:
         # Prepare every value and its journal entry before changing either view.
@@ -502,7 +503,7 @@ class Driver:
         self._store.flush()
 
     def set_event(self, event):
-        self.log_events.append(event)
+        self.log_events.append(deepcopy(event))
 
     @_outside_discarding_scope
     def flush_full(self):

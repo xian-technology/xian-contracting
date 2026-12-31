@@ -51,6 +51,31 @@ def test_transaction_writes_use_the_same_native_values_as_pending_state(driver):
     assert driver.transaction_writes[key] == driver.get(key) == Datetime(2026, 1, 2, 3, 4, 5, 6)
 
 
+@pytest.mark.parametrize("profile", ["xian_vm_v1", "xian_vm_v2"])
+def test_reusing_an_input_cannot_change_a_transaction_snapshot(tmp_path, profile):
+    with Driver(storage_home=tmp_path, vm_profile=profile) as driver:
+        key = "con_a.members"
+        members = {"active": ["alice"]}
+        driver.set(key, members, is_txn_write=True)
+        members["active"].append("bob")
+
+        snapshot = driver.snapshot_state()
+        driver.rollback()
+        driver.restore_state(snapshot)
+        assert driver.transaction_writes[key] == driver.get(key) == {"active": ["alice"]}
+
+
+def test_reusing_an_event_in_a_preview_cannot_change_the_original(driver):
+    event = {"event": "Note", "data": {"payload": bytearray(b"kept")}}
+    driver.set_event(event)
+    before = driver.snapshot_state()
+    with driver.discarding_changes():
+        event["data"]["payload"].extend(b"-preview")
+        driver.set_event(event)
+        assert driver.log_events[-1]["data"]["payload"] == b"kept-preview"
+    assert driver.snapshot_state() == before
+
+
 @pytest.mark.parametrize(
     ("duration", "seconds"),
     [

@@ -89,6 +89,8 @@ function that contains the contract definition. Pass fractional inputs as
   from disk and clears its pending writes and transaction journal entries.
 - If `driver.restore_state()` or `driver.attach_pending_state()` raises
   because a saved block is incomplete, the current block remains intact.
+- A driver records event data and transaction writes at the time of the
+  call. Reusing the input for a preview leaves earlier records intact.
 - Pass `now=...` on a proxy call to override the client's clock for that
   call. A time supplied in the call's `environment` takes precedence.
   If the export declares a parameter named `now`, the keyword supplies

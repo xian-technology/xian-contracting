@@ -1092,6 +1092,16 @@ class TestLogEvent(ORMTestCase):
         self.assertEqual(self.driver.log_events[-2]["event"], "Transfer")
         self.assertEqual(self.driver.log_events[-1]["event"], "Transfer")
 
+    def test_event_keeps_indexed_and_regular_data_after_inputs_change(self):
+        note = LogEvent("Note", {"key": indexed(bytearray), "data": bytearray}, driver=self.driver)
+        key, data = bytearray(b"key"), bytearray(b"note")
+        note({"key": key, "data": data})
+        key.clear()
+        data.clear()
+        event = self.driver.log_events[-1]
+        self.assertEqual(event["data_indexed"], {"key": b"key"})
+        self.assertEqual(event["data"], {"data": b"note"})
+
     def test_write_event_missing_argument(self):
         with self.assertRaisesRegex(
             AssertionError,

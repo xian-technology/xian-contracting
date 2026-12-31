@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Reusing mutable inputs during a local preview no longer changes earlier
+  driver events or the V1 archival transaction journal. Stored bytes are
+  unchanged.
 - Python `ContractingDecimal` arithmetic rejects text and digit sequences
   that a V2 contract would refuse as operands. Convert decimal strings
   explicitly before using them in calculations.
