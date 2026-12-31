@@ -334,11 +334,14 @@ class ContractingClient:
         )
 
         func_def_body = closure_tree.body[0]
-        # Preserve original literal digits when the caller submits a Python function.
-        first = func_def_body.body[0]
-        decorators = getattr(first, "decorator_list", [])
-        start = min([first.lineno, *(d.lineno for d in decorators)]) - 1
-        return _dedent_source(closure_code, start_line=start), func_def_body.name
+        # A decorator's AST position points to the expression, which can be
+        # several lines after the @. Keep the whole suite and its literal text.
+        tokens = tokenize.generate_tokens(StringIO(closure_code).readline)
+        first_line = next(
+            (token.start[0] for token in tokens if token.type == tokenize.INDENT),
+            func_def_body.body[0].lineno,
+        )
+        return _dedent_source(closure_code, start_line=first_line - 1), func_def_body.name
 
     def _source_and_name(self, f, name=None, *, allow_unnamed=False):
         if isinstance(f, FunctionType):

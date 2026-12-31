@@ -456,6 +456,25 @@ def test_client_checks_function_imports_against_inferred_deployment_name(tmp_pat
         assert client.get_contract_proxy("con_renamed").value() == 7
 
 
+def test_client_keeps_the_start_of_a_multiline_decorator(tmp_path):
+    # fmt: off
+    def con_wrapped():
+        @(
+            export
+        )
+        def answer():
+            return 9007199254740993
+    # fmt: on
+
+    source = "@(\n    export\n)\ndef answer():\n    return 9007199254740993\n"
+    with ContractingClient(storage_home=tmp_path) as client:
+        assert client.lint(source) is None
+        assert client.lint(con_wrapped) is None
+        assert client.compile(con_wrapped) == client.compile(source)
+        client.submit(con_wrapped)
+        assert client.get_contract_proxy("con_wrapped").answer() == 9007199254740993
+
+
 def test_native_client_compiles_and_lints_function_source(tmp_path):
     with ContractingClient(storage_home=tmp_path) as client:
         def con_function_source():

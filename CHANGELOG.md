@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local lint, compilation and deployment keep the opening `@` when a
+  contract function starts with a multiline decorator.
 - Replacing a contract through `Driver.set_contract` removes stale source
   or IR when the new deployment provides only one artifact.
 - A failed `Driver.delete_contract` leaves pending writes intact for retry.
