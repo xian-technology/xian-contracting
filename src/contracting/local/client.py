@@ -372,6 +372,8 @@ class ContractingClient:
 
     def build_contract_artifacts(self, f, *, name=None):
         f, name = self._source_and_name(f, name)
+        if not is_safe_contract_name(name):
+            raise ValueError(f"Invalid contract name {name!r} for deployment.")
         return build_contract_artifacts(
             module_name=name,
             source=f,

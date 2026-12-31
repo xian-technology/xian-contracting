@@ -456,6 +456,31 @@ def test_client_checks_function_imports_against_inferred_deployment_name(tmp_pat
         assert client.get_contract_proxy("con_renamed").value() == 7
 
 
+@pytest.mark.parametrize("name", ["Con_token", "a" * 65, "token:v2", "__main__", "con_é"])
+def test_client_refuses_artifacts_for_an_undeployable_name(tmp_path, name):
+    source = "@export\ndef read():\n    return 17"
+    with ContractingClient(storage_home=tmp_path) as client:
+        with pytest.raises(AssertionError, match="Contract name"):
+            client.submit(source, name=name)
+        with pytest.raises(ValueError, match="Invalid contract name"):
+            client.build_contract_artifacts(source, name=name)
+
+
+def test_client_checks_the_deployment_name_after_overriding_the_function_name(tmp_path):
+    def Token():
+        @export
+        def read():
+            return 17
+
+    with ContractingClient(storage_home=tmp_path) as client:
+        with pytest.raises(ValueError, match="Invalid contract name"):
+            client.build_contract_artifacts(Token)
+        name = "a" * 64
+        assert client.build_contract_artifacts(Token, name=name)["module_name"] == name
+        client.submit(Token, name=name)
+        assert client.get_contract_proxy(name).read() == 17
+
+
 def test_client_keeps_the_start_of_a_multiline_decorator(tmp_path):
     # fmt: off
     def con_wrapped():

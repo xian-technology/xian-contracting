@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- `ContractingClient.build_contract_artifacts()` rejects deployment names
+  that the native VM cannot accept, including inferred function names.
 - Local lint, compilation and deployment keep the opening `@` when a
   contract function starts with a multiline decorator.
 - Replacing a contract through `Driver.set_contract` removes stale source
