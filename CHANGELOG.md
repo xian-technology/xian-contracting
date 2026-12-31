@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python `ContractingSet.add` avoids repeating all pairwise comparisons
+  for existing members of a V2 set.
 - A local proxy call's `now` option overrides an inherited client clock
   without replacing other settings or affecting later calls.
 - Restoring or reattaching an incomplete driver snapshot no longer

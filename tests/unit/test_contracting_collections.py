@@ -162,6 +162,30 @@ def test_frozen_members_added_locally_to_a_v2_result_keep_their_types():
     assert len(result) == 3
 
 
+def test_adding_a_label_to_a_v2_result_does_not_compare_every_existing_pair():
+    class Label(str):
+        comparisons = 0
+
+        def __eq__(self, other):
+            Label.comparisons += 1
+            return super().__eq__(other)
+
+    labels = [Label(f"label-{number:02}") for number in range(64)]
+    result = decode(encode(ContractingSet())).union(labels)
+    Label.comparisons = 0
+    result.add(Label("first"))
+    assert Label.comparisons <= 4 * len(result)
+    assert list(result) == ["first", *labels]
+
+
+def test_a_v2_add_can_replace_an_equal_decimal_with_an_integer_in_order():
+    result = decode(encode(ContractingSet([5, ContractingDecimal("2"), True])))
+    result.add(2)
+    result.add(ContractingDecimal("5"))
+    result.add(1)
+    assert encode(result) == encode(decode(encode(ContractingSet())).union([True, 1, 2, 5]))
+
+
 def test_raw_decimal_special_keys_use_numeric_payload_order_and_identity():
     from decimal import Decimal
 

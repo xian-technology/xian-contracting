@@ -47,6 +47,8 @@ equality. Wrapping a V2 result directly also preserves that rule. A local
 wrapper constructed from an ordinary Python iterable uses the historical
 equality rules and can already have merged `True` with `1`. To keep both,
 add them to a V2 result separately or pass them together to its `union`.
+Adding a member to a V2 result compares it against the current members
+without repeating all previous pair comparisons.
 
 For off-chain contract arguments, construct Python `int` and `decimal.Decimal`
 values from integers or strings and pass them through the current codecs.

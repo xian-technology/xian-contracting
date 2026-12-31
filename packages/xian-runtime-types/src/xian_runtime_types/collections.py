@@ -90,8 +90,8 @@ def _raw_decimal_key(value):
     return (11, nan, value)
 
 
-def _normalize_set_items(iterable: Iterable, equals=_values_equal):
-    normalized: list[tuple[object, tuple]] = []
+def _normalize_set_items(iterable: Iterable, equals=_values_equal, *, members=()):
+    normalized = [(value, _canonical_key(value)) for value in members]
     for value in iterable:
         key = _canonical_key(value)
         for index, (existing, existing_key) in enumerate(normalized):
@@ -290,7 +290,12 @@ class ContractingSet(_ContractingSetBase):
 
     def add(self, value):
         _require_mutable_set(self)
-        self._values = _normalize_set_items([*self._values, value], self._equals)
+        if self._exact_numbers:
+            # V2 members are already distinct. Compare only the new member.
+            self._values = _normalize_set_items((value,), self._equals, members=self._values)
+        else:
+            # Historical equality can merge bools and ints but not bools and decimals.
+            self._values = _normalize_set_items((*self._values, value))
 
     def remove(self, value):
         _require_mutable_set(self)

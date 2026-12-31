@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Adding one member to a decoded V2 set no longer compares every existing
+  pair again. Historical wrapper equality remains unchanged.
 - Mixed decimal arithmetic accepts the full V2 integer range when the
   result fits. Long decimal inputs no longer depend on Python's integer
   string conversion limit.
