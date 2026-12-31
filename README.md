@@ -91,6 +91,10 @@ function that contains the contract definition. Pass fractional inputs as
   because a saved block is incomplete, the current block remains intact.
 - A driver records event data and transaction writes at the time of the
   call. Reusing the input for a preview leaves earlier records intact.
+- To preview several calls, use `with client.raw_driver.discarding_changes():`.
+  Each local call sees earlier successful writes in the preview. Leaving
+  the block restores the pending state, even if a call raises. Keep commits
+  outside the block and use only one preview scope at a time.
 - Pass `now=...` on a proxy call to override the client's clock for that
   call. A time supplied in the call's `environment` takes precedence.
   If the export declares a parameter named `now`, the keyword supplies

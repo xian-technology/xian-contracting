@@ -365,8 +365,14 @@ impl BlockExecutor {
         let rate = self.chi_rate()?;
         // Admission takes only 64-hex senders: the key is always storable.
         let balance_key = format!("currency.balances:{}", tx.sender);
-        let execution =
-            self.discarding(|| self.execute_in_scope(tx, rate.as_ref(), &balance_key))?;
+        // Only a fee reservation writes to the overlay before settlement.
+        // Fee-free calls can therefore run inside a driver's preview scope.
+        let run = || self.execute_before_settlement(tx, rate.as_ref(), &balance_key);
+        let execution = if rate.is_some() {
+            self.discarding(run)?
+        } else {
+            run()?
+        };
         let mut execution = self.charge_failure(self.validated(execution, tx), tx);
         // The governed floor earns normal rewards. Only the remaining
         // unused reservation is subject to the capacity charge.
@@ -416,8 +422,8 @@ impl BlockExecutor {
         execution
     }
 
-    /// Reservation, preparation and VM execution, inside the discarding scope.
-    fn execute_in_scope(
+    /// Optional reservation, preparation and VM execution.
+    fn execute_before_settlement(
         &self,
         tx: &PreparedTx,
         rate: Option<&BigInt>,

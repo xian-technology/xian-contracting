@@ -10,6 +10,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- A fee-free call can run in a driver's preview without trying to open a
+  second undo scope. Paid calls still reserve the sender's budget in their
+  own scope.
 - Hash scans skip stored `null` entries that the state root excludes. Such
   entries in imported storage can no longer change the chi cost of a scan.
 - A complete storage key must contain at least one byte. The driver and

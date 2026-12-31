@@ -464,6 +464,9 @@ The crate ships a small PyO3/maturin surface for integration work:
   rules over any `BlockState` (pass `overlay.snapshot()` to drop the
   effects); the simulator, contract views, genesis deploys and the local
   `ContractingClient` use it
+- Fee-free calls can share a driver's open preview scope. A call that
+  charges fees needs its own scope for the temporary reservation. Run
+  paid simulations on a separate overlay.
 - `LmdbEnvironment`, `BlockState`, `StateRootTree`, `state_root_leaf_hash`,
   `stored_value_bytes(value)`
 - `validated_chi_rate(value)`: the chain chi rate rule (a positive integer

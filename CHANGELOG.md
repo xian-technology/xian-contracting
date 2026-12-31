@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local contract calls can run inside `driver.discarding_changes()`,
+  including metered calls and calls into another contract.
 - Reusing mutable inputs during a local preview no longer changes earlier
   driver events or the V1 archival transaction journal. Stored bytes are
   unchanged.
