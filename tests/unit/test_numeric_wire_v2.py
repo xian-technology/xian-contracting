@@ -143,6 +143,7 @@ def test_unqualified_wire_apis_select_the_current_numeric_profile():
         == '{"__big_int__":"9007199254740992"}'
     )
     assert json.loads(json.dumps({"amount": amount}, cls=encoding.Encoder)) == {"amount": tagged}
+
     class IntegerSubclass(int):
         pass
 
@@ -159,6 +160,29 @@ def test_unqualified_wire_apis_select_the_current_numeric_profile():
     with pytest.raises(TypeError):
         encoding.encode_wire(1.5)
     assert encoding.encode_wire(amount, vm_profile="xian_vm_v1") == str(amount)
+
+
+@pytest.mark.parametrize("tag", ["__bytes__", "__bytearray__"])
+@pytest.mark.parametrize("payload", [b"01", bytearray(b"ff")])
+def test_v2_binary_tags_require_hex_text_even_when_fromhex_accepts_bytes(tag, payload):
+    from xian_runtime_types import encoding
+
+    tree = {"kwargs": [{tag: payload}]}
+    for convert in (encoding.normalize_wire_numbers, encoding.decode_wire_numbers):
+        with pytest.raises(ValueError, match="hex text"):
+            convert(tree)
+
+
+@pytest.mark.parametrize(("tag", "kind"), [("__bytes__", bytes), ("__bytearray__", bytearray)])
+def test_v2_typed_binary_values_and_text_tags_round_trip(tag, kind):
+    from xian_runtime_types import encoding
+
+    value = kind(b"\x00\xff")
+    tree = encoding.normalize_wire_numbers([value, {tag: "00 FF"}])
+    assert tree == [{tag: "00ff"}, {tag: "00 FF"}]
+    restored = decode(json.dumps(tree))
+    assert restored == [value, value]
+    assert all(type(item) is kind for item in restored)
 
 
 DELTA_SPELLINGS_NEVER_WRITTEN = [
@@ -213,6 +237,19 @@ def test_v2_delta_and_time_accept_integer_arrays_of_their_arity():
     assert encoding.decode_wire_numbers({"__time__": (2024, 1, 1, 1, 2, 3, 4)}) == Datetime(
         2024, 1, 1, 1, 2, 3, 4
     )
+
+
+def test_v2_delta_checks_each_component_before_combining_days_and_seconds():
+    from xian_runtime_types import encoding
+    from xian_runtime_types.time import Timedelta
+
+    seconds = 2**53 - 1
+    days, remainder = divmod(seconds, 86400)
+    assert encoding.decode_wire_numbers({"__delta__": [-days, seconds]}) == Timedelta(
+        seconds=remainder
+    )
+    with pytest.raises(ValueError):
+        encoding.decode_wire_numbers({"__delta__": [-days, seconds + 1]})
 
 
 @pytest.mark.parametrize(

@@ -160,6 +160,8 @@ Use `encode_wire(value)` for transaction kwargs, envelopes and genesis/config
 documents that may already contain canonical codec tags. A tagged value must
 use the complete representation for its type. The default V2 decoder rejects
 malformed wrappers, alternate numeric spellings and extra sibling keys.
+Pass Python `bytes` or `bytearray` directly to encode binary arguments. If you
+provide a `__bytes__` or `__bytearray__` tag yourself, its value must be hex text.
 
 Use `encode(value)`, `Encoder` or `validate_persistent_value` when working
 with typed storage and effect values. They reject ordinary dictionaries that

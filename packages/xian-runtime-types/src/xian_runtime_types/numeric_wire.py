@@ -45,6 +45,8 @@ def _array_payload(tag, payload, lengths):
     """The integer array of a time or delta wrapper; a tuple is the array JSON writes."""
     if not isinstance(payload, (list, tuple)) or len(payload) not in lengths:
         raise ValueError(f"invalid {tag} payload")
+    if not all(type(x) is int and abs(x) <= SAFE_INTEGER for x in payload):
+        raise ValueError("invalid numeric value in runtime wrapper")
     return payload
 
 
@@ -59,21 +61,14 @@ def _delta_payload(payload):
     return Timedelta(days=days, seconds=seconds)
 
 
-_LISTED_PAYLOADS = {
-    "__time__": _time_payload,
-    "__delta__": _delta_payload,
-    "__bytes__": bytes.fromhex,
-    "__bytearray__": bytearray.fromhex,
-}
+_BINARY_PAYLOADS = {"__bytes__": bytes.fromhex, "__bytearray__": bytearray.fromhex}
 
 
-def _listed_payload(tag, payload):
-    """The remaining reserved tags; an array payload holds safe integers only."""
-    if isinstance(payload, (list, tuple)) and not all(
-        type(x) is int and abs(x) <= SAFE_INTEGER for x in payload
-    ):
-        raise ValueError("invalid numeric value in runtime wrapper")
-    return _LISTED_PAYLOADS[tag](payload)
+def _binary_payload(tag, payload):
+    # Python 3.14 also accepts bytes in fromhex, but a JSON tag holds text.
+    if not isinstance(payload, str):
+        raise ValueError(f"{tag} requires hex text")
+    return _BINARY_PAYLOADS[tag](payload)
 
 
 def _decode_tag(tag, payload, budget):
@@ -83,7 +78,11 @@ def _decode_tag(tag, payload, budget):
         return _tagged_integer(payload)
     if tag in ("__set__", "__frozenset__"):
         return decode_set_value(tag, payload, _normalization=budget)
-    return _listed_payload(tag, payload)
+    if tag == "__time__":
+        return _time_payload(payload)
+    if tag == "__delta__":
+        return _delta_payload(payload)
+    return _binary_payload(tag, payload)
 
 
 def _integer(number, decoding):

@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python wire validation rejects binary tag payloads that cannot be
+  serialized as JSON. Plain `bytes` and `bytearray` remain valid arguments.
 - `ContractingClient.build_contract_artifacts()` rejects deployment names
   that the native VM cannot accept, including inferred function names.
 - Local lint, compilation and deployment keep the opening `@` when a

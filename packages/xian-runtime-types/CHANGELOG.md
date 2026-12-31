@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Binary wire tags require hex text. Python 3.14 could accept nested
+  binary objects that failed later during JSON serialization.
 - Reinitializing a frozen set fails before changing its members or
   invalidating an existing dictionary key.
 - Comparing, copying or combining sets returned by V2 with local set
