@@ -1,6 +1,5 @@
 """Exact numeric interchange for the fresh-genesis VM profile."""
 
-import re
 from decimal import Decimal
 
 from .decimal import ContractingDecimal, _decimal_to_scaled, canonical_fixed
@@ -16,7 +15,6 @@ from .time import Datetime, Timedelta
 
 SAFE_INTEGER = 2**53 - 1
 MAX_INTEGER_BITS = 512
-_SURROGATE_CODE_POINT = re.compile(r"[\ud800-\udfff]")
 
 
 def _check_int(number):
@@ -99,8 +97,11 @@ def _integer(number, decoding):
 def _wire_text(value):
     # A Python string can contain surrogate code points. A pair would
     # become a different key after JSON round-trip, a lone one is invalid.
-    if not str.isascii(value) and _SURROGATE_CODE_POINT.search(value):
-        raise ValueError("wire JSON contains a surrogate code point")
+    if not str.isascii(value):
+        try:
+            str.encode(value)
+        except UnicodeEncodeError:
+            raise ValueError("wire JSON contains a surrogate code point") from None
     return value
 
 
