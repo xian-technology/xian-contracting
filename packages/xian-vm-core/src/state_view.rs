@@ -506,6 +506,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_prefix_scan_does_not_read_the_rest_of_the_store() {
+        struct Store;
+        impl CommittedStore for Store {
+            fn read(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>)) -> Result<(), String> {
+                unreachable!("only a scan is expected")
+            }
+
+            fn scan_from(
+                &self,
+                start: &[u8],
+                visit: &mut dyn FnMut(&[u8], &[u8]) -> Result<bool, String>,
+            ) -> Result<(), String> {
+                assert_eq!(start, b"h:");
+                if visit(b"h:a", b"1")? && visit(b"i:a", b"2")? {
+                    return Err("read past the first unrelated key".into());
+                }
+                Ok(())
+            }
+        }
+
+        let view = StateView::new(Arc::new(Store), Default::default());
+        let mut keys = Vec::new();
+        view.visit_prefix("h:", &mut |key, _| {
+            keys.push(key);
+            true
+        })
+        .unwrap();
+        assert_eq!(keys, ["h:a"]);
+    }
+
+    #[test]
     fn stopped_scans_do_not_decode_later_pending_entries() {
         // Use invalid bytes as a sentinel for work performed after a stop.
         // Test a pending tail both before a stored key and after the last one.
