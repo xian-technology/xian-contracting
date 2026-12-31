@@ -19,7 +19,7 @@ def _values_equal(left, right) -> bool:
 
 def _exact_values_equal(left, right):
     if isinstance(left, bool) or isinstance(right, bool):
-        return type(left) is type(right) and left == right
+        return left is right
     if isinstance(left, tuple) and isinstance(right, tuple):
         return len(left) == len(right) and all(
             _exact_values_equal(a, b) for a, b in zip(left, right)
@@ -37,7 +37,7 @@ def _canonical_key(value):
     if value is None:
         return (0, "")
     if type(value) is bool:
-        return (1, 1 if value else 0)
+        return (1, int(value))
     if type(value) is int:
         return (2, value)
     if isinstance(value, ContractingDecimal):
@@ -46,6 +46,10 @@ def _canonical_key(value):
         # NaNs have one final sort key. Stable sorting preserves their input
         # order; _values_equal separately handles identity and deduplication.
         return (4, 1) if value != value else (4, 0, value)
+    return _structured_key(value)
+
+
+def _structured_key(value):
     if isinstance(value, Datetime):
         return (
             5,
@@ -70,15 +74,20 @@ def _canonical_key(value):
     if isinstance(value, ContractingFrozenSet):
         return (10, tuple(_canonical_key(item) for item in value))
     if isinstance(value, Decimal):
-        if value.is_snan():
-            raise TypeError("Cannot hash a signaling NaN value")
-        if value.is_nan():
-            parts = value.as_tuple()
-            return (11, 3, parts.sign, len(parts.digits), parts.digits)
-        if value.is_infinite():
-            return (11, 0 if value.is_signed() else 2)
-        return (11, 1, value)
+        return _raw_decimal_key(value)
     raise TypeError(f"unhashable type: '{type(value).__name__}'")
+
+
+def _raw_decimal_key(value):
+    if value.is_snan():
+        raise TypeError("Cannot hash a signaling NaN value")
+    # Decimal orders both infinities with finite numbers. Only quiet NaNs
+    # need a separate group and payload ordering.
+    nan = value.is_nan()
+    if nan:
+        parts = value.as_tuple()
+        return (11, nan, parts.sign, len(parts.digits), parts.digits)
+    return (11, nan, value)
 
 
 def _normalize_set_items(iterable: Iterable, equals=_values_equal):
@@ -148,6 +157,9 @@ class _ContractingSetBase:
 
     def __iter__(self):
         return iter(self._values)
+
+    def _members_repr(self):
+        return "{" + ", ".join(repr(item) for item in self._values) + "}"
 
     def __len__(self):
         return len(self._values)
@@ -274,9 +286,7 @@ class ContractingSet(_ContractingSetBase):
         self._init_members(iterable)
 
     def __repr__(self):
-        if not self._values:
-            return "set()"
-        return "{" + ", ".join(repr(item) for item in self._values) + "}"
+        return self._members_repr() if self else "set()"
 
     def add(self, value):
         _require_mutable_set(self)
@@ -330,9 +340,7 @@ class ContractingFrozenSet(_ContractingSetBase):
         return constructor, (self._values,)
 
     def __repr__(self):
-        if not self._values:
-            return "frozenset()"
-        return "frozenset({" + ", ".join(repr(item) for item in self._values) + "})"
+        return f"frozenset({self._members_repr()})" if self else "frozenset()"
 
     def __hash__(self):
         return self._hash

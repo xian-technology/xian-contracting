@@ -2,6 +2,33 @@ import pytest
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 from xian_runtime_types.decimal import ContractingDecimal
 from xian_runtime_types.encoding import decode, encode
+from xian_runtime_types.time import Datetime, Timedelta
+
+
+def test_v2_set_member_order_and_nested_representations():
+    frozen = ContractingFrozenSet(["item"])
+    duration, date = Timedelta(seconds=7), Datetime(2026, 12, 31)
+    ordered = [
+        None,
+        False,
+        True,
+        2,
+        ContractingDecimal("3.5"),
+        date,
+        duration,
+        "x",
+        b"x",
+        (3,),
+        frozen,
+    ]
+    decoded = decode(encode(ContractingSet(reversed(ordered))))
+    assert list(decoded) == ordered
+    flags = decoded.intersection([True, False, frozen])
+    assert repr(flags) == "{False, True, frozenset({'item'})}"
+    assert repr(ContractingFrozenSet(flags)) == "frozenset({False, True, frozenset({'item'})})"
+    flags.clear()
+    assert repr(flags) == "set()"
+    assert repr(ContractingFrozenSet(flags)) == "frozenset()"
 
 
 def test_contracting_set_normalizes_and_deduplicates():
@@ -11,12 +38,25 @@ def test_contracting_set_normalizes_and_deduplicates():
     assert repr(value) == "{1, 3, 5}"
 
 
+def test_querying_with_incomparable_values_keeps_members_unchanged():
+    class Incomparable:
+        def __eq__(self, _other):
+            raise TypeError("no comparison available")
+
+    values = ContractingSet([1])
+    assert values != [1] and Incomparable() not in values
+    with pytest.raises(TypeError, match="not iterable"):
+        values.union(1)
+    assert list(values) == [1]
+
+
 def test_contracting_set_methods_are_deterministic():
     value = ContractingSet([5, 1, 3])
 
     value.add(7)
     value.discard(99)
     popped = value.pop()
+    assert popped not in value
     value.add(popped)
 
     assert popped == 1
@@ -73,6 +113,9 @@ def test_equal_local_and_decoded_sets_are_mutual_subsets(wrapper):
         assert not left < right and not left > right
     assert len(local.union(wrapper([True]))) == 1
     assert len(local.union([True])) == 1
+    both = decoded.union([True])
+    assert local < both and both > local
+    assert not local > both and not both < local
 
 
 @pytest.mark.parametrize("wrapper", [ContractingSet, ContractingFrozenSet])
@@ -124,6 +167,9 @@ def test_raw_decimal_special_keys_use_numeric_payload_order_and_identity():
 
     first = Decimal("NaN2")
     second = Decimal("NaN2")
+    finite = Decimal("-10.5")
+    negative, positive = Decimal("-Infinity"), Decimal("Infinity")
+    assert list(ContractingSet([finite, positive, negative])) == [negative, finite, positive]
     values = ContractingSet(
         [Decimal("NaN10"), first, Decimal("Infinity"), Decimal("-Infinity"), second, first]
     )
