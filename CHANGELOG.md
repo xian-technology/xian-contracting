@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Storage scans now decode only visible entries as they are read. Pending
+  replacements and deletions hide the previous value just as in point reads.
 - Opening a second `ContractingClient` on a driver that already has the
   submission contract leaves the caller's pending writes uncommitted.
 - VM compatibility reports count features in accepted source files with a

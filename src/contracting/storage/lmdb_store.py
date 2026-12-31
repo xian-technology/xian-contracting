@@ -13,6 +13,7 @@ from contracting.storage.lmdb_environment import (
     LMDBEnvironmentOptions,
     LMDBMapFullError,
 )
+from contracting.storage.ordered import iter_overlay_items
 
 # Stored texts at least this large (contract IR, source) are decoded once per
 # stored content: decoding them costs far more than reading them.
@@ -148,12 +149,15 @@ class LMDBStore:
         )
         return [key.decode("utf-8") for key in keys], more
 
-    def iter_items(self, prefix: str = ""):
-        """Yield decoded entries in UTF-8 key order from one read snapshot."""
+    def iter_items(self, prefix: str = "", *, overlay: dict[str, bytes | None] | None = None):
+        """Decode visible entries from one snapshot, in UTF-8 key order."""
         entries = self._require_open().iter_items(prefix.encode("utf-8"))
         try:
-            for key_bytes, value_bytes in entries:
-                yield key_bytes.decode("utf-8"), decode(value_bytes, vm_profile=self.vm_profile)
+            stored = ((key.decode("utf-8"), raw) for key, raw in entries)
+            if overlay:
+                stored = iter_overlay_items(overlay, stored, prefix)
+            for key, raw in stored:
+                yield key, decode(raw, vm_profile=self.vm_profile)
         finally:
             entries.close()
 

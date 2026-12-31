@@ -27,7 +27,6 @@ from contracting.storage.keys import (  # noqa: F401 - re-exported storage key n
 )
 from contracting.storage.lmdb_environment import validate_storage_key
 from contracting.storage.lmdb_store import LMDBStore
-from contracting.storage.ordered import iter_overlay_items
 
 INDEX_SEPARATOR = constants.INDEX_SEPARATOR
 HASH_DELIMITER = constants.DELIMITER
@@ -287,8 +286,11 @@ class Driver:
 
     def iter_items(self, prefix: str = ""):
         """Read a canonical merged view without copying the complete disk range."""
-        overlay = {key: self._decode(key, raw) for key, raw in self._pending.items(prefix)}
-        yield from iter_overlay_items(overlay, self._store.iter_items(prefix), prefix)
+        # As with find(), only decode the bytes visible after pending writes.
+        overlay = dict(self._pending.items(prefix))
+        for key, value in self._store.iter_items(prefix, overlay=overlay):
+            if value is not None:
+                yield key, value
 
     def items(self, prefix: str = ""):
         return dict(self.iter_items(prefix))

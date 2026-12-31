@@ -1,3 +1,5 @@
+import pytest
+
 from contracting.storage.driver import Driver
 from contracting.storage.ordered import iter_overlay_items
 
@@ -29,3 +31,23 @@ def test_driver_merges_disk_cache_and_pending_in_key_order(tmp_path):
         assert [key for key, _ in items] == ["con.h:a", "con.h:b", "con.h:z", "con.h:é"]
         items[0][1].append("mutation")
         assert driver.get("con.h:a") == ["a"]
+
+
+def test_scan_only_decodes_visible_values_and_still_reports_visible_corruption(tmp_path):
+    with Driver(storage_home=tmp_path) as driver:
+        bad = b'{"__fixed__":"1.50"}'
+        driver._store.environment.write(
+            [(b"con.h:a", bad), (b"con.h:b", bad), (b"con.h:c", b"null")]
+        )
+        driver.set("con.h:a", 0)
+        driver.delete("con.h:b")
+        assert driver.get("con.h:a") == 0
+        assert driver.get("con.h:b") is None
+        assert driver.items("con.h:") == {"con.h:a": 0}
+        driver.rollback()
+        # A caller retaining the traceback must not pin the failed scan's cursor.
+        errors = []
+        for _ in range(driver._store.environment.max_pinned_readers() + 1):
+            with pytest.raises(ValueError, match="noncanonical") as error:
+                driver.items("con.h:")
+            errors.append(error)

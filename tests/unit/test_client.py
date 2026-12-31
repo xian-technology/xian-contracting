@@ -4,6 +4,8 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock
 
+import pytest
+
 from contracting.artifacts import CONTRACT_ARTIFACT_FORMAT_V1
 from contracting.local import (
     AbstractContract,
@@ -401,8 +403,6 @@ def test_default_client_runs_exact_native_arithmetic(tmp_path):
 
 
 def test_native_client_lint_reports_and_raises_canonical_diagnostics(tmp_path):
-    import pytest
-
     with ContractingClient(storage_home=tmp_path, submission_filename=None) as client:
         valid = "@export\ndef answer():\n    return 42\n"
         assert client.lint(valid) is None
@@ -417,8 +417,6 @@ def test_native_client_lint_reports_and_raises_canonical_diagnostics(tmp_path):
 
 
 def test_unnamed_client_source_can_import_any_contract_name(tmp_path):
-    import pytest
-
     source = """\
 import con_lint
 import con_compile
@@ -440,8 +438,6 @@ def total():
 
 
 def test_client_checks_function_imports_against_inferred_deployment_name(tmp_path):
-    import pytest
-
     def con_loop():
         import con_loop
 
@@ -575,7 +571,8 @@ def keys():
         assert contract.balances["alice"] == 9
 
 
-def test_local_proxy_single_reads_do_not_decode_every_balance(tmp_path):
+@pytest.mark.parametrize("committed", [True, False])
+def test_local_proxy_single_reads_do_not_decode_every_balance(tmp_path, committed):
     from unittest.mock import patch
 
     from contracting.storage import lmdb_store
@@ -595,7 +592,8 @@ def total():
         client.set_var("con_ledger", "count", value=0)
         for i in range(32):
             client.set_var("con_ledger", "balances", [str(i)], i)
-        client.raw_driver.commit()
+        if committed:
+            client.raw_driver.commit()
 
         with patch.object(lmdb_store, "decode", wraps=lmdb_store.decode) as decode:
             assert proxy.count.get() == 0
