@@ -426,16 +426,8 @@ impl LmdbEnv {
         read: impl FnOnce(&Txn<'_>) -> Result<R, LmdbError>,
     ) -> Result<R, LmdbError> {
         let state = self.state()?;
-        let txn = begin(state.env, ffi::MDB_RDONLY)?;
-        let view = Txn {
-            txn,
-            dbi: state.dbi,
-            _state: std::marker::PhantomData,
-        };
-        let result = read(&view);
-        // SAFETY: read transactions are released by aborting them.
-        unsafe { ffi::mdb_txn_abort(txn) };
-        result
+        let txn = ScopedTxn::begin(&state, ffi::MDB_RDONLY)?;
+        read(&txn.0)
     }
 
     /// Pin one committed MVCC view without holding the environment mutex
@@ -478,21 +470,9 @@ impl LmdbEnv {
         write: impl FnOnce(&Txn<'_>) -> Result<(), LmdbError>,
     ) -> Result<(), LmdbError> {
         let state = self.state()?;
-        let txn = begin(state.env, 0)?;
-        let view = Txn {
-            txn,
-            dbi: state.dbi,
-            _state: std::marker::PhantomData,
-        };
-        match write(&view) {
-            // SAFETY: commit consumes the transaction, also on failure.
-            Ok(()) => check(unsafe { ffi::mdb_txn_commit(txn) }, "mdb_txn_commit"),
-            Err(error) => {
-                // SAFETY: the transaction is live and not yet committed.
-                unsafe { ffi::mdb_txn_abort(txn) };
-                Err(error)
-            }
-        }
+        let txn = ScopedTxn::begin(&state, 0)?;
+        write(&txn.0)?;
+        txn.commit()
     }
 
     /// A cursor over `[start, ..)` in key order, reading one snapshot until it
@@ -632,6 +612,42 @@ unsafe fn bytes_of<'t>(value: &ffi::MDB_val) -> &'t [u8] {
     std::slice::from_raw_parts(value.mv_data as *const u8, value.mv_size)
 }
 
+/// A short transaction must release its reader slot or writer lock even
+/// when a callback unwinds. Pinned snapshots own their transactions separately.
+struct ScopedTxn<'e>(Txn<'e>);
+
+impl<'e> ScopedTxn<'e> {
+    fn begin(state: &'e EnvState, flags: c_uint) -> Result<Self, LmdbError> {
+        Ok(Self(Txn {
+            txn: begin(state.env, flags)?,
+            dbi: state.dbi,
+            _state: std::marker::PhantomData,
+        }))
+    }
+
+    fn commit(self) -> Result<(), LmdbError> {
+        // SAFETY: LMDB consumes the transaction even when commit fails.
+        let txn = std::mem::ManuallyDrop::new(self);
+        check(unsafe { ffi::mdb_txn_commit(txn.0.txn) }, "mdb_txn_commit")
+    }
+}
+
+impl Drop for ScopedTxn<'_> {
+    fn drop(&mut self) {
+        // SAFETY: only live, uncommitted transactions reach Drop.
+        unsafe { ffi::mdb_txn_abort(self.0.txn) };
+    }
+}
+
+struct ScanCursor(*mut ffi::MDB_cursor);
+
+impl Drop for ScanCursor {
+    fn drop(&mut self) {
+        // SAFETY: the scan owns this cursor and ends before its transaction.
+        unsafe { ffi::mdb_cursor_close(self.0) };
+    }
+}
+
 /// One transaction's view of the main database; borrowed slices live as long
 /// as the transaction.
 pub struct Txn<'e> {
@@ -700,22 +716,18 @@ impl<'e> Txn<'e> {
             unsafe { ffi::mdb_cursor_open(self.txn, self.dbi, &mut cursor) },
             "mdb_cursor_open",
         )?;
-        let result = (|| {
-            let mut first = true;
-            loop {
-                let entry = unsafe { cursor_step(cursor, if first { Some(start) } else { None }) }?;
-                first = false;
-                let Some((key, value)) = entry else {
-                    return Ok(());
-                };
-                if !visit(key, value)? {
-                    return Ok(());
-                }
+        let cursor = ScanCursor(cursor);
+        let mut start = Some(start);
+        loop {
+            // SAFETY: the cursor and the transaction outlive each visit.
+            let entry = unsafe { cursor_step(cursor.0, start.take()) }?;
+            let Some((key, value)) = entry else {
+                return Ok(());
+            };
+            if !visit(key, value)? {
+                return Ok(());
             }
-        })();
-        // SAFETY: cursor belongs to this live transaction.
-        unsafe { ffi::mdb_cursor_close(cursor) };
-        result
+        }
     }
 }
 
@@ -1045,6 +1057,58 @@ mod tests {
         assert!(env.state().unwrap().readers.is_empty());
         env.close();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unwinding_scan_callbacks_do_not_consume_reader_slots() {
+        let dir = temp_dir("scan-unwind");
+        let env = LmdbEnv::open(&dir, options()).unwrap();
+        env.write(|txn| txn.put(b"k", b"v")).unwrap();
+        let pinned = (0..env.max_pinned_readers().unwrap())
+            .map(|_| env.snapshot().unwrap())
+            .collect::<Vec<_>>();
+        for _ in 0..RESERVED_READER_SLOTS {
+            let interrupted = std::panic::catch_unwind(|| {
+                env.read(|txn| txn.scan_from(b"", |_, _| std::panic::resume_unwind(Box::new(()))))
+            });
+            assert!(interrupted.is_err());
+        }
+        assert_eq!(env.read(|txn| txn.entries()).unwrap(), 1);
+        drop(pinned);
+        env.close();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unwinding_writer_aborts_and_releases_the_next_writer() {
+        let dir = temp_dir("write-unwind");
+        let env = LmdbEnv::open(&dir, options()).unwrap();
+        let interrupted = std::panic::catch_unwind(|| {
+            env.write(|txn| {
+                txn.put(b"failed", b"uncommitted")?;
+                panic!("interrupted write")
+            })
+        });
+        assert!(interrupted.is_err());
+        let writer = env.clone();
+        let (sent, received) = std::sync::mpsc::channel();
+        let writing = std::thread::spawn(move || {
+            sent.send(writer.write(|txn| txn.put(b"retry", b"saved")))
+                .unwrap();
+        });
+        received
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        writing.join().unwrap();
+        env.read(|txn| {
+            assert_eq!(txn.get(b"failed")?, None);
+            assert_eq!(txn.get(b"retry")?, Some(&b"saved"[..]));
+            Ok(())
+        })
+        .unwrap();
+        env.close();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

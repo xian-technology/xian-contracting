@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Fixed
+
+- A panic in a native LMDB callback releases the read slot or write lock.
+  Interrupted writes are discarded so the next writer can continue.
+
 ## 0.4.0 - 2026-12-28
 
 ### Added
