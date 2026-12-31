@@ -9,6 +9,7 @@ from xian_runtime_types.encoding import decode, encode
 from xian_runtime_types.time import Datetime
 
 MUTATORS = [
+    ("__init__", ([2, 3],)),
     ("add", (2,)),
     ("add", (1,)),
     ("remove", (1,)),
@@ -18,6 +19,22 @@ MUTATORS = [
     ("pop", ()),
     ("clear", ()),
 ]
+
+
+@pytest.mark.parametrize("from_wire", [False, True])
+def test_frozen_constructor_cannot_reset_an_existing_dictionary_key(from_wire):
+    value = ContractingFrozenSet([1])
+    if from_wire:
+        value = decode(encode(value))
+    mapping = {value: "stored"}
+
+    def replacement():
+        pytest.fail("a rejected initializer consumed the replacement")
+        yield 2
+
+    with pytest.raises(TypeError):
+        value.__init__(replacement())
+    assert mapping[ContractingFrozenSet([1])] == "stored"
 
 
 @pytest.mark.parametrize("method,args", MUTATORS)
@@ -78,7 +95,9 @@ def test_host_deepcopy_still_copies_member_objects_and_dictionary_keys():
 
 
 def test_mutable_set_methods_remain_usable():
-    value = ContractingSet()
+    value = ContractingSet([7])
+    value.__init__()
+    assert not value
     ContractingSet.add(value, 1)
     ContractingSet.add(value, 2)
     ContractingSet.discard(value, 99)

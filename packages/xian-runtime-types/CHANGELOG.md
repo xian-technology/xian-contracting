@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Reinitializing a frozen set fails before changing its members or
+  invalidating an existing dictionary key.
 - Comparing, copying or combining sets returned by V2 with local set
   wrappers preserves distinct booleans and integers. Frozen set keys now
   give the same lookup result in either operand order.

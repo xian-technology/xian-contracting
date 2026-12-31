@@ -115,6 +115,10 @@ class _ContractingSetBase:
         return result
 
     def _init_members(self, iterable, *, exact_numbers=False):
+        # Both initializers reach here, including an unbound set.__init__.
+        # Only a mutable receiver can replace an existing member tuple.
+        if hasattr(self, "_values"):
+            _require_mutable_set(self)
         if isinstance(iterable, _ContractingSetBase):
             exact_numbers = exact_numbers or iterable._exact_numbers
             # Normalized tuples are immutable. Mutations replace the tuple,
