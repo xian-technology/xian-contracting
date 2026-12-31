@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- `Driver.keys_from_disk(length=...)` stops at the requested page instead
+  of loading every matching key into memory.
 - A contract scanning a hash pays no chi for stored `null` entries that
   the state root treats as absent.
 - Storage scans now decode only visible entries as they are read. Pending

@@ -3,9 +3,11 @@ from __future__ import annotations
 import decimal
 import functools
 import json
+import sys
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
+from operator import index
 from pathlib import Path
 
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
@@ -263,10 +265,11 @@ class Driver:
         return self._store.get(key)
 
     def keys_from_disk(self, prefix: str | None = None, length: int = 0):
-        keys = self._store.keys(prefix or "")
         if length > 0:
-            return keys[:length]
-        return keys
+            # Keep Python slice semantics even for limits larger than a native index.
+            keys, _ = self._store.scan_keys(prefix or "", limit=min(index(length), sys.maxsize))
+            return keys
+        return self._store.keys(prefix or "")
 
     def scan_keys_from_disk(
         self,

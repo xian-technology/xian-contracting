@@ -51,3 +51,21 @@ def test_scan_only_decodes_visible_values_and_still_reports_visible_corruption(t
             with pytest.raises(ValueError, match="noncanonical") as error:
                 driver.items("con.h:")
             errors.append(error)
+
+
+def test_disk_key_limit_stops_before_decoding_the_next_key(tmp_path):
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set("con.h:a", 1)
+        driver.set("con.h:b", 2)
+        driver.commit()
+        driver.delete("con.h:a")
+        driver.set("con.h:c", 3)
+        assert driver.keys_from_disk() == ["con.h:a", "con.h:b"]
+        assert driver.keys_from_disk(length=2**80) == ["con.h:a", "con.h:b"]
+        with pytest.raises(TypeError):
+            driver.keys_from_disk(length=1.5)
+        driver._store.environment.write([(b"con.h:\xff", b"3")])
+        assert driver.keys_from_disk(length=1) == ["con.h:a"]
+        assert driver.keys_from_disk("con.h:", length=2) == ["con.h:a", "con.h:b"]
+        with pytest.raises(UnicodeDecodeError):
+            driver.keys_from_disk("con.h:")
