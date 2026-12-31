@@ -24,7 +24,13 @@ def _exact_values_equal(left, right):
         return len(left) == len(right) and all(
             _exact_values_equal(a, b) for a, b in zip(left, right)
         )
+    if isinstance(left, ContractingFrozenSet) and isinstance(right, ContractingFrozenSet):
+        return len(left) == len(right) and _subset(left, right, _exact_values_equal)
     return _values_equal(left, right)
+
+
+def _subset(left, right, equals):
+    return all(any(equals(item, candidate) for candidate in right) for item in left)
 
 
 def _canonical_key(value):
@@ -75,14 +81,9 @@ def _canonical_key(value):
     raise TypeError(f"unhashable type: '{type(value).__name__}'")
 
 
-def _ensure_hashable(value):
-    _canonical_key(value)
-
-
 def _normalize_set_items(iterable: Iterable, equals=_values_equal):
     normalized: list[tuple[object, tuple]] = []
     for value in iterable:
-        _ensure_hashable(value)
         key = _canonical_key(value)
         for index, (existing, existing_key) in enumerate(normalized):
             if equals(existing, value):
@@ -114,8 +115,15 @@ class _ContractingSetBase:
         return result
 
     def _init_members(self, iterable, *, exact_numbers=False):
+        if isinstance(iterable, _ContractingSetBase):
+            exact_numbers = exact_numbers or iterable._exact_numbers
+            # Normalized tuples are immutable. Mutations replace the tuple,
+            # so promoting a local operand needs no second normalization.
+            values = iterable._values
+        else:
+            equals = _exact_values_equal if exact_numbers else _values_equal
+            values = _normalize_set_items(_iterable_values(iterable), equals)
         object.__setattr__(self, "_exact_numbers", exact_numbers)
-        values = _normalize_set_items(_iterable_values(iterable), self._equals)
         object.__setattr__(self, "_values", values)
 
     @property
@@ -124,6 +132,15 @@ class _ContractingSetBase:
 
     def _new(self, values):
         return self._from_v2_members(values) if self._exact_numbers else type(self)(values)
+
+    def _combined(self, others):
+        # A local wrapper may meet a V2 result from the VM or storage. Use
+        # one equality rule for every operand, independent of their order.
+        if not self._exact_numbers and any(
+            isinstance(other, _ContractingSetBase) and other._exact_numbers for other in others
+        ):
+            return self._from_v2_members(self)
+        return self
 
     def __iter__(self):
         return iter(self._values)
@@ -139,14 +156,14 @@ class _ContractingSetBase:
 
     def __eq__(self, other):
         if isinstance(other, _ContractingSetBase):
-            return len(self) == len(other) and all(item in other for item in self)
+            return len(self) == len(other) and self <= other
         return False
 
     def __le__(self, other):
         other = self._coerce_operator_other(other)
         if other is NotImplemented:
             return NotImplemented
-        return all(item in other for item in self)
+        return _subset(self, other, self._equals if self._exact_numbers else other._equals)
 
     def __lt__(self, other):
         other = self._coerce_operator_other(other)
@@ -158,7 +175,7 @@ class _ContractingSetBase:
         other = self._coerce_operator_other(other)
         if other is NotImplemented:
             return NotImplemented
-        return all(item in self for item in other)
+        return other <= self
 
     def __gt__(self, other):
         other = self._coerce_operator_other(other)
@@ -191,42 +208,41 @@ class _ContractingSetBase:
         return self.symmetric_difference(other)
 
     def issubset(self, other):
-        other = self._new(self._iterable_other(other))
-        return self <= other
+        return self <= self._new(other)
 
     def issuperset(self, other):
-        other = self._new(self._iterable_other(other))
-        return self >= other
+        return self >= self._new(other)
 
     def isdisjoint(self, other):
-        other = self._new(self._iterable_other(other))
+        other = self._new(other)
         return all(item not in other for item in self)
 
     def union(self, *others):
         values = list(self._values)
         for other in others:
-            values.extend(self._iterable_other(other))
-        return self._new(values)
+            values.extend(_iterable_values(other))
+        return self._combined(others)._new(values)
 
     def intersection(self, *others):
-        result = list(self._values)
-        for other in others:
-            other = self._new(self._iterable_other(other))
-            result = [item for item in result if item in other]
-        return self._new(result)
+        return self._filtered(others, keep_matches=True)
 
     def difference(self, *others):
+        return self._filtered(others, keep_matches=False)
+
+    def _filtered(self, others, *, keep_matches):
+        receiver = self._combined(others)
         result = list(self._values)
         for other in others:
-            other = self._new(self._iterable_other(other))
-            result = [item for item in result if item not in other]
-        return self._new(result)
+            other = receiver._new(other)
+            result = [item for item in result if (item in other) == keep_matches]
+        return receiver._new(result)
 
     def symmetric_difference(self, other):
-        other = self._new(self._iterable_other(other))
+        receiver = self._combined((other,))
+        other = receiver._new(other)
         left_only = [item for item in self if item not in other]
-        right_only = [item for item in other if item not in self]
-        return self._new([*left_only, *right_only])
+        right_only = [item for item in other if item not in receiver]
+        return receiver._new([*left_only, *right_only])
 
     def copy(self):
         return self._new(self._values)
@@ -240,10 +256,6 @@ class _ContractingSetBase:
         if isinstance(other, _ContractingSetBase):
             return other
         return NotImplemented
-
-    @staticmethod
-    def _iterable_other(other):
-        return _iterable_values(other)
 
 
 def _require_mutable_set(value):

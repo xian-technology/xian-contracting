@@ -1,6 +1,7 @@
+import pytest
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 from xian_runtime_types.decimal import ContractingDecimal
-import pytest
+from xian_runtime_types.encoding import decode, encode
 
 
 def test_contracting_set_normalizes_and_deduplicates():
@@ -60,6 +61,62 @@ def test_equal_frozen_sets_are_interchangeable_dictionary_keys(left, right):
     values = {first: "old", second: "new"}
     assert len(values) == 1
     assert values[first] == "new"
+
+
+@pytest.mark.parametrize("wrapper", [ContractingSet, ContractingFrozenSet])
+def test_equal_local_and_decoded_sets_are_mutual_subsets(wrapper):
+    local = wrapper([1])
+    decoded = decode(encode(local))
+    for left, right in ((local, decoded), (decoded, local)):
+        assert left == right and left <= right and left >= right
+        assert left.issubset(right) and left.issuperset(right)
+        assert not left < right and not left > right
+    assert len(local.union(wrapper([True]))) == 1
+    assert len(local.union([True])) == 1
+
+
+@pytest.mark.parametrize("wrapper", [ContractingSet, ContractingFrozenSet])
+@pytest.mark.parametrize("flag,number", [(True, 1), ((False,), (0,))])
+def test_decoded_and_local_sets_use_v2_equality_in_both_directions(wrapper, flag, number):
+    decoded = decode(encode(wrapper([flag])))
+    local = wrapper([number])
+    assert decoded != local and local != decoded
+    for left, right in ((local, decoded), (decoded, local)):
+        assert not left <= right and not left >= right
+        assert not left.issubset(right) and not left.issuperset(right)
+        assert left.isdisjoint(right)
+        assert list(left - right) == list(left)
+        assert not left & right
+        for result in (left | right, left ^ right):
+            assert list(result) == [flag, number]
+            assert encode(result) == encode(decoded.union([number]))
+
+
+def test_decoded_frozen_keys_do_not_replace_local_keys_with_other_numeric_types():
+    decoded = decode(encode(ContractingFrozenSet([True])))
+    local = ContractingFrozenSet([1])
+    assert len({decoded: "flag", local: "count"}) == 2
+    assert len({local: "count", decoded: "flag"}) == 2
+
+
+def test_wrapping_a_decoded_set_and_combining_multiple_sets_preserves_both_members():
+    both = decode(encode(ContractingSet([True]))).union([1])
+    copied = ContractingFrozenSet(both)
+    assert [type(item) for item in copied] == [bool, int]
+    assert list(ContractingSet().union([1], both)) == [True, 1]
+    assert not ContractingSet([1]).intersection([True], both)
+    assert list(ContractingSet([1]).difference([True], both.difference([1]))) == [1]
+
+
+def test_frozen_members_added_locally_to_a_v2_result_keep_their_types():
+    result = decode(encode(ContractingSet()))
+    result.add(ContractingFrozenSet([True]))
+    result.add(ContractingFrozenSet([1]))
+    result.add(ContractingFrozenSet([1]))
+    assert len(result) == 2
+    assert [type(next(iter(item))) for item in decode(encode(result))] == [bool, int]
+    result.add(1)
+    assert len(result) == 3
 
 
 def test_raw_decimal_special_keys_use_numeric_payload_order_and_identity():

@@ -37,6 +37,12 @@ already supplied as JSON must be canonical. V2 stored dictionaries and
 wire objects use string keys. Numeric members of the existing versioned set
 codec support integers and fixed decimals. V2 sets preserve distinct boolean
 and integer members, including inside tuples and nested frozen sets.
+When comparing or combining a set returned by V2 with a locally constructed
+`ContractingSet` or `ContractingFrozenSet`, both operand orders use V2
+equality. Wrapping a V2 result directly also preserves that rule. A local
+wrapper constructed from an ordinary Python iterable uses the historical
+equality rules and can already have merged `True` with `1`. To keep both,
+add them to a V2 result separately or pass them together to its `union`.
 
 For off-chain contract arguments, construct Python `int` and `decimal.Decimal`
 values from integers or strings and pass them through the current codecs.

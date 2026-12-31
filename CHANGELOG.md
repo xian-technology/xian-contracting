@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Combining a VM or storage set with a locally constructed wrapper in
+  Python keeps booleans distinct from integers in either operand order.
 - `Driver.keys_from_disk(length=...)` stops at the requested page instead
   of loading every matching key into memory.
 - A contract scanning a hash pays no chi for stored `null` entries that
