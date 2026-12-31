@@ -3,6 +3,7 @@
 import pytest
 from xian_vm_core import MAX_STORAGE_KEY_BYTES
 
+from contracting.constants import MAX_HASH_DIMENSIONS
 from contracting.storage.driver import Driver
 from contracting.storage.orm import ForeignHash, ForeignVariable, Hash, LogEvent, Variable
 
@@ -30,6 +31,32 @@ def test_trusted_host_hash_and_event_base_functions_remain_usable(tmp_path):
         LogEvent.write_event(event, {"value": 8})
         assert len(driver.log_events) == 1
         assert driver.log_events[0]["data"] == {"value": 8}
+
+
+@pytest.mark.parametrize("key", [slice(None), slice(1, 4, 2), ("alice", slice(None))])
+def test_slice_access_cannot_overwrite_a_literal_hash_key(tmp_path, key):
+    with Driver(storage_home=tmp_path) as driver:
+        ledger = Hash("owner", "ledger", driver=driver)
+        literal = tuple(map(str, key)) if isinstance(key, tuple) else str(key)
+        ledger[literal] = 8
+        driver.commit()
+        with pytest.raises(AssertionError, match="Slices prohibited"):
+            ledger[key] = 99
+        with pytest.raises(AssertionError, match="Slices prohibited"):
+            ledger[key]
+        assert ledger[literal] == 8
+        assert driver.pending_items() == []
+        assert driver.transaction_writes == {}
+
+
+def test_hash_accepts_the_maximum_number_of_parts_and_full_length_lookup(tmp_path):
+    with Driver(storage_home=tmp_path) as driver:
+        ledger = Hash("owner", "ledger", driver=driver, default_value=0)
+        parts = tuple(range(MAX_HASH_DIMENSIONS))
+        ledger[parts] = 9
+        assert ledger[parts] == 9
+        # Both the VM and local reads allow a 511-byte suffix for a missing key.
+        assert ledger["x" * MAX_STORAGE_KEY_BYTES] == 0
 
 
 @pytest.mark.parametrize("profile", ["xian_vm_v1", "xian_vm_v2"])

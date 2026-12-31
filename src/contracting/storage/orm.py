@@ -220,29 +220,20 @@ class Hash(Datum):
         return value
 
     def _validate_key(self, key):
-        if isinstance(key, tuple):
-            assert len(key) <= constants.MAX_HASH_DIMENSIONS, (
-                f"Too many dimensions ({len(key)}) for hash. Max is {constants.MAX_HASH_DIMENSIONS}"
-            )
+        parts = key if isinstance(key, tuple) else (key,)
+        assert len(parts) <= constants.MAX_HASH_DIMENSIONS, (
+            f"Too many dimensions ({len(parts)}) for hash. Max is {constants.MAX_HASH_DIMENSIONS}"
+        )
 
-            new_key_str = ""
-            for k in key:
-                assert not isinstance(k, slice), "Slices prohibited in hashes."
+        rendered = []
+        for part in parts:
+            assert not isinstance(part, slice), "Slices prohibited in hashes."
+            text = self._driver._hash_key_part(part)
+            assert constants.DELIMITER not in text, "Illegal delimiter in key."
+            assert constants.INDEX_SEPARATOR not in text, "Illegal separator in key."
+            rendered.append(text)
 
-                k = self._driver._hash_key_part(k)
-
-                assert constants.DELIMITER not in k, "Illegal delimiter in key."
-                assert constants.INDEX_SEPARATOR not in k, "Illegal separator in key."
-
-                new_key_str += f"{k}{self._delimiter}"
-
-            key = new_key_str[: -len(self._delimiter)]
-        else:
-            key = self._driver._hash_key_part(key)
-
-            assert constants.DELIMITER not in key, "Illegal delimiter in key."
-            assert constants.INDEX_SEPARATOR not in key, "Illegal separator in key."
-
+        key = self._delimiter.join(rendered)
         length = len(key.encode("utf-8"))
         assert length <= MAX_STORAGE_KEY_BYTES, (
             f"Key is too long ({length}). Max is {MAX_STORAGE_KEY_BYTES}."

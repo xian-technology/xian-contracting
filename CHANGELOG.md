@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local `Hash` access rejects single slices as well as slices in
+  multidimensional keys. A slice can no longer overwrite a string key
+  such as `"slice(None, None, None)"`.
 - Python `ContractingSet.add` avoids repeating all pairwise comparisons
   for existing members of a V2 set.
 - A local proxy call's `now` option overrides an inherited client clock

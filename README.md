@@ -93,6 +93,8 @@ function that contains the contract definition. Pass fractional inputs as
   call. A time supplied in the call's `environment` takes precedence.
   If the export declares a parameter named `now`, the keyword supplies
   that argument instead.
+- A local `Hash` rejects slices in any key position. Use `ledger.all()`
+  to read all values or `ledger.all(account)` to read a prefix.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 
