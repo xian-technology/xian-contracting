@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Restoring or reattaching an incomplete driver snapshot no longer
+  replaces the live pending writes before reporting a missing event log.
 - Python decimal arithmetic preserves full-width integer operands until
   the result is checked. Long decimal inputs convert on the 30-place grid
   independently of Python's integer string conversion limit.

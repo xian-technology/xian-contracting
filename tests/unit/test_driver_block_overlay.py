@@ -168,6 +168,31 @@ def test_detached_state_comes_back_and_interim_writes_are_dropped(driver):
     assert driver.pending_items() == [("con_a.x", 1)]
 
 
+@pytest.mark.parametrize("detached", [False, True])
+def test_incomplete_restore_keeps_the_current_block_until_retry(driver, detached):
+    driver.set("con_a.x", 1, is_txn_write=True)
+    driver.set_event({"value": 1})
+    original = driver.snapshot_state()
+    if detached:
+        saved = driver.detach_pending_state()
+        restore = driver.attach_pending_state
+    else:
+        saved = original.copy()
+        restore = driver.restore_state
+
+    driver.set("con_a.x", 2, is_txn_write=True)
+    driver.set_event({"value": 2})
+    current = driver.snapshot_state()
+    events = saved.pop("log_events")
+    with pytest.raises(KeyError, match="log_events"):
+        restore(saved)
+    assert driver.snapshot_state() == current
+
+    saved["log_events"] = events
+    restore(saved)
+    assert driver.snapshot_state() == original
+
+
 def test_deleting_a_contract_forgets_its_pending_writes(driver):
     driver.set("con_a.x", 1, is_txn_write=True)
     driver.set("con_ab.x", 2, is_txn_write=True)

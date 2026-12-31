@@ -538,9 +538,12 @@ class Driver:
         pending = BlockState()
         for key, raw in snapshot["pending_writes"]:
             pending.write(key, raw)
-        self._pending = pending
-        self.transaction_writes = deepcopy(snapshot["transaction_writes"])
-        self.log_events = deepcopy(snapshot["log_events"])
+        # Prepare all three components before replacing any live state.
+        self._pending, self.transaction_writes, self.log_events = (
+            pending,
+            deepcopy(snapshot["transaction_writes"]),
+            deepcopy(snapshot["log_events"]),
+        )
 
     @_outside_discarding_scope
     def detach_pending_state(self) -> dict:
@@ -566,9 +569,11 @@ class Driver:
         Anything accumulated on the driver since the detach is discarded in
         favor of the detached state.
         """
-        self._pending = detached["pending"]
-        self.transaction_writes = detached["transaction_writes"]
-        self.log_events = detached["log_events"]
+        self._pending, self.transaction_writes, self.log_events = (
+            detached["pending"],
+            detached["transaction_writes"],
+            detached["log_events"],
+        )
 
     @_outside_discarding_scope
     def commit(self):

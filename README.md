@@ -87,6 +87,8 @@ function that contains the contract definition. Pass fractional inputs as
   calling the filter once per key in sorted order. A pending deletion hides
   the key. `driver.delete_contract(name)` immediately removes the contract
   from disk and clears its pending writes and transaction journal entries.
+- If `driver.restore_state()` or `driver.attach_pending_state()` raises
+  because a saved block is incomplete, the current block remains intact.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 
