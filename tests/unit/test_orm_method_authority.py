@@ -1,6 +1,7 @@
 """Trusted host ORM base methods preserve read-only foreign receivers."""
 
 import pytest
+from xian_vm_core import MAX_STORAGE_KEY_BYTES
 
 from contracting.storage.driver import Driver
 from contracting.storage.orm import ForeignHash, ForeignVariable, Hash, LogEvent, Variable
@@ -29,6 +30,34 @@ def test_trusted_host_hash_and_event_base_functions_remain_usable(tmp_path):
         LogEvent.write_event(event, {"value": 8})
         assert len(driver.log_events) == 1
         assert driver.log_events[0]["data"] == {"value": 8}
+
+
+@pytest.mark.parametrize("profile", ["xian_vm_v1", "xian_vm_v2"])
+def test_hash_clone_failure_preserves_target_and_pending_writes(tmp_path, profile):
+    with Driver(storage_home=tmp_path, vm_profile=profile) as driver:
+        source = Hash("owner", "src", driver=driver)
+        target = Hash("owner", "copy", driver=driver)
+        # This fits the source key, but not the longer target prefix.
+        key = "z" * (MAX_STORAGE_KEY_BYTES - len("owner.src:"))
+        source["alice"] = 1
+        source[key] = 2
+        target["alice"] = 7
+        driver.commit()
+        target["bob"] = 8
+        before = driver.snapshot_state()
+
+        with pytest.raises(ValueError, match="Storage key is too long"):
+            target.clone_from(source)
+
+        assert driver.snapshot_state() == before
+        driver.commit()
+        assert target.all() == [7, 8]
+
+        source[key] = None
+        target.clone_from(source)
+        assert target.all() == [1]
+        assert driver.transaction_writes["owner.copy:alice"] == 1
+        assert driver.transaction_writes["owner.copy:bob"] is None
 
 
 @pytest.mark.parametrize(

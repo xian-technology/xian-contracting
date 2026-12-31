@@ -284,15 +284,13 @@ class Hash(Datum):
         source_prefix = f"{source._key}{self._delimiter}"
         target_prefix = f"{self._key}{self._delimiter}"
 
-        self.clear()
-
+        # A suffix that fits the source may overflow the target key. Stage
+        # replacements and deletions as a single validated transaction batch.
+        writes = dict.fromkeys(self._items())
         for source_key, value in source_items.items():
             suffix = source_key.removeprefix(source_prefix)
-            self._driver.set(
-                f"{target_prefix}{suffix}",
-                _copy_mutable(value),
-                True,
-            )
+            writes[f"{target_prefix}{suffix}"] = value
+        self._driver._stage(list(writes.items()), is_txn_write=True)
 
     def __setitem__(self, key, value):
         # handle multiple hashes differently
