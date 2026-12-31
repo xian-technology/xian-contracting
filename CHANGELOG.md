@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local V2 hash reads and writes match the VM when a `bytes` or
+  `bytearray` key part contains a single quote.
 - Python wire conversion rejects surrogate code points before transaction
   preparation can silently drop a dictionary entry.
 - Opening a store without a submission contract ignores ordinary state

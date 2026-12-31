@@ -676,3 +676,34 @@ def test_ordinary_call_name_argument_cannot_spoof_submission_context(tmp_path):
         assert contract.submission_context(
             name="con_spoof", environment={"submission_name": "stale"}
         ) is None
+
+
+@pytest.mark.parametrize("kind", [bytes, bytearray])
+def test_local_binary_hash_keys_match_the_vm_in_both_directions(tmp_path, kind):
+    source = """values = Hash()
+
+@export
+def put(key: Any):
+    values[key] = 9
+    values[key, "nested"] = 7
+
+@export
+def read(key: Any):
+    return values[key]
+"""
+    key = kind(b"quote'\x00\t\xff")
+    with ContractingClient(storage_home=tmp_path) as client:
+        client.submit(source, name="con_binary")
+        proxy = client.get_contract_proxy("con_binary")
+        proxy.put(key=key)
+        assert proxy.values[key] == 9
+        assert proxy.values.all(key) == [7]
+        assert proxy.quick_read("values", key, ["nested"]) == 7
+        proxy.values[key] = 11
+        client.raw_driver.commit()
+
+    with ContractingClient(storage_home=tmp_path) as client:
+        assert client.get_contract_proxy("con_binary").read(key=key) == 11
+
+    with Driver(storage_home=tmp_path / "archive", vm_profile="xian_vm_v1") as archive:
+        assert archive.make_key("con_binary", "values", [key]) == f"con_binary.values:{key}"

@@ -4,6 +4,7 @@ import decimal
 import functools
 import json
 import sys
+from codecs import escape_encode
 from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
@@ -320,10 +321,15 @@ class Driver:
         return list(self.items(prefix).values())
 
     def _hash_key_part(self, value: object) -> str:
-        if self.vm_profile == XIAN_VM_V2_PROFILE and isinstance(
-            value, (decimal.Decimal, ContractingDecimal)
-        ):
-            return canonical_fixed(value)
+        if self.vm_profile == XIAN_VM_V2_PROFILE:
+            if isinstance(value, (decimal.Decimal, ContractingDecimal)):
+                return canonical_fixed(value)
+            if isinstance(value, (bytes, bytearray)):
+                # V2 always escapes single quotes. Python's repr can switch
+                # to double quotes, which addresses a different storage key.
+                body = escape_encode(bytes(value))[0].decode("ascii")
+                literal = f"b'{body}'"
+                return f"bytearray({literal})" if isinstance(value, bytearray) else literal
         return str(value)
 
     def make_key(self, contract, variable, args=None):
