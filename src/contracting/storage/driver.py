@@ -18,7 +18,7 @@ from xian_vm_core import BlockState, stored_value_bytes
 
 from contracting import constants
 from contracting.compilation.vm import DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, XIAN_VM_V2_PROFILE
-from contracting.names import assert_safe_contract_name
+from contracting.names import assert_safe_contract_name, is_safe_contract_name
 from contracting.storage.keys import (  # noqa: F401 - re-exported storage key names
     DEPLOYER_KEY,
     DEVELOPER_KEY,
@@ -34,6 +34,11 @@ from contracting.storage.lmdb_store import LMDBStore
 INDEX_SEPARATOR = constants.INDEX_SEPARATOR
 HASH_DELIMITER = constants.DELIMITER
 _MISSING = object()
+
+
+def is_contract_artifact_key(key: str) -> bool:
+    name, _, field = key.partition(INDEX_SEPARATOR)
+    return field in (SOURCE_KEY, XIAN_VM_V1_IR_KEY) and is_safe_contract_name(name)
 
 
 class _PendingStateUndo:
@@ -131,16 +136,25 @@ class Driver:
             self.close()
             raise
 
+    def _bootstrap_contract(self):
+        if self.has_contract("submission"):
+            return "submission"
+        # On stores without submission, let LMDB find the first candidate.
+        key = self._store.first_key_with_suffix((f".{XIAN_VM_V1_IR_KEY}", f".{SOURCE_KEY}"))
+        if key is None:
+            return None
+        if not is_contract_artifact_key(key) or self._store.get(key) is None:
+            # A suffix alone could be ordinary state or a stored null. Fall
+            # back to the same visible artifacts as a local contract listing.
+            artifacts = self.iter_items(key_filter=is_contract_artifact_key)
+            key = next((key for key, _ in artifacts), None)
+        return None if key is None else key.partition(INDEX_SEPARATOR)[0]
+
     def _check_bootstrap_profile(self):
-        # The submission IR identifies an initialized chain without decoding its
-        # application state. Pre-IR submission contracts used the V1 runtime.
-        name = "submission"
-        if not self.is_file(name):
-            # Some local stores have contracts but no submission contract yet.
-            key = self._store.first_key_with_suffix((f".{XIAN_VM_V1_IR_KEY}", f".{SOURCE_KEY}"))
-            if key is None:
-                return
-            name, _ = key.rsplit(".", 1)
+        # Pre-IR submission contracts used the V1 runtime.
+        name = self._bootstrap_contract()
+        if name is None:
+            return
         ir = self._store.get(f"{name}.{XIAN_VM_V1_IR_KEY}")
         stored_profile = json.loads(ir)["vm_profile"] if ir is not None else "xian_vm_v1"
         if stored_profile != self.vm_profile:

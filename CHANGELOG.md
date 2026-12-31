@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Opening a store without a submission contract ignores ordinary state
+  keys ending in artifact names and stored nulls when detecting its VM profile.
 - A failed local Python `Hash.clone_from()` leaves the destination and
   transaction journal intact when a copied key exceeds the storage limit.
 - Python wire validation rejects binary tag payloads that cannot be

@@ -117,3 +117,33 @@ def test_source_only_driver_install_uses_exact_v2_ir(tmp_path):
         assert client.get_contract_proxy("con_amount").amount() == Decimal(
             "1.000000000000000000000000000001"
         )
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["a.meta.__source__", "a.meta.__xian_ir_v1__", "a:field.__source__"],
+)
+def test_unbootstrapped_profile_ignores_artifact_suffixes_in_ordinary_state(tmp_path, key):
+    from contracting.storage.driver import Driver
+
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set(key, "ordinary state")
+        driver.set_contract("con_real", source="@export\ndef read():\n    return 17")
+        driver.commit()
+
+    with pytest.raises(ValueError, match="uses 'xian_vm_v2'"):
+        Driver(storage_home=tmp_path, vm_profile="xian_vm_v1")
+    with ContractingClient(storage_home=tmp_path) as client:
+        assert client.get_contract_proxy("con_real").read() == 17
+        assert client.raw_driver.get(key) == "ordinary state"
+
+
+def test_unbootstrapped_profile_ignores_null_artifacts(tmp_path):
+    from contracting.storage.driver import Driver
+
+    with Driver(storage_home=tmp_path) as driver:
+        driver._store.environment.write(
+            [(b"submission.__source__", b"null"), (b"con_absent.__xian_ir_v1__", b"null")]
+        )
+    with ContractingClient(storage_home=tmp_path) as client:
+        assert client.get_contracts() == ["submission"]
