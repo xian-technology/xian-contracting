@@ -37,6 +37,17 @@ def _proxy_storage(proxy):
     return name, driver
 
 
+def _call_environment(proxy, environment, now):
+    context = dict(environment or object.__getattribute__(proxy, "environment"))
+    # An explicit environment keeps its time. A call can override the
+    # inherited clock without replacing the client's other settings.
+    if now is not None and (not environment or context.get("now") is None):
+        context["now"] = now
+    elif context.get("now") is None:
+        context["now"] = object.__getattribute__(proxy, "now")()
+    return context
+
+
 def _quick_key(driver, contract_name, variable, key, args):
     arguments = [] if key is None else [key]
     if isinstance(args, list):
@@ -157,22 +168,13 @@ class AbstractContract:
             name: default if name in parameters else kwargs.pop(name, default)
             for name, default in call_defaults.items()
         }
-        environment = dict(options["environment"] or object.__getattribute__(self, "environment"))
-        now = options["now"]
-
-        if now is None:
-            now = object.__getattribute__(self, "now")()
-
-        if environment.get("now") is None:
-            environment.update({"now": now})
-
         output = options["executor"].execute(
             sender=options["signer"],
             contract_name=options["contract_name"],
             function_name=options["func"],
             kwargs=kwargs,
             chi=options["chi"],
-            environment=environment,
+            environment=_call_environment(self, options["environment"], options["now"]),
             metering=options["metering"],
         )
 

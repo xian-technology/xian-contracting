@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- A local proxy call's `now` option overrides an inherited client clock
+  without replacing other settings or affecting later calls.
 - Restoring or reattaching an incomplete driver snapshot no longer
   replaces the live pending writes before reporting a missing event log.
 - Python decimal arithmetic preserves full-width integer operands until

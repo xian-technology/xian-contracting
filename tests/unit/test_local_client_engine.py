@@ -2,11 +2,14 @@
 
 ``NativeExecutor`` executes through ``xian_vm_core.execute_tx`` over the
 driver's environment and pending state; the result dictionary keeps its
-shape. A call the Rust executor leaves to Python runs on the Python host.
+shape.
 """
+
+from unittest.mock import Mock
 
 import pytest
 import xian_vm_core
+from xian_runtime_types.time import Datetime
 
 from contracting.local import ContractingClient
 
@@ -70,3 +73,27 @@ def test_a_failed_call_raises_its_exception_and_keeps_no_writes(client):
     with pytest.raises(AssertionError, match="forced"):
         contract.fail()
     assert client.get_var("con_counter", "count") == 0
+
+
+def test_call_time_overrides_the_client_clock_for_only_one_call(tmp_path):
+    source = """\
+@export
+def context():
+    return [now.year, chain_id]
+
+@export
+def echo(now: int):
+    return now
+"""
+    defaults = {"now": Datetime(2020, 1, 1), "chain_id": "local"}
+    later = Datetime(2026, 1, 1)
+    with ContractingClient(storage_home=tmp_path, environment=defaults) as client:
+        client.submit(source, name="con_clock")
+        contract = client.get_contract_proxy("con_clock")
+        assert contract.context(now=later) == [2026, "local"]
+        contract.now = Mock(side_effect=AssertionError("unexpected clock read"))
+        assert contract.context() == [2020, "local"]
+        assert contract.context(now=later, environment={"chain_id": "other"}) == [2026, "other"]
+        assert contract.context(now=later, environment=defaults) == [2020, "local"]
+        assert contract.echo(now=7) == 7
+        assert defaults["now"].year == 2020
