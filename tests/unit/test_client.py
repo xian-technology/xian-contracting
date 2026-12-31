@@ -405,6 +405,50 @@ def test_native_client_lint_reports_and_raises_canonical_diagnostics(tmp_path):
             client.lint(rejected, raise_errors=True)
 
 
+def test_unnamed_client_source_can_import_any_contract_name(tmp_path):
+    import pytest
+
+    source = """\
+import con_lint
+import con_compile
+
+@export
+def total():
+    return con_lint.value() + con_compile.value()
+"""
+    with ContractingClient(storage_home=tmp_path) as client:
+        for name in ("con_lint", "con_compile"):
+            client.submit("@export\ndef value():\n    return 2", name=name)
+        assert client.lint(source) is None
+        with pytest.raises(AssertionError, match="No name provided"):
+            client.submit(source)
+        with pytest.raises(AssertionError, match="No name provided"):
+            client.build_contract_artifacts(source)
+        client.submit(client.compile(source), name="con_caller")
+        assert client.get_contract_proxy("con_caller").total() == 4
+
+
+def test_client_checks_function_imports_against_inferred_deployment_name(tmp_path):
+    import pytest
+
+    def con_loop():
+        import con_loop
+
+        @export
+        def value():
+            return con_loop.value()
+
+    with ContractingClient(storage_home=tmp_path) as client:
+        assert client.lint(con_loop)[0]["code"] == "xian.lint.E027"
+        with pytest.raises(ValueError, match="cannot import itself"):
+            client.compile(con_loop)
+        with pytest.raises(ValueError, match="cannot import itself"):
+            client.build_contract_artifacts(con_loop)
+        client.submit("@export\ndef value():\n    return 7", name="con_loop")
+        client.submit(con_loop, name="con_renamed")
+        assert client.get_contract_proxy("con_renamed").value() == 7
+
+
 def test_native_client_compiles_and_lints_function_source(tmp_path):
     with ContractingClient(storage_home=tmp_path) as client:
         def con_function_source():

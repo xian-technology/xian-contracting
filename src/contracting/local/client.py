@@ -333,33 +333,35 @@ class ContractingClient:
         start = min([first.lineno, *(d.lineno for d in decorators)]) - 1
         return _dedent_source(closure_code, start_line=start), func_def_body.name
 
-    def lint(self, f, raise_errors=False):
+    def _source_and_name(self, f, name=None, *, allow_unnamed=False):
         if isinstance(f, FunctionType):
-            f, _ = self.closure_to_code_string(f)
+            f, inferred_name = self.closure_to_code_string(f)
+            if name is None:
+                name = inferred_name
+        if name is None:
+            if not allow_unnamed:
+                raise AssertionError("No name provided.")
+            # Like the standalone linter, use a name no contract can import.
+            name = "__main__"
+        return f, name
 
+    def lint(self, f, raise_errors=False):
+        source, name = self._source_and_name(f, allow_unnamed=True)
         diagnostics = diagnose_contract_source(
-            module_name="con_lint", source=f, vm_profile=self.vm_profile
+            module_name=name, source=source, vm_profile=self.vm_profile
         )
         if raise_errors and diagnostics:
             raise ValueError(diagnostics[0]["message"])
         return diagnostics or None
 
     def compile(self, f):
-        if isinstance(f, FunctionType):
-            f, _ = self.closure_to_code_string(f)
-
-        return compile_contract_source(
-            module_name="con_compile", source=f, vm_profile=self.vm_profile
-        )["source"]
+        source, name = self._source_and_name(f, allow_unnamed=True)
+        return compile_contract_source(module_name=name, source=source, vm_profile=self.vm_profile)[
+            "source"
+        ]
 
     def build_contract_artifacts(self, f, *, name=None):
-        if isinstance(f, FunctionType):
-            f, inferred_name = self.closure_to_code_string(f)
-            if name is None:
-                name = inferred_name
-
-        assert name is not None, "No name provided."
-
+        f, name = self._source_and_name(f, name)
         return build_contract_artifacts(
             module_name=name,
             source=f,
@@ -385,13 +387,7 @@ class ContractingClient:
             "No submission contract set. Try set_submission_contract first."
         )
 
-        if isinstance(f, FunctionType):
-            f, n = self.closure_to_code_string(f)
-            if name is None:
-                name = n
-
-        assert name is not None, "No name provided."
-
+        f, name = self._source_and_name(f, name)
         if signer is None:
             signer = self.signer
 

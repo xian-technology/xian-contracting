@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Fixed
+
+- `ContractingClient.lint` and `compile` check a Python function for imports
+  of its own inferred contract name. Unnamed source can import contracts
+  called `con_lint` and `con_compile`.
+
 ## 1.5.0 - 2026-12-28
 
 ### Breaking
