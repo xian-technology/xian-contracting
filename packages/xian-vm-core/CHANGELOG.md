@@ -8,6 +8,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Breaking
+
+- Upgrade the VM and node together to `xvm-host-api-3`. Rust callbacks
+  passed to `LmdbEnv::write` now receive `&mut Txn`. Finish using borrowed
+  reads before calling `put`, `delete` or `clear`. The LMDB format is
+  unchanged.
+
 ### Added
 
 - Python tools can call `render_storage_key_part(value)` to render one

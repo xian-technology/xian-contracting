@@ -84,7 +84,7 @@ V1 numeric rules: it refuses to instantiate a module whose `vm_profile` is not
 and archival tooling), but current code does not execute V1; replaying earlier
 execution semantics requires the corresponding pinned release.
 
-`runtime_info` also reports `host_api_revision` (`xvm-host-api-2`), the
+`runtime_info` also reports `host_api_revision` (`xvm-host-api-3`), the
 revision of the interface a node calls in this crate. It changes whenever a
 binding or crate API the node uses is added, removed or changes signature or
 semantics; xian-abci refuses to start unless it matches exactly.
@@ -206,6 +206,13 @@ The node's state lives in one LMDB environment per directory, opened through
 `xian_vm_core.LmdbEnvironment` (LMDB 0.9.37 vendored under `vendor/lmdb`).
 `contracting.storage` uses it for every read and write; the py-lmdb package is
 only used by contracting's tests that prove file and lock compatibility.
+
+Rust readers, including pinned snapshots, receive `&Txn`. A callback passed
+to `LmdbEnv::write` receives `&mut Txn`. The `get` and `scan_from` methods
+borrow LMDB's bytes directly. Finish using those bytes before any update,
+even to a different key. Copy a value with `to_vec()` if you need it after
+calling `put`, `delete` or `clear`. A scan must finish before the same
+transaction can update any key.
 
 The block's pending writes live in `xian_vm_core.BlockState` (`src/block_state.rs`),
 owned by the contracting `Driver`: a key-ordered map from key to the stored value

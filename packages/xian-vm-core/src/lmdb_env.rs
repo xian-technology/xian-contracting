@@ -467,11 +467,11 @@ impl LmdbEnv {
     /// Run `write` in one write transaction, committed only if it succeeds.
     pub fn write(
         &self,
-        write: impl FnOnce(&Txn<'_>) -> Result<(), LmdbError>,
+        write: impl FnOnce(&mut Txn<'_>) -> Result<(), LmdbError>,
     ) -> Result<(), LmdbError> {
         let state = self.state()?;
-        let txn = ScopedTxn::begin(&state, 0)?;
-        write(&txn.0)?;
+        let mut txn = ScopedTxn::begin(&state, 0)?;
+        write(&mut txn.0)?;
         txn.commit()
     }
 
@@ -604,7 +604,8 @@ fn empty_val() -> ffi::MDB_val {
 }
 
 /// # Safety
-/// `value` must come from LMDB within a live transaction.
+/// `value` must come from LMDB and the slice must expire before the next
+/// update or the end of that transaction, whichever comes first.
 unsafe fn bytes_of<'t>(value: &ffi::MDB_val) -> &'t [u8] {
     if value.mv_size == 0 {
         return &[];
@@ -648,8 +649,54 @@ impl Drop for ScanCursor {
     }
 }
 
-/// One transaction's view of the main database; borrowed slices live as long
-/// as the transaction.
+/// One transaction's view of the main database.
+///
+/// LMDB can invalidate a borrowed value on the next update, even to another
+/// key. Finish using the value first, or copy it if the update needs it.
+///
+/// ```compile_fail,E0502
+/// # use xian_vm_core::lmdb_env::{LmdbEnv, LmdbError};
+/// # fn example(env: &LmdbEnv) -> Result<(), LmdbError> {
+/// env.write(|txn| {
+///     let previous = txn.get(b"source")?;
+///     txn.put(b"other", b"new")?;
+///     assert!(previous.is_some());
+///     Ok(())
+/// })
+/// # }
+/// ```
+///
+/// A scan also borrows the transaction until its callback returns.
+///
+/// ```compile_fail
+/// # use xian_vm_core::lmdb_env::{LmdbEnv, LmdbError};
+/// # fn example(env: &LmdbEnv) -> Result<(), LmdbError> {
+/// env.write(|txn| {
+///     txn.scan_from(b"", |key, _| {
+///         txn.delete(key)?;
+///         Ok(true)
+///     })
+/// })
+/// # }
+/// ```
+///
+/// Read callbacks have no write access.
+///
+/// ```compile_fail,E0596
+/// # use xian_vm_core::lmdb_env::{LmdbEnv, LmdbError};
+/// # fn example(env: &LmdbEnv) -> Result<(), LmdbError> {
+/// env.read(|txn| txn.clear())
+/// # }
+/// ```
+///
+/// The same holds for pinned snapshots.
+///
+/// ```compile_fail,E0596
+/// # use xian_vm_core::lmdb_env::{ReadSnapshot, LmdbError};
+/// # fn example(snapshot: &ReadSnapshot) -> Result<(), LmdbError> {
+/// snapshot.read(|txn| txn.delete(b"key"))
+/// # }
+/// ```
 pub struct Txn<'e> {
     txn: *mut ffi::MDB_txn,
     dbi: ffi::MDB_dbi,
@@ -660,7 +707,8 @@ impl<'e> Txn<'e> {
     pub fn get(&self, key: &[u8]) -> Result<Option<&[u8]>, LmdbError> {
         let mut key = val(key);
         let mut data = empty_val();
-        // SAFETY: live transaction; data points into the map while it lives.
+        // SAFETY: the slice borrows self, excluding updates and transaction
+        // completion for as long as the caller uses the slice.
         match unsafe { ffi::mdb_get(self.txn, self.dbi, &mut key, &mut data) } {
             ffi::MDB_NOTFOUND => Ok(None),
             code => check(code, "mdb_get").map(|_| Some(unsafe { bytes_of(&data) })),
@@ -677,7 +725,7 @@ impl<'e> Txn<'e> {
         Ok(stat.ms_entries)
     }
 
-    pub fn put(&self, key: &[u8], value: &[u8]) -> Result<(), LmdbError> {
+    pub fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), LmdbError> {
         let mut key = val(key);
         let mut data = val(value);
         // SAFETY: live write transaction.
@@ -688,7 +736,7 @@ impl<'e> Txn<'e> {
     }
 
     /// Delete `key`; a missing key is not an error.
-    pub fn delete(&self, key: &[u8]) -> Result<(), LmdbError> {
+    pub fn delete(&mut self, key: &[u8]) -> Result<(), LmdbError> {
         let mut key = val(key);
         // SAFETY: live write transaction.
         match unsafe { ffi::mdb_del(self.txn, self.dbi, &mut key, ptr::null_mut()) } {
@@ -698,7 +746,7 @@ impl<'e> Txn<'e> {
     }
 
     /// Remove every entry, keeping the database.
-    pub fn clear(&self) -> Result<(), LmdbError> {
+    pub fn clear(&mut self) -> Result<(), LmdbError> {
         // SAFETY: live write transaction.
         check(unsafe { ffi::mdb_drop(self.txn, self.dbi, 0) }, "mdb_drop")
     }
@@ -732,7 +780,8 @@ impl<'e> Txn<'e> {
 }
 
 /// # Safety
-/// `cursor` must be live; returned slices live as long as its transaction.
+/// `cursor` must be live. The returned slices must expire before the next
+/// update or the end of the transaction.
 unsafe fn cursor_step<'t>(
     cursor: *mut ffi::MDB_cursor,
     start: Option<&[u8]>,
@@ -1104,6 +1153,34 @@ mod tests {
         env.read(|txn| {
             assert_eq!(txn.get(b"failed")?, None);
             assert_eq!(txn.get(b"retry")?, Some(&b"saved"[..]));
+            Ok(())
+        })
+        .unwrap();
+        env.close();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_writer_can_read_again_after_updating_the_same_transaction() {
+        let dir = temp_dir("read_update");
+        let env = LmdbEnv::open(&dir, options()).unwrap();
+        env.write(|txn| {
+            txn.put(b"source", b"old")?;
+            let previous = txn.get(b"source")?.unwrap().to_vec();
+            txn.put(b"source", b"new")?;
+            assert_eq!(txn.get(b"source")?, Some(&b"new"[..]));
+            txn.delete(b"source")?;
+            assert_eq!(txn.get(b"source")?, None);
+            txn.delete(b"source")?;
+            txn.put(b"temporary", b"value")?;
+            txn.clear()?;
+            assert_eq!(txn.entries()?, 0);
+            txn.put(b"saved", &previous)
+        })
+        .unwrap();
+        env.read(|txn| {
+            assert_eq!(txn.entries()?, 1);
+            assert_eq!(txn.get(b"saved")?, Some(&b"old"[..]));
             Ok(())
         })
         .unwrap();
