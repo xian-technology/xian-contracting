@@ -14,6 +14,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Local V2 hash reads, writes and prefix scans use the VM's rendering
+  for collection keys, including decimals and binary data inside them.
 - Python V2 storage encoding checks nested strings and keys for surrogate
   code points so stored JSON stays readable and keeps distinct keys.
 - Compiler fixtures preserve the original file's line endings so their

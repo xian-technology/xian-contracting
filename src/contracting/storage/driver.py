@@ -14,8 +14,9 @@ from pathlib import Path
 
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.encoding import encode
+from xian_runtime_types.set_codec import is_wrapper_set
 from xian_runtime_types.time import Datetime
-from xian_vm_core import BlockState, stored_value_bytes
+from xian_vm_core import BlockState, render_storage_key_part, stored_value_bytes
 
 from contracting import constants
 from contracting.compilation.vm import DEFAULT_VM_PROFILE, SUPPORTED_VM_PROFILES, XIAN_VM_V2_PROFILE
@@ -327,6 +328,8 @@ class Driver:
 
     def _hash_key_part(self, value: object) -> str:
         if self.vm_profile == XIAN_VM_V2_PROFILE:
+            if isinstance(value, (list, tuple, dict)) or is_wrapper_set(value):
+                return render_storage_key_part(value)
             if isinstance(value, (decimal.Decimal, ContractingDecimal)):
                 return canonical_fixed(value)
             if isinstance(value, (bytes, bytearray)):

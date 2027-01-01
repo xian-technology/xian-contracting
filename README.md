@@ -103,6 +103,11 @@ function that contains the contract definition. Pass fractional inputs as
   that argument instead.
 - A local `Hash` rejects slices in any key position. Use `ledger.all()`
   to read all values or `ledger.all(account)` to read a prefix.
+- A top-level tuple in `ledger[account, key]` selects two dimensions.
+  Collection-valued V2 dimensions use the VM's renderer, so a list
+  such as `[Decimal("2.00"), b"'"]` reaches the same slot locally and
+  through an exported function. Existing entries created with Python's
+  previous spelling are left in place.
 - Local `Variable` and `Hash` objects capture their defaults at declaration.
   Each missing read gets its own copy, including collections inside tuples.
   To keep a change, call `variable.set(value)` or assign `ledger[key] = value`.

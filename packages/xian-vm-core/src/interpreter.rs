@@ -135,6 +135,8 @@ mod value_formatting;
 #[cfg(any(feature = "engine", test))]
 pub(crate) use support::is_normalized_set;
 pub(crate) use support::python_is_printable;
+#[cfg(feature = "python-extension")]
+pub(crate) use support::storage_key_part;
 #[path = "syscall_dispatch.rs"]
 mod syscall_dispatch;
 #[path = "type_annotations.rs"]

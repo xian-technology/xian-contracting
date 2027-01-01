@@ -114,6 +114,12 @@ A local `Variable.get()` returns its declared default immediately after
 as `None`. A hash key or prefix that exceeds the rendering limits fails the
 transaction before accessing storage.
 
+For Python tools, `render_storage_key_part(value)` applies the VM's
+rendering and separator checks to one V2 hash dimension. For example,
+`render_storage_key_part([Decimal("2.00")])` returns `"[2]"`. Split
+multidimensional keys first. The caller checks the total key length,
+including the contract, variable and separators.
+
 V2 `Hash.all(*prefix)` and `Hash.clear(*prefix)` select the whole hash only
 when called without arguments; `""` is an ordinary first dimension. V2
 `crypto.key_is_valid` accepts exactly 64 lowercase hex characters.

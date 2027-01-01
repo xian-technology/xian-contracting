@@ -18,6 +18,7 @@ from ._native import (
     TransactionAdmissionCache,
     VmIrValidationError,
     VmRuntimeExecutionError,
+    _render_storage_key_part,
     admit_batch,
     charged_bytes,
     contract_import_failure,
@@ -201,6 +202,19 @@ def coerce_call_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
     return decode_wire_numbers(normalize_wire_numbers(kwargs))
 
 
+def render_storage_key_part(value: Any) -> str:
+    """Render one V2 hash dimension using the VM's bounded key renderer.
+
+    Apply the external call conversion to collections and exact decimals.
+    A tuple supplied as one dimension remains a tuple. The caller splits
+    a multidimensional hash key before calling this function.
+    """
+    normalized = decode_wire_numbers(normalize_wire_numbers(value))
+    if isinstance(value, tuple):
+        normalized = tuple(normalized)
+    return _render_storage_key_part(normalized)
+
+
 def native_error_result(status_code: int, result: Any, *, exception=None) -> Any:
     """The receipt result of a native execution: the structured exception of
     a failure when there is one, else the value or failure text. Failure
@@ -259,6 +273,7 @@ __all__ = [
     "native_error_result",
     "protocol_components",
     "protocol_components_json",
+    "render_storage_key_part",
     "required_chi",
     "runtime_info",
     "runtime_info_json",

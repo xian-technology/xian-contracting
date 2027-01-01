@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 import pytest
+from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 
 from contracting.artifacts import CONTRACT_ARTIFACT_FORMAT_V1
 from contracting.local import (
@@ -702,8 +703,21 @@ def test_ordinary_call_name_argument_cannot_spoof_submission_context(tmp_path):
         ) is None
 
 
-@pytest.mark.parametrize("kind", [bytes, bytearray])
-def test_local_binary_hash_keys_match_the_vm_in_both_directions(tmp_path, kind):
+@pytest.mark.parametrize(
+    "key",
+    [
+        b"quote'\x00\t\xff",
+        bytearray(b"quote'\x00\t\xff"),
+        [Decimal("2.00")],
+        [b"'"],
+        [[Decimal("2.0"), bytearray(b"'")]],
+        [(1, 2)],
+        ContractingSet([b"'"]),
+        ContractingFrozenSet([b"'"]),
+        ContractingSet([(b"'",), ContractingFrozenSet([b"'"])]),
+    ],
+)
+def test_local_hash_keys_match_the_vm_in_both_directions(tmp_path, key):
     source = """values = Hash()
 
 @export
@@ -715,14 +729,15 @@ def put(key: Any):
 def read(key: Any):
     return values[key]
 """
-    key = kind(b"quote'\x00\t\xff")
     with ContractingClient(storage_home=tmp_path) as client:
         client.submit(source, name="con_binary")
         proxy = client.get_contract_proxy("con_binary")
         proxy.put(key=key)
         assert proxy.values[key] == 9
+        assert proxy.values[key, "nested"] == 7
         assert proxy.values.all(key) == [7]
         assert proxy.quick_read("values", key, ["nested"]) == 7
+        assert client.get_var("con_binary", "values", [key]) == 9
         proxy.values[key] = 11
         client.raw_driver.commit()
 
@@ -731,3 +746,37 @@ def read(key: Any):
 
     with Driver(storage_home=tmp_path / "archive", vm_profile="xian_vm_v1") as archive:
         assert archive.make_key("con_binary", "values", [key]) == f"con_binary.values:{key}"
+
+
+def test_v2_hash_key_part_renderer_keeps_dimensions_in_the_caller(tmp_path):
+    from xian_vm_core import render_storage_key_part
+
+    assert render_storage_key_part([Decimal("2.00"), b"'"]) == r"[2, b'\'']"
+    assert render_storage_key_part((1, 2)) == "(1, 2)"
+    assert render_storage_key_part("plain") == "plain"
+    with pytest.raises(ValueError, match="Illegal delimiter"):
+        render_storage_key_part([":"])
+    with pytest.raises(ValueError, match="Illegal separator"):
+        render_storage_key_part([Decimal("1.2")])
+    cyclic = []
+    cyclic.append(cyclic)
+    with pytest.raises(ValueError, match="cyclic"):
+        render_storage_key_part(cyclic)
+
+    with ContractingClient(storage_home=tmp_path) as client:
+        client.submit(
+            """values = Hash()
+
+@export
+def put():
+    values[1, 2] = 3
+    values[(1, 2), 4] = 5
+""",
+            name="con_dimensions",
+        )
+        proxy = client.get_contract_proxy("con_dimensions")
+        proxy.put()
+        assert proxy.values[1, 2] == 3
+        assert proxy.values[(1, 2), 4] == 5
+        assert proxy.values.all((1, 2)) == [5]
+        assert client.get_var("con_dimensions", "values", [(1, 2), 4]) == 5

@@ -1954,7 +1954,7 @@ pub(super) fn hash_scan_prefix(values: &[VmValue]) -> Result<String, VmExecution
     Ok(format!("{prefix}{STORAGE_DELIMITER}"))
 }
 
-pub(super) fn storage_key_part(value: &VmValue) -> Result<String, VmExecutionError> {
+pub(crate) fn storage_key_part(value: &VmValue) -> Result<String, VmExecutionError> {
     let rendered = match value.snapshot() {
         VmValue::String(value) => value,
         // A diagnostic placeholder must never identify a storage entry.

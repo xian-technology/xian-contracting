@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Added
+
+- Python tools can call `render_storage_key_part(value)` to render one
+  V2 hash dimension exactly as the VM does, including nested collections.
+
 ### Fixed
 
 - A fee-free call can run in a driver's preview without trying to open a

@@ -504,6 +504,14 @@ fn _stored_value_debug(data: &[u8]) -> PyResult<String> {
         .map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
+/// Render one normalized V2 hash key part. The caller handles dimensions.
+#[pyfunction]
+fn _render_storage_key_part(value: Bound<'_, PyAny>) -> PyResult<String> {
+    py_to_vm(value)
+        .and_then(|value| crate::interpreter::storage_key_part(&value))
+        .map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
 /// Parity hook: the stored-value bytes Rust writes for the `VmValue` a Python
 /// value becomes at the V2 VM boundary. Raises `ValueError` when refused.
 #[pyfunction]
@@ -567,6 +575,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(validate_module_ir_json, module)?)?;
     module.add_function(wrap_pyfunction!(module_load_failure_json, module)?)?;
     module.add_function(wrap_pyfunction!(contract_import_failure, module)?)?;
+    module.add_function(wrap_pyfunction!(_render_storage_key_part, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_vm_value_debug, module)?)?;
     module.add_function(wrap_pyfunction!(_stored_value_encode_debug, module)?)?;
