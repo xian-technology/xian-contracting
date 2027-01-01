@@ -2,9 +2,18 @@ use crate::{wire, Error};
 use libcrux_ml_dsa::ml_dsa_65::{verify, MLDSA65Signature, MLDSA65VerificationKey};
 use sha3::{Digest, Sha3_256, Sha3_384};
 
+pub(crate) fn scope(chain: &str, pool: &[u8; 32]) -> Vec<u8> {
+    [
+        &[chain.len() as u8][..],
+        chain.as_bytes(),
+        pool,
+        b"con_native_shielded_pool\x00currency\x00",
+    ]
+    .concat()
+}
+
 pub(crate) fn verify_inputs(
-    chain: &str,
-    pool: &[u8; 32],
+    context: &[u8],
     spend: &wire::Spend<'_>,
 ) -> Result<Vec<[u8; 32]>, Error> {
     let serials = spend.serials.as_chunks::<32>().0.to_vec();
@@ -26,10 +35,7 @@ pub(crate) fn verify_inputs(
         }
         let intent = Sha3_384::new()
             .chain_update(b"XIAN-MATRICT-N50-SPEND\x00\x01")
-            .chain_update([chain.len() as u8])
-            .chain_update(chain.as_bytes())
-            .chain_update(pool)
-            .chain_update(b"con_native_shielded_pool\x00currency\x00")
+            .chain_update(context)
             .chain_update([slot as u8])
             .chain_update(spend.body)
             .finalize();

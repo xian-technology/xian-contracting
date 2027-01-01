@@ -39,6 +39,8 @@ pub fn references(action: &str, record_b64: &str) -> Result<Vec<u32>, Error> {
 }
 
 mod authority;
+mod private_fee;
+pub use private_fee::{AuthorizedFee, PrivateFee, VerifiedFee};
 mod lattice;
 use sha3::{Digest, Sha3_384};
 use wire::{Action, COIN, KEY, NOTE, REFS};
@@ -104,17 +106,11 @@ fn deposit(record: &Record, ring: &[u8]) -> Result<Verified, Error> {
     })
 }
 
-fn spend_record(
-    record: &Record,
-    chain: &str,
-    pool: &[u8; 32],
-    ring: &[u8],
-) -> Result<Verified, Error> {
+fn spend_record(record: &Record, serials: Vec<[u8; 32]>, ring: &[u8]) -> Result<Verified, Error> {
     let spend = record.spend();
     if ring.len() != REFS * NOTE || &Sha3_384::digest(ring)[..] != spend.digest {
         return Err(Error::Ring);
     }
-    let serials = authority::verify_inputs(chain, pool, &spend)?;
     let (first, second) = record.outputs();
     let (outputs, amount_atoms, withdraw_to) = match spend.withdrawal {
         None => (vec![enrolled(first)?, enrolled(second)?], 0, None),
@@ -220,7 +216,11 @@ impl PreparedRecord {
     ) -> Result<Verified, Error> {
         match self.record.action {
             Action::Deposit => deposit(&self.record, ring),
-            Action::Pay | Action::Withdraw => spend_record(&self.record, chain, pool, ring),
+            Action::Pay | Action::Withdraw => {
+                let serials =
+                    authority::verify_inputs(&authority::scope(chain, pool), &self.record.spend())?;
+                spend_record(&self.record, serials, ring)
+            }
         }
     }
 }

@@ -16,8 +16,8 @@ pub(crate) const AUTH: usize = AUTH_KEY + 3309;
 const HEADER: usize = 5;
 const SPEND_PREFIX: usize = HEADER + 48 + 4 * REFS + 64;
 const DEPOSIT_SIZE: usize = HEADER + 2 * (OUTPUT + DISCLOSURE);
-const PAY_SIZE: usize = SPEND_PREFIX + 2 * OUTPUT + PROOF + 2 * AUTH;
-const WITHDRAW_SIZE: usize = PAY_SIZE + 32 + DISCLOSURE;
+pub(crate) const PAY_SIZE: usize = SPEND_PREFIX + 2 * OUTPUT + PROOF + 2 * AUTH;
+pub(crate) const WITHDRAW_SIZE: usize = PAY_SIZE + 32 + DISCLOSURE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -43,6 +43,10 @@ impl Record {
             return Err(Error::Format);
         }
         let bytes = STANDARD.decode(text).map_err(|_| Error::Format)?;
+        Self::binary(action, size, bytes)
+    }
+
+    pub(crate) fn binary(action: Action, size: usize, bytes: Vec<u8>) -> Result<Self, Error> {
         if bytes.len() != size || &bytes[..4] != b"XMP1" || bytes[4] != action as u8 {
             return Err(Error::Format);
         }
