@@ -93,8 +93,9 @@ function that contains the contract definition. Pass fractional inputs as
   call. Reusing the input for a preview leaves earlier records intact.
 - To preview several calls, use `with client.raw_driver.discarding_changes():`.
   Each local call sees earlier successful writes in the preview. Leaving
-  the block restores the pending state, even if a call raises. Keep commits
-  outside the block and use only one preview scope at a time.
+  the block restores the pending state, even if a call raises. A preview
+  inside a system hook adds no events to the block's system receipt.
+  Keep commits outside the block and use only one preview scope at a time.
 - Pass `now=...` on a proxy call to override the client's clock for that
   call. A time supplied in the call's `environment` takes precedence.
   If the export declares a parameter named `now`, the keyword supplies

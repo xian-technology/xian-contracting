@@ -231,7 +231,8 @@ The overlay also records what the chain itself changes in a block
 (`src/chain_record.rs`): system calls, governed patches and the node's own
 records. `StateView::record_chain` says whether the next writes belong to the
 chain or to the block's transactions, and the last writer of a key answers for
-it. `take_chain_receipt` ends the record. It returns `{"events":[...],"state":[...]}`
+it. Calls in a driver's preview contribute neither writes nor events to the
+record. `take_chain_receipt` ends the record. It returns `{"events":[...],"state":[...]}`
 in the format of transaction receipts, or nothing when the chain changed
 nothing. `state` holds the final value of each key that differs from what the
 committed state and the transaction receipts already say.

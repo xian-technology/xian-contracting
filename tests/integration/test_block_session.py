@@ -1,10 +1,12 @@
 """The host can yield to a worker without publishing a partial block."""
 
+import json
 from unittest.mock import Mock, call
 
 import pytest
 from xian_vm_core import BlockSession
 
+from contracting.local import ContractingClient
 from contracting.storage.driver import Driver
 
 
@@ -16,6 +18,42 @@ def _host(driver):
     ]
     host.admit.return_value = host.transactions
     return host
+
+
+@pytest.mark.parametrize("hook", ["checkpoints", "rebalance"])
+def test_system_receipt_omits_previewed_calls(tmp_path, hook):
+    with ContractingClient(storage_home=tmp_path) as client:
+        client.submit(
+            """changed = LogEvent('Changed', {'value': int})
+total = Variable(default_value=0)
+@export
+def add(value: int):
+    total.set(total.get() + value)
+    changed({'value': value})
+    return total.get()
+""",
+            name="con_usage",
+        )
+        driver = client.raw_driver
+        driver.commit()
+        contract = client.get_contract_proxy("con_usage")
+
+        def update():
+            assert contract.add(value=2) == 2
+            with driver.discarding_changes():
+                assert contract.add(value=10) == 12
+            assert contract.add(value=3) == 5
+
+        host = Mock(transactions=[])
+        host.admit.return_value = []
+        getattr(host, hook).side_effect = update
+        session = BlockSession(driver)
+        session.begin(host)
+        session.finalize(host, session.receipts(host, []))
+        host.system_receipt.assert_called_once()
+        receipt = json.loads(host.system_receipt.call_args.args[1])
+        assert receipt["state"] == [{"key": "con_usage.total", "value": 5}]
+        assert [event["data"]["value"] for event in receipt["events"]] == [2, 3]
 
 
 def test_pending_block_is_hidden_until_atomic_commit(tmp_path):

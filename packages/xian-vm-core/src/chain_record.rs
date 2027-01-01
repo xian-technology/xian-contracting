@@ -40,7 +40,8 @@ impl StateView {
         event: impl FnOnce() -> Result<String, String>,
     ) -> Result<(), String> {
         let mut overlay = lock(&self.overlay);
-        if overlay.chain.recording {
+        // Like BlockState::write, a preview never contributes to the chain receipt.
+        if overlay.chain.recording && !overlay.in_scope() {
             overlay.chain.events.push(event()?);
         }
         Ok(())
@@ -153,6 +154,22 @@ mod tests {
         assert_eq!(
             fixture.view.take_chain_receipt().unwrap().unwrap(),
             r#"{"events":[{}],"state":[]}"#
+        );
+    }
+
+    #[test]
+    fn a_preview_leaves_no_events_in_the_chain_receipt() {
+        let fixture = fixture("chain_preview");
+        let view = &fixture.view;
+        view.record_chain(true);
+        view.chain_event(|| Ok(r#"{"value":2}"#.into())).unwrap();
+        lock(view.overlay()).begin_discarding().unwrap();
+        view.chain_event(|| Ok(r#"{"value":10}"#.into())).unwrap();
+        lock(view.overlay()).discard().unwrap();
+        view.chain_event(|| Ok(r#"{"value":3}"#.into())).unwrap();
+        assert_eq!(
+            view.take_chain_receipt().unwrap().unwrap(),
+            r#"{"events":[{"value":2},{"value":3}],"state":[]}"#
         );
     }
 
