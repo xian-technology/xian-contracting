@@ -369,6 +369,10 @@ impl PyBlockExecutor {
         cost: &mut Option<u64>,
         cache: Option<&Bound<'_, TransactionAdmissionCache>>,
     ) -> PyResult<PreparedTx> {
+        if raw.starts_with(b"XPF1") {
+            return crate::block_executor::private_fee::prepare(raw, &self.block_meta)
+                .ok_or_else(|| PyValueError::new_err("invalid private fee frame"));
+        }
         if !is_transition(document)? {
             return ordinary_input(raw, &self.block_meta, cache);
         }
@@ -448,12 +452,33 @@ impl PyBlockExecutor {
     }
 }
 
+#[pyfunction]
+fn private_fee_admission(
+    raw: &[u8],
+    chain: &str,
+    store: PyRef<'_, PyLmdbEnvironment>,
+    overlay: PyRef<'_, PyBlockState>,
+) -> PyResult<(u64, String, Vec<String>)> {
+    use crate::block_executor::private_fee::{Plan, Refusal};
+    let view = StateView::new(store.store(), overlay.shared());
+    match Plan::check(&view, chain, raw) {
+        Ok(plan) => Ok((plan.chi, plan.action.into(), plan.claims)),
+        Err(Refusal::Invalid) => Err(PyValueError::new_err(
+            "invalid or unavailable private fee spend",
+        )),
+        Err(Refusal::Storage(crate::settlement::Stop::Fault(reason))) => {
+            Err(LmdbStorageError::new_err(reason))
+        }
+    }
+}
+
 pub(super) fn register(module: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         crate::payment_worker::_payment_worker,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(private_fee_admission, module)?)?;
     module.add_class::<PyBlockExecutor>()?;
     Ok(())
 }

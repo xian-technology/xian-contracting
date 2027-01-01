@@ -19,6 +19,7 @@
 //! node halts.
 // The browser build runs single transactions: block-only parts are unused there.
 #![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
+pub(crate) mod private_fee;
 use crate::block_host::features::zk_retired;
 use crate::block_host::modules::{exports, runnable, uses_zk};
 use crate::block_host::{
@@ -362,6 +363,9 @@ impl BlockExecutor {
 
     /// The transaction, executed and staged.
     pub fn execute(&self, tx: &PreparedTx) -> Settled<TxOutcome> {
+        if let Some(raw) = &tx.private_frame {
+            return self.execute_private(tx, raw);
+        }
         let rate = self.chi_rate()?;
         // Admission takes only 64-hex senders: the key is always storable.
         let balance_key = format!("currency.balances:{}", tx.sender);

@@ -51,6 +51,7 @@ fn prepared(
     Some(PreparedTx {
         transition_chi: None,
         opening: None,
+        private_frame: None,
         kwargs: kwargs_from_py(kwargs).ok()?,
         context: context_from_py(context.as_any()).ok()?,
         sender,

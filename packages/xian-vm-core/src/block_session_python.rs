@@ -54,7 +54,12 @@ fn admitted_nonces(transactions: &Bound<'_, PyList>) -> PyResult<Nonces> {
     let mut writes = Vec::with_capacity(transactions.len());
     for tx in transactions.iter() {
         let payload = tx.get_item("payload")?;
-        let key = nonce_key(&payload.get_item("sender")?.extract::<String>()?);
+        let sender = payload.get_item("sender")?.extract::<String>()?;
+        // A pool queue identity is not a public account. Its serials prevent replay.
+        if sender.starts_with("private-fee/") {
+            continue;
+        }
+        let key = nonce_key(&sender);
         if let Some(message) = storage_key_error(&key) {
             return Err(PyValueError::new_err(message));
         }

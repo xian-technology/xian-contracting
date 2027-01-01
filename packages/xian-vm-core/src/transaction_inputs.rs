@@ -27,6 +27,7 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
 /// One transaction's inputs, as the Python node converted them.
 pub struct PreparedTx {
+    pub(crate) private_frame: Option<Box<[u8]>>,
     pub(crate) sender: String,
     pub(crate) contract: String,
     pub(crate) function: String,
@@ -201,6 +202,7 @@ impl ExternalCall {
             size_bytes,
             transition_chi,
             opening: None,
+            private_frame: None,
             sender: self.sender,
             contract: self.contract,
             function: self.function,

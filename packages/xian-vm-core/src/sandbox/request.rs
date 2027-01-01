@@ -232,6 +232,7 @@ fn run(
     let tx = PreparedTx {
         transition_chi: None,
         opening: None,
+        private_frame: None,
         sender,
         contract,
         function,
