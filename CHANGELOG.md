@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Changed
 
+- Python `ContractingSet` and `ContractingFrozenSet` use V2 equality by
+  default. Lists such as `[True, 1]` keep both members. Archived V1 sets
+  retain their historical equality.
 - `ContractingClient` refuses to install a missing `submission` contract
   on a supplied driver with pending writes. Commit or roll back the
   writes first, or pass `submission_filename=None` to skip installation.

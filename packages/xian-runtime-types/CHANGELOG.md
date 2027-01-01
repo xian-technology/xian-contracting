@@ -6,6 +6,14 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Changed
+
+- New `ContractingSet` and `ContractingFrozenSet` instances keep booleans
+  distinct from numbers as V2 does, including inside tuples and frozen
+  sets. Pass `[True, 1]` to keep both. A Python built-in set may already
+  have merged them. V1 readers keep historical equality, and V1 writes
+  reject sets that would lose members.
+
 ### Fixed
 
 - V2 storage encoding rejects surrogate code points in Python strings and

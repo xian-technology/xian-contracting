@@ -1,3 +1,6 @@
+import pickle
+from copy import copy, deepcopy
+
 import pytest
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 from xian_runtime_types.decimal import ContractingDecimal
@@ -87,11 +90,10 @@ def test_contracting_set_rejects_unhashable_members():
 @pytest.mark.parametrize(
     "left,right",
     [
-        (True, 1),
         (1, 1.0),
         (1, ContractingDecimal("1")),
-        ((True,), (1,)),
-        (ContractingFrozenSet([True]), ContractingFrozenSet([1])),
+        ((1,), (ContractingDecimal("1"),)),
+        (ContractingFrozenSet([1]), ContractingFrozenSet([ContractingDecimal("1")])),
     ],
 )
 def test_equal_frozen_sets_are_interchangeable_dictionary_keys(left, right):
@@ -111,8 +113,8 @@ def test_equal_local_and_decoded_sets_are_mutual_subsets(wrapper):
         assert left == right and left <= right and left >= right
         assert left.issubset(right) and left.issuperset(right)
         assert not left < right and not left > right
-    assert len(local.union(wrapper([True]))) == 1
-    assert len(local.union([True])) == 1
+    assert len(local.union(wrapper([True]))) == 2
+    assert len(local.union([True])) == 2
     both = decoded.union([True])
     assert local < both and both > local
     assert not local > both and not both < local
@@ -140,6 +142,49 @@ def test_decoded_frozen_keys_do_not_replace_local_keys_with_other_numeric_types(
     local = ContractingFrozenSet([1])
     assert len({decoded: "flag", local: "count"}) == 2
     assert len({local: "count", decoded: "flag"}) == 2
+
+
+@pytest.mark.parametrize("wrapper", [ContractingSet, ContractingFrozenSet])
+@pytest.mark.parametrize(
+    "flag,number",
+    [
+        (True, 1),
+        (False, 0),
+        ((True,), (1,)),
+        (ContractingFrozenSet([True]), ContractingFrozenSet([1])),
+    ],
+)
+def test_new_sets_distinguish_boolean_members_including_nested_copies(wrapper, flag, number):
+    flags, numbers = wrapper([flag]), wrapper([number])
+    assert flags != numbers
+    assert flag not in numbers and number not in flags
+    both = wrapper(iter([number, flag, number, flag]))
+    assert len(both) == 2
+    assert len({ContractingFrozenSet(flags), ContractingFrozenSet(numbers)}) == 2
+    assert both == flags | numbers == numbers ^ flags
+    assert both - numbers == flags
+    assert both & numbers == numbers
+    for duplicate in (both.copy(), copy(both), deepcopy(both), pickle.loads(pickle.dumps(both))):
+        assert duplicate == both
+        assert encode(duplicate) == encode(both)
+        if wrapper is ContractingSet:
+            duplicate.remove(number)
+            assert flag in duplicate and number not in duplicate
+            duplicate.add(number)
+            assert duplicate == both
+    assert len(both) == 2
+
+
+@pytest.mark.parametrize("wrapper", [ContractingSet, ContractingFrozenSet])
+def test_legacy_set_readers_and_copies_keep_historical_equality(wrapper):
+    tag = "__set__" if wrapper is ContractingSet else "__frozenset__"
+    archived = decode('{"' + tag + '":[true,1]}', vm_profile="xian_vm_v1")
+    assert len(archived) == 1 and next(iter(archived)) is True
+    restored = decode(encode(archived, vm_profile="xian_vm_v1"), vm_profile="xian_vm_v1")
+    for original in (archived, restored, archived.copy(), pickle.loads(pickle.dumps(archived))):
+        assert 1 in original and len(original.union([1])) == 1
+        assert 1 not in wrapper(original)
+        assert len(original | wrapper([1])) == 2
 
 
 def test_wrapping_a_decoded_set_and_combining_multiple_sets_preserves_both_members():

@@ -117,13 +117,25 @@ def _iterable_values(iterable=None):
 class _ContractingSetBase:
     __slots__ = ("_exact_numbers", "_values")
 
+    def __init__(self, iterable=None):
+        self._init_members(iterable, exact_numbers=True)
+
     @classmethod
     def _from_v2_members(cls, iterable):
+        # Entry point for the native VM, including previously built bindings.
+        return cls(iterable)
+
+    @classmethod
+    def _from_v1_members(cls, iterable):
         result = cls.__new__(cls)
-        result._init_members(iterable, exact_numbers=True)
+        result._init_members(iterable, exact_numbers=False)
         return result
 
-    def _init_members(self, iterable, *, exact_numbers=False):
+    @classmethod
+    def _constructor(cls, exact_numbers):
+        return cls if exact_numbers else cls._from_v1_members
+
+    def _init_members(self, iterable, *, exact_numbers):
         # Both initializers reach here, including an unbound set.__init__.
         # Only a mutable receiver can replace an existing member tuple.
         if hasattr(self, "_values"):
@@ -131,7 +143,7 @@ class _ContractingSetBase:
         if isinstance(iterable, _ContractingSetBase):
             exact_numbers = exact_numbers or iterable._exact_numbers
             # Normalized tuples are immutable. Mutations replace the tuple,
-            # so promoting a local operand needs no second normalization.
+            # so promoting an archived operand needs no second normalization.
             values = iterable._values
         else:
             equals = _exact_values_equal if exact_numbers else _values_equal
@@ -144,10 +156,10 @@ class _ContractingSetBase:
         return _exact_values_equal if self._exact_numbers else _values_equal
 
     def _new(self, values):
-        return self._from_v2_members(values) if self._exact_numbers else type(self)(values)
+        return self._constructor(self._exact_numbers)(values)
 
     def _combined(self, others):
-        # A local wrapper may meet a V2 result from the VM or storage. Use
+        # An archived wrapper may meet a V2 result from the VM or storage. Use
         # one equality rule for every operand, independent of their order.
         if not self._exact_numbers and any(
             isinstance(other, _ContractingSetBase) and other._exact_numbers for other in others
@@ -282,9 +294,6 @@ def _require_mutable_set(value):
 class ContractingSet(_ContractingSetBase):
     __slots__ = ()
 
-    def __init__(self, iterable=None):
-        self._init_members(iterable)
-
     def __repr__(self):
         return self._members_repr() if self else "set()"
 
@@ -324,10 +333,7 @@ class ContractingSet(_ContractingSetBase):
 class ContractingFrozenSet(_ContractingSetBase):
     __slots__ = ("_hash",)
 
-    def __init__(self, iterable=None):
-        self._init_members(iterable)
-
-    def _init_members(self, iterable, *, exact_numbers=False):
+    def _init_members(self, iterable, *, exact_numbers):
         super()._init_members(iterable, exact_numbers=exact_numbers)
         # Equal frozen sets share cardinality under either numeric profile.
         object.__setattr__(self, "_hash", hash(len(self)))
@@ -341,8 +347,7 @@ class ContractingFrozenSet(_ContractingSetBase):
     def __reduce__(self):
         # Reconstruct through the initializer so values and cached hash agree.
         # Copy/deepcopy/pickle must not assign immutable slots.
-        constructor = self._from_v2_members if self._exact_numbers else type(self)
-        return constructor, (self._values,)
+        return self._constructor(self._exact_numbers), (self._values,)
 
     def __repr__(self):
         return f"frozenset({self._members_repr()})" if self else "frozenset()"

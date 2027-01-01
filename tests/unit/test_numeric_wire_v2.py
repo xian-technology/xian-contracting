@@ -115,8 +115,8 @@ def test_v2_wire_json_rejects_noncanonical_numeric_tokens(token):
 
 
 def test_v2_sets_preserve_boolean_identity_through_nested_storage():
-    nested = ContractingFrozenSet._from_v2_members([True, 1, ContractingDecimal("1")])
-    value = ContractingSet._from_v2_members([(True,), (1,), nested])
+    nested = ContractingFrozenSet([True, 1, ContractingDecimal("1")])
+    value = ContractingSet([(True,), (1,), nested])
     decoded = decode(encode(value, vm_profile=PROFILE), vm_profile=PROFILE)
     assert list(decoded) == [(True,), (1,), nested]
     assert [type(x[0]) for x in list(decoded)[:2]] == [bool, int]
@@ -127,7 +127,7 @@ def test_v2_sets_preserve_boolean_identity_through_nested_storage():
     assert (True,) in value and (1,) not in value
     value.add((1,))
     assert encode(value, vm_profile=PROFILE) == encode(decoded, vm_profile=PROFILE)
-    assert len(ContractingSet([True, 1])) == 1
+    assert len(ContractingSet([True, 1])) == 2
 
 
 def test_unqualified_wire_apis_select_the_current_numeric_profile():

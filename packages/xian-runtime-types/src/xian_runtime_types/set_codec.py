@@ -71,6 +71,7 @@ class _Budget:
         self.bytes = 0
         self.normalization_work = 0
         self.normalization = normalization
+        self.has_boolean = False
 
     def add(self, size):
         self.bytes += size
@@ -139,6 +140,7 @@ def _encode_member(value, budget, depth, exact_numbers):
     if value is None:
         return budget.scalar(["none"])
     if type(value) is bool:
+        budget.has_boolean = True
         return budget.scalar(["bool", value])
     if type(value) is int:
         if exact_numbers:
@@ -187,10 +189,20 @@ def _encode_member(value, budget, depth, exact_numbers):
 
 
 def encode_set_value(value, *, _normalization=None, exact_numbers=True):
+    budget = _Budget(_normalization)
+    encoded = _encode_wrapper(value, budget, exact_numbers)
+    if not exact_numbers and budget.has_boolean:
+        # A V2 set can hold members (even nested ones) that V1 merges.
+        # Use the archival reader's canonicality check before publishing bytes.
+        tag, payload = next(iter(encoded.items()))
+        decode_set_value(tag, payload, exact_numbers=False)
+    return encoded
+
+
+def _encode_wrapper(value, budget, exact_numbers):
     if not is_wrapper_set(value):
         raise TypeError("expected deterministic wrapper set")
     tag = "__set__" if isinstance(value, ContractingSet) else "__frozenset__"
-    budget = _Budget(_normalization)
     budget.add(len(json.dumps({tag: {"codec": SET_CODEC, "items": []}}, separators=(",", ":"))))
     if len(value) > MAX_SET_NODES:
         raise ValueError("set codec node limit exceeded")
@@ -276,11 +288,7 @@ def _decode_member(node, budget, depth, exact_numbers):
         children = [_decode_member(item, budget, depth + 1, exact_numbers) for item in node[1]]
         if tag == "tuple":
             return tuple(children)
-        return (
-            ContractingFrozenSet._from_v2_members(children)
-            if exact_numbers
-            else ContractingFrozenSet(children)
-        )
+        return ContractingFrozenSet._constructor(exact_numbers)(children)
     if tag == "raw_decimal" and len(node) == 4:
         result = _decode_raw(node)
         budget.scalar(node)
@@ -325,10 +333,8 @@ def decode_set_value(tag, payload, *, _normalization=None, exact_numbers=True):
         if exact_numbers:
             raise ValueError("V2 set requires a typed member envelope")
         budget.normalize(len(payload))
-        value = wrapper(_legacy_member(item, budget, 1) for item in payload)
-        encode_set_value(
-            value, exact_numbers=False
-        )  # Apply the same finite/member/resource boundary.
+        value = wrapper._from_v1_members(_legacy_member(item, budget, 1) for item in payload)
+        _encode_wrapper(value, _Budget(), False)  # Apply the same finite/member/resource boundary.
         return value
     if (
         not isinstance(payload, dict)
@@ -344,10 +350,10 @@ def decode_set_value(tag, payload, *, _normalization=None, exact_numbers=True):
         + max(0, len(items) - 1)
     )
     budget.normalize(len(items))
-    construct = wrapper._from_v2_members if exact_numbers else wrapper
+    construct = wrapper._constructor(exact_numbers)
     value = construct(_decode_member(item, budget, 1, exact_numbers) for item in items)
     # Reject noncanonical order/duplicates and numeric representatives.
-    if encode_set_value(value, exact_numbers=exact_numbers)[tag] != payload:
+    if _encode_wrapper(value, _Budget(), exact_numbers)[tag] != payload:
         raise ValueError("noncanonical set codec members")
     return value
 

@@ -190,6 +190,27 @@ def test_noncanonical_sets_are_not_silently_rewritten():
             )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        ContractingSet([True, 1]),
+        ContractingFrozenSet([(False,), (0,)]),
+        ContractingSet([ContractingFrozenSet([True, 1])]),
+        ContractingSet([ContractingFrozenSet([True]), ContractingFrozenSet([1])]),
+    ],
+)
+def test_v2_only_set_members_roundtrip_in_storage_and_refuse_lossy_v1_writes(tmp_path, value):
+    from contracting.storage.driver import Driver
+
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set("con_codec.value", value)
+        driver.commit()
+    with Driver(storage_home=tmp_path) as driver:
+        assert signature(driver.get("con_codec.value")) == signature(value)
+    with pytest.raises(ValueError, match="noncanonical"):
+        encode(value, vm_profile="xian_vm_v1")
+
+
 def test_wide_integer_roundtrip_does_not_depend_on_python_digit_limit():
     value = ContractingSet([2**20000])
     assert list(decode(encode(value, vm_profile="xian_vm_v1"), vm_profile="xian_vm_v1")) == list(

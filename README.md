@@ -111,6 +111,9 @@ function that contains the contract definition. Pass fractional inputs as
 - Local `Variable` and `Hash` objects capture their defaults at declaration.
   Each missing read gets its own copy, including collections inside tuples.
   To keep a change, call `variable.set(value)` or assign `ledger[key] = value`.
+- Local `ContractingSet` and `ContractingFrozenSet` use V2 equality.
+  Supply a list such as `[True, 1]` to keep both members. A Python
+  built-in set merges them before the wrapper receives them.
 - Every contract call runs in the Rust VM. The Python package does not execute
   contracts through CPython.
 
