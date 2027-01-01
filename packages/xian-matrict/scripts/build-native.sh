@@ -18,3 +18,5 @@ ar rcs "$tmp/libxian_matrict.a" "$tmp"/*.o
 case $(uname -s) in Darwin) ext=dylib; link=-dynamiclib; identity="-Wl,-install_name,@rpath/libxian_matrict.dylib";; *) ext=so; link=-shared; identity="-Wl,-soname,libxian_matrict.so";; esac
 "$cc" "$link" "$identity" "$tmp"/*.o -lm ${XMT_CFLAGS:-} -o "$tmp/libxian_matrict.$ext"
 cp "$tmp/libxian_matrict.a" "$tmp/libxian_matrict.$ext" "$dest/"
+"$cc" -std=c11 -O3 -I"$root/native" "$root/native/tools/prove.c" \
+    "$tmp/libxian_matrict.a" -lm ${XMT_CFLAGS:-} -o "$dest/xian-matrict-prove"

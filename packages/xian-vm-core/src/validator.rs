@@ -37,6 +37,25 @@ pub use crate::transaction_inputs::{
 };
 pub use crate::tx_rewards::{valid_chi_rate, TxRewards, CHI_RATE_KEY};
 
+#[cfg(unix)]
+pub use crate::payment_worker::{enable_payment_worker, run_payment_worker};
+
+#[cfg(unix)]
+impl BlockExecutor {
+    /// Settle only this transaction. A successful preview of its immediate
+    /// successor is usable only after ordered resolution of its exact inputs.
+    pub fn execute_with_next(
+        &self,
+        tx: &PreparedTx,
+        next: Option<&PreparedTx>,
+    ) -> Result<TxOutcome, Stop> {
+        match crate::payment_worker::NATIVE.get() {
+            Some(program) => self.notes.with_next(program, tx, next, || self.execute(tx)),
+            None => self.execute(tx),
+        }
+    }
+}
+
 mod query;
 pub use query::Estimate;
 

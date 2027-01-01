@@ -41,7 +41,7 @@ pub(super) struct PyBlockExecutor {
     block_meta: BlockMeta,
     txs: Vec<PreparedTx>,
     #[cfg(unix)]
-    worker: Option<(String, String)>,
+    worker: Option<crate::payment_worker::Program>,
 }
 
 /// `items` converted one by one into a Python list.
@@ -341,7 +341,7 @@ impl PyBlockExecutor {
 }
 
 #[cfg(unix)]
-fn worker_paths(py: Python<'_>) -> Option<(String, String)> {
+fn worker_paths(py: Python<'_>) -> Option<crate::payment_worker::Program> {
     if !crate::payment_worker::enabled(std::env::var_os("XIAN_MATRICT_VERIFY_PROCESSES").as_deref())
     {
         return None;
@@ -354,7 +354,7 @@ fn worker_paths(py: Python<'_>) -> Option<(String, String)> {
             .extract::<String>()
             .ok()
     };
-    Some((
+    Some(crate::payment_worker::Program::Python(
         path("sys", "executable")?,
         path("xian_vm_core._native", "__file__")?,
     ))

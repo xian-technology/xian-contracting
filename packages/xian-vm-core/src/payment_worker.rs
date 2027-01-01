@@ -1,7 +1,10 @@
 //! A single look-ahead slot for independent native payments. The application
-//! executes one proof locally while an isolated copy of the same extension
+//! executes one proof locally while an isolated copy of the same binary
 //! verifies the next. Neither process shares native scratch space with the other.
-#![cfg_attr(not(feature = "python-extension"), allow(dead_code))]
+#![cfg_attr(
+    not(any(feature = "python-extension", feature = "validator")),
+    allow(dead_code)
+)]
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
@@ -12,6 +15,64 @@ use xian_matrict::{Output, Verified};
 
 pub(crate) fn enabled(setting: Option<&std::ffi::OsStr>) -> bool {
     setting.is_none_or(|value| value == "2")
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Program {
+    #[cfg(any(feature = "python-extension", test))]
+    Python(String, String),
+    #[cfg(feature = "validator")]
+    Native(std::path::PathBuf, (u64, u64, i64, i64)),
+}
+
+#[cfg(feature = "validator")]
+pub(crate) static NATIVE: std::sync::OnceLock<Program> = std::sync::OnceLock::new();
+
+#[cfg(feature = "validator")]
+fn identity(path: &std::path::Path) -> io::Result<(u64, u64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    let stat = path.metadata()?;
+    Ok((stat.dev(), stat.ino(), stat.ctime(), stat.ctime_nsec()))
+}
+
+/// Called only by the validator executable that also implements worker mode.
+/// Never take a helper path from a block, configuration or search path.
+#[cfg(feature = "validator")]
+pub fn enable_payment_worker() {
+    if !enabled(std::env::var_os("XIAN_MATRICT_VERIFY_PROCESSES").as_deref()) {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    let path = std::path::PathBuf::from("/proc/self/exe");
+    #[cfg(not(target_os = "linux"))]
+    let Ok(path) = std::env::current_exe() else {
+        return;
+    };
+    if let Ok(id) = identity(&path) {
+        let _ = NATIVE.set(Program::Native(path, id));
+    }
+}
+
+impl Program {
+    fn command(&self) -> io::Result<Command> {
+        match self {
+            #[cfg(any(feature = "python-extension", test))]
+            Self::Python(python, extension) => {
+                let mut cmd = Command::new(python);
+                cmd.args(["-I", "-S", "-c", CHILD, extension]);
+                Ok(cmd)
+            }
+            #[cfg(feature = "validator")]
+            Self::Native(file, expected) => {
+                if identity(file)? != *expected {
+                    return Err(io::Error::other("validator executable changed"));
+                }
+                let mut cmd = Command::new(file);
+                cmd.env_clear().arg("--private-payment-worker");
+                Ok(cmd)
+            }
+        }
+    }
 }
 
 pub(crate) struct Payment {
@@ -129,11 +190,16 @@ fn serve(input: &mut impl Read, out: &mut impl Write) -> io::Result<()> {
 #[cfg(feature = "python-extension")]
 #[pyo3::pyfunction]
 pub(crate) fn _payment_worker() -> io::Result<()> {
+    run_payment_worker()
+}
+
+pub fn run_payment_worker() -> io::Result<()> {
     serve(&mut io::stdin().lock(), &mut io::stdout().lock())
 }
 
 // Load only this extension, without importing the application, the user's
 // Python startup environment or a potentially different installed VM.
+#[cfg(any(feature = "python-extension", test))]
 const CHILD: &str = r#"
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location('_native', sys.argv[1])
@@ -143,22 +209,27 @@ vm._payment_worker()
 "#;
 
 struct Worker {
+    program: Program,
     child: Child,
     socket: UnixStream,
 }
 
 impl Worker {
-    fn spawn(python: &str, extension: &str) -> io::Result<Self> {
+    fn spawn(program: &Program) -> io::Result<Self> {
         let (socket, peer) = UnixStream::pair()?;
         let timeout = Some(Duration::from_secs(1));
         socket.set_read_timeout(timeout)?;
         socket.set_write_timeout(timeout)?;
-        let child = Command::new(python)
-            .args(["-I", "-S", "-c", CHILD, extension])
+        let child = program
+            .command()?
             .stdin(OwnedFd::from(peer.try_clone()?))
             .stdout(OwnedFd::from(peer))
             .spawn()?;
-        Ok(Self { child, socket })
+        Ok(Self {
+            program: program.clone(),
+            child,
+            socket,
+        })
     }
 }
 
@@ -179,10 +250,10 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
-    pub(crate) fn start(payment: Payment, python: &str, extension: &str) -> io::Result<Self> {
+    pub(crate) fn start(payment: Payment, program: &Program) -> io::Result<Self> {
         let mut worker = match IDLE.take() {
-            Some(worker) => worker,
-            None => Worker::spawn(python, extension)?,
+            Some(worker) if worker.program == *program => worker,
+            _ => Worker::spawn(program)?,
         };
         payment.send(&mut worker.socket)?;
         Ok(Self { payment, worker })
@@ -194,13 +265,13 @@ impl Pending {
         pool: &[u8; 32],
         record: &str,
         ring: &[u8],
-    ) -> Option<Verified> {
+    ) -> io::Result<Option<Verified>> {
         if !self.payment.matches(chain, pool, record, ring) {
-            return None;
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        let result = receive_result(&mut self.worker.socket).ok()?;
+        let result = receive_result(&mut self.worker.socket)?;
         IDLE.set(Some(self.worker));
-        result
+        Ok(result)
     }
 }
 #[cfg(test)]
@@ -259,6 +330,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_payment_keeps_the_worker_available() {
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        let program = Program::Python("unused".into(), "unused".into());
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("exit 0")
+            .spawn()
+            .unwrap();
+        let worker = Worker {
+            program,
+            child,
+            socket,
+        };
+        let payment = Payment {
+            chain: "test".into(),
+            pool: [1; 32],
+            record: "record".into(),
+            ring: vec![],
+        };
+        send_result(&mut peer, None).unwrap();
+        let job = Pending { payment, worker };
+        assert_eq!(job.finish("test", &[1; 32], "record", &[]).unwrap(), None);
+        assert!(IDLE.take().is_some());
+    }
+
+    #[test]
     fn only_a_complete_payment_can_be_returned() {
         let mut reply = payment();
         let mut bytes = Vec::new();
@@ -308,7 +405,11 @@ mod tests {
 
     #[test]
     fn failed_launch_returns_to_the_local_verifier() {
-        assert!(Worker::spawn("/nonexistent/xian-python", "unused").is_err());
+        assert!(Worker::spawn(&Program::Python(
+            "/nonexistent/xian-python".into(),
+            "unused".into()
+        ))
+        .is_err());
     }
 
     #[test]

@@ -110,7 +110,6 @@ fn spend_record(
     pool: &[u8; 32],
     ring: &[u8],
 ) -> Result<Verified, Error> {
-    record.input_indices()?;
     let spend = record.spend();
     if ring.len() != REFS * NOTE || &Sha3_384::digest(ring)[..] != spend.digest {
         return Err(Error::Ring);
@@ -162,10 +161,20 @@ pub fn verify(
     record_b64: &str,
     ring: &[u8],
 ) -> Result<Verified, Error> {
+    scope(chain_id, pool_id)?;
+    let record = Record::decode(action, record_b64)?;
+    check_keys(&record)?;
+    PreparedRecord::from_record(record)?.verify_contents(chain_id, pool_id, ring)
+}
+
+fn scope(chain_id: &str, pool_id: &[u8; 32]) -> Result<(), Error> {
     if chain_id.is_empty() || chain_id.len() > 50 || pool_id == &[0; 32] {
         return Err(Error::Scope);
     }
-    let record = Record::decode(action, record_b64)?;
+    Ok(())
+}
+
+fn check_keys(record: &Record) -> Result<(), Error> {
     let (first, second) = record.outputs();
     if first[..KEY] == second[..KEY] {
         return Err(Error::Output);
@@ -173,9 +182,46 @@ pub fn verify(
     for output in [first, second] {
         lattice::run(6, &output[..KEY], &mut [], Error::Output)?;
     }
-    match record.action {
-        Action::Deposit => deposit(&record, ring),
-        Action::Pay | Action::Withdraw => spend_record(&record, chain_id, pool_id, ring),
+    Ok(())
+}
+
+/// A decoded record bound to its checked reference list. This carries no
+/// authority until verification succeeds against the host-resolved ring.
+pub struct PreparedRecord {
+    record: Record,
+    indices: Vec<u32>,
+}
+
+impl PreparedRecord {
+    pub fn decode(action: &str, encoded: &str) -> Result<Self, Error> {
+        Self::from_record(Record::decode(action, encoded)?)
+    }
+
+    fn from_record(record: Record) -> Result<Self, Error> {
+        let indices = record.input_indices()?;
+        Ok(Self { record, indices })
+    }
+
+    pub fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+
+    pub fn verify(&self, chain: &str, pool: &[u8; 32], ring: &[u8]) -> Result<Verified, Error> {
+        scope(chain, pool)?;
+        check_keys(&self.record)?;
+        self.verify_contents(chain, pool, ring)
+    }
+
+    fn verify_contents(
+        &self,
+        chain: &str,
+        pool: &[u8; 32],
+        ring: &[u8],
+    ) -> Result<Verified, Error> {
+        match self.record.action {
+            Action::Deposit => deposit(&self.record, ring),
+            Action::Pay | Action::Withdraw => spend_record(&self.record, chain, pool, ring),
+        }
     }
 }
 
@@ -205,6 +251,11 @@ mod tests {
         };
         let check = |s: &str| verify("test", &[1; 32], "deposit", s, &[]);
         let result = check(&record(&second, &zero)).unwrap();
+        let prepared = PreparedRecord::decode("deposit", &record(&second, &zero)).unwrap();
+        assert!(prepared.indices().is_empty());
+        assert_eq!(prepared.verify("test", &[1; 32], &[]).unwrap(), result);
+        assert_eq!(prepared.verify("", &[1; 32], &[]), Err(Error::Scope));
+        assert_eq!(prepared.verify("test", &[1; 32], &[1]), Err(Error::Ring));
         assert_eq!(result.amount_atoms, MAX_PUBLIC_ATOMS);
         assert_eq!(result.outputs[0].note, first[..NOTE]);
         assert_eq!(result.outputs[1].delivery, second[NOTE..]);

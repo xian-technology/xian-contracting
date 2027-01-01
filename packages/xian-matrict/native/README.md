@@ -54,3 +54,19 @@ XMT_CFLAGS="-O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined" sh
 clang -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=undefined -I native native/tests/sanitizer.c /tmp/xian-matrict-san/libxian_matrict.a -lm -o /tmp/xian-matrict-san/check
 /tmp/xian-matrict-san/check /tmp/native.bin /tmp/spend.bin
 ```
+
+## One spend in an isolated process
+
+On a POSIX host the same build also produces `xian-matrict-prove`. The
+executable links the local engine and handles only the spend operation.
+Pass exactly 814,686 bytes over standard input, close input and read exactly
+76,810 bytes from standard output. Use private pipes or socket pairs. Errors
+return a nonzero status. Core dumps are disabled in the child. Never write
+a real witness or result containing openings to a test fixture or log.
+
+A native prover has access to the private witness. Build it from trusted
+source on a trusted host, protect the installation and pin the resulting
+SHA-256 in the wallet configuration. A digest only identifies a build.
+The wallet must check the output openings, proof and input serials locally
+before signing. Run `scripts/validate-matrict.sh` from the repository root
+for a deterministic public test vector, malformed inputs and WASM parity.

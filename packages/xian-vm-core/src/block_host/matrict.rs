@@ -19,31 +19,30 @@ const MAX_NOTES: usize = 512;
 #[derive(Default)]
 pub(crate) struct NoteCache {
     entries: RefCell<HashMap<u32, CachedNote>>,
-    #[cfg(all(unix, feature = "python-extension"))]
+    #[cfg(all(unix, any(feature = "python-extension", feature = "validator")))]
     lookahead: RefCell<Lookahead>,
 }
 
 // A candidate is only dispatched once a paid verification has reached the
 // native host. Speculative reads never settle a transaction or decide errors.
-#[cfg(all(unix, feature = "python-extension"))]
+#[cfg(all(unix, any(feature = "python-extension", feature = "validator")))]
 #[derive(Default)]
 enum Lookahead {
     #[default]
     Idle,
     Next {
-        python: String,
-        extension: String,
+        program: crate::payment_worker::Program,
         record: String,
     },
     Checking(crate::payment_worker::Pending),
     Unavailable,
 }
 
-#[cfg(all(unix, feature = "python-extension"))]
+#[cfg(all(unix, any(feature = "python-extension", feature = "validator")))]
 impl NoteCache {
     pub(crate) fn with_next<T>(
         &self,
-        paths: &(String, String),
+        program: &crate::payment_worker::Program,
         current: &crate::transaction_inputs::PreparedTx,
         next: Option<&crate::transaction_inputs::PreparedTx>,
         run: impl FnOnce() -> T,
@@ -58,8 +57,7 @@ impl NoteCache {
         {
             if let Some(record) = next.and_then(Self::candidate) {
                 self.lookahead.replace(Lookahead::Next {
-                    python: paths.0.clone(),
-                    extension: paths.1.clone(),
+                    program: program.clone(),
                     record: record.to_owned(),
                 });
             }
@@ -116,11 +114,7 @@ impl NoteCache {
     ) -> Option<xian_matrict::Verified> {
         use crate::payment_worker::{Payment, Pending};
         match self.lookahead.take() {
-            Lookahead::Next {
-                python,
-                extension,
-                record,
-            } => {
+            Lookahead::Next { program, record } => {
                 let ring = self.preview_ring(view, &record)?;
                 let payment = Payment {
                     chain: chain.into(),
@@ -128,15 +122,17 @@ impl NoteCache {
                     record,
                     ring,
                 };
-                let job = Pending::start(payment, &python, &extension);
+                let job = Pending::start(payment, &program);
                 self.lookahead.replace(
                     job.map(Lookahead::Checking)
                         .unwrap_or(Lookahead::Unavailable),
                 );
             }
             Lookahead::Checking(job) => {
-                if let Some(result) = job.finish(chain, pool, record, ring) {
-                    return Some(result);
+                // An ordinary rejection still takes the local error path. Only a
+                // stale job or broken transport disables further previews.
+                if let Ok(result) = job.finish(chain, pool, record, ring) {
+                    return result;
                 }
                 self.lookahead.replace(Lookahead::Unavailable);
             }
@@ -156,7 +152,7 @@ struct CachedNote {
 impl NoteCache {
     pub(crate) fn clear(&self) {
         self.entries.borrow_mut().clear();
-        #[cfg(all(unix, feature = "python-extension"))]
+        #[cfg(all(unix, any(feature = "python-extension", feature = "validator")))]
         self.lookahead.take();
     }
 
@@ -251,7 +247,9 @@ impl BlockHost<'_> {
         };
         // Reserve the proof cost before parsing, loading notes or invoking the native verifier.
         self.charges.record(chi * RAW_PER_CHI)?;
-        let refs = xian_matrict::references(action, record).map_err(host_runtime_error)?;
+        let decoded =
+            xian_matrict::PreparedRecord::decode(action, record).map_err(host_runtime_error)?;
+        let refs = decoded.indices();
         let mut ring = Vec::with_capacity(refs.len() * xian_matrict::NOTE_BYTES);
         if !refs.is_empty() {
             let Some(VmValue::Int(count)) = self.matrict_state(&format!("{POOL}.note_count"))?
@@ -265,7 +263,7 @@ impl BlockHost<'_> {
                 return Err(host_runtime_error("unknown native XIAN ring member"));
             }
         }
-        for index in refs {
+        for &index in refs {
             let key = format!("{POOL}.notes:{index}");
             let cost = 2 * (NOTE_TEXT_LEN + key.len()) as u64;
             if let Some(bytes) = self
@@ -292,18 +290,19 @@ impl BlockHost<'_> {
             return Err(host_runtime_error("private XIAN pool requires chain ID"));
         };
         // Always charge and resolve the authoritative ring in transaction order.
-        #[cfg(all(unix, feature = "python-extension"))]
+        #[cfg(all(unix, any(feature = "python-extension", feature = "validator")))]
         let ready = if action == "pay" {
             self.notes
                 .overlap(&self.view, chain_id, &pool_id, record, &ring)
         } else {
             None
         };
-        #[cfg(not(all(unix, feature = "python-extension")))]
+        #[cfg(not(all(unix, any(feature = "python-extension", feature = "validator"))))]
         let ready = None;
         let verified = match ready {
             Some(result) => result,
-            None => xian_matrict::verify(chain_id, &pool_id, action, record, &ring)
+            None => decoded
+                .verify(chain_id, &pool_id, &ring)
                 .map_err(host_runtime_error)?,
         };
         let outputs = verified

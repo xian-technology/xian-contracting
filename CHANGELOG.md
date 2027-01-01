@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Added
+
+- Build a one-shot POSIX prover for opt-in local wallet use. Reuse decoded private records and support isolated payment verification in the native validator host.
+
 ### Breaking
 
 - Strict native pool calls require the matching binary record at transaction admission revision 8. Use a matching VM and genesis schedule.
