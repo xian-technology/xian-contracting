@@ -17,6 +17,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Added
 
+- Native validators can use `execution_fee` to quote a paid simulation
+  with the same precision as fee settlement.
 - Python tools can call `render_storage_key_part(value)` to render one
   V2 hash dimension exactly as the VM does, including nested collections.
 

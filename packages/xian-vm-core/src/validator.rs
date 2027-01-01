@@ -44,3 +44,28 @@ pub use query::Estimate;
 pub fn is_truthy(value: &crate::VmValue) -> bool {
     value.truthy()
 }
+
+/// Price a paid simulation at the committed chi rate with settlement precision.
+/// The host chooses whether the chain charges fees.
+pub fn execution_fee(chi: u64, rate: &num_bigint::BigInt) -> Option<crate::VmDecimal> {
+    if rate.sign() != num_bigint::Sign::Plus {
+        return None;
+    }
+    crate::settlement::chi_to_tokens(&chi.into(), rate).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::execution_fee;
+
+    #[test]
+    fn estimate_uses_settlement_precision_and_rejects_bad_rates() {
+        assert_eq!(
+            execution_fee(2, &3.into()).unwrap().to_string(),
+            "0.666666666666666666666666666666"
+        );
+        assert_eq!(execution_fee(10, &5.into()).unwrap().to_string(), "2");
+        assert!(execution_fee(10, &0.into()).is_none());
+        assert!(execution_fee(10, &(-1).into()).is_none());
+    }
+}

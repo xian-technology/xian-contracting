@@ -42,6 +42,11 @@ The host supplies live policy and authorization checks, block order and the
 commit boundary. The engine executes prepared transactions against the host's
 overlay. The application must discard an interrupted run before retrying.
 
+For paid simulations, pass the estimated chi and the rate returned by
+`valid_chi_rate` on the same committed parent to `execution_fee`. The amount
+is in XIAN, truncated to 30 fractional digits. On free metered chains the
+host reports zero regardless of the chi used.
+
 For hybrid transactions, the host reads the committed record and policy and
 passes the keys, epoch, role, signed payload and frame to
 `verify_account_proof`. After authorization use
