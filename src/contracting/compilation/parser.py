@@ -55,22 +55,30 @@ def _is_export(decorator) -> bool:
     return isinstance(target, ast.Name) and target.id == "export"
 
 
+def _parameters(args: ast.arguments):
+    """Keep the same declaration order as the compiler's IR."""
+    yield from args.args
+    if args.vararg is not None:
+        yield args.vararg
+    yield from args.kwonlyargs
+    if args.kwarg is not None:
+        yield args.kwarg
+
+
 def methods_for_contract(contract_source: str):
     """The functions a transaction can call, with their arguments."""
     tree = ast.parse(contract_source)
 
-    function_defs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-
     funcs = []
-    for definition in function_defs:
-        func_name = definition.name
-
+    for definition in tree.body:
+        if not isinstance(definition, ast.FunctionDef):
+            continue
         if not any(map(_is_export, definition.decorator_list)):
             continue
 
         kwargs = []
 
-        for arg in definition.args.args:
+        for arg in _parameters(definition.args):
             a = _annotation_type(arg.annotation)
 
             argument = {"name": arg.arg}
@@ -78,7 +86,7 @@ def methods_for_contract(contract_source: str):
                 argument["type"] = a
             kwargs.append(argument)
 
-        funcs.append({"name": func_name, "arguments": kwargs})
+        funcs.append({"name": definition.name, "arguments": kwargs})
 
     return funcs
 
@@ -96,21 +104,12 @@ def _storage_constructor(value):
 def variables_for_contract(contract_source: str):
     tree = ast.parse(contract_source)
 
-    assigns = []
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            assigns.append(node)
-
-        if isinstance(node, ast.FunctionDef):
-            break
-
     variables = []
     hashes = []
     destinations = {"Variable": variables, "Hash": hashes}
 
-    for assign in assigns:
-        if not isinstance(assign.targets[0], ast.Name):
+    for assign in tree.body:
+        if not isinstance(assign, ast.Assign) or not isinstance(assign.targets[0], ast.Name):
             continue
         destination = destinations.get(_storage_constructor(assign.value))
         if destination is not None:

@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Source metadata includes keyword-only and variadic export parameters
+  and storage declarations after functions. It excludes nested functions.
 - Local contract calls can run inside `driver.discarding_changes()`,
   including metered calls and calls into another contract.
 - Reusing mutable inputs during a local preview no longer changes earlier

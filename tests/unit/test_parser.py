@@ -4,6 +4,55 @@ from contracting.compilation import parser
 
 
 class TestParser(TestCase):
+    def test_source_metadata_keeps_keyword_only_and_variadic_parameters_in_order(self):
+        source = """
+@export
+def add(base: int, *history: int, amount: int, unit: str = "USD", **extra: int):
+    return base + amount
+"""
+        self.assertEqual(
+            parser.methods_for_contract(source),
+            [
+                {
+                    "name": "add",
+                    "arguments": [
+                        {"name": "base", "type": "int"},
+                        {"name": "history", "type": "int"},
+                        {"name": "amount", "type": "int"},
+                        {"name": "unit", "type": "str"},
+                        {"name": "extra", "type": "int"},
+                    ],
+                }
+            ],
+        )
+
+    def test_source_metadata_reads_the_entire_module_and_skips_function_bodies(self):
+        source = """
+accounts = Hash()
+
+def helper():
+    private = Variable()
+    @export
+    def inner():
+        return private.get()
+
+@export
+def add(*, amount: int):
+    total.set(amount)
+    ledger["USD"] = amount
+
+total = Variable()
+ledger = Hash()
+"""
+        self.assertEqual(
+            parser.variables_for_contract(source),
+            {"variables": ["total"], "hashes": ["accounts", "ledger"]},
+        )
+        self.assertEqual(
+            parser.methods_for_contract(source),
+            [{"name": "add", "arguments": [{"name": "amount", "type": "int"}]}],
+        )
+
     def test_methods_for_contract_annotation_matrix(self):
         annotations = [
             "bool",

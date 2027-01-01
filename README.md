@@ -124,6 +124,11 @@ compiler core, so a tool that only compiles can depend on
 `compiler=` override. Artifacts are for diagnostics and CI; a deployment always
 submits source.
 
+For source-only inspection, `contracting.compilation.parser.methods_for_contract`
+lists module exports with their declared arguments, including keyword-only
+and variadic parameters. `variables_for_contract` finds module-level
+`Variable` and `Hash` declarations before or after functions.
+
 ### Compiler limits
 
 | Limit | Value |
