@@ -20,6 +20,8 @@ from xian_compiler_core import (
     XIAN_VM_V2_PROFILE as XIAN_VM_V2_PROFILE,
 )
 
+from contracting.compilation.parser import inspection_tree
+
 _TRACKED_CALL_FEATURES = {
     "all",
     "any",
@@ -171,16 +173,6 @@ def _diagnostic_error(diagnostic: dict[str, Any]) -> LintError:
     )
 
 
-def _feature_tree(source: str, profile: str) -> ast.Module:
-    try:
-        return ast.parse(source)
-    except SyntaxError:
-        # Already accepted by the compiler. Its normalized text omits a leading
-        # byte order mark and escapes literal nulls that ast.parse cannot read.
-        normalized = xian_compiler_core.normalize_source("__main__", source, vm_profile=profile)
-        return ast.parse(normalized)
-
-
 class VmCompatibilityChecker:
     """compiler-core's verdict on a source for a VM profile, with feature counts."""
 
@@ -199,7 +191,7 @@ class VmCompatibilityChecker:
         )
         counter = _FeatureCounter()
         if not errors:
-            counter.visit(_feature_tree(source, profile))
+            counter.visit(inspection_tree(source, profile=profile))
         return VmCompatibilityReport(profile, errors, dict(counter.feature_counts))
 
 

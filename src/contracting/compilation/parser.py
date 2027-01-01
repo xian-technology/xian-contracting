@@ -4,6 +4,22 @@ MAX_ANNOTATION_TYPE_LENGTH = 128
 MAX_ANNOTATION_DEPTH = 16
 
 
+def inspection_tree(source: str, *, profile: str | None = None) -> ast.Module:
+    """Parse authored text for metadata and compatibility reports."""
+    try:
+        return ast.parse(source)
+    except SyntaxError as error:
+        # The compiler can accept a leading BOM or literal nulls that
+        # ast.parse rejects. Its canonical text omits the BOM and escapes nulls.
+        import xian_compiler_core
+
+        try:
+            normalized = xian_compiler_core.normalize_source("__main__", source, vm_profile=profile)
+        except xian_compiler_core.CompilerError:
+            raise error from None
+        return ast.parse(normalized)
+
+
 def _annotation_type(annotation):
     rendered = _format_annotation(annotation)
     if rendered is None:
@@ -67,7 +83,7 @@ def _parameters(args: ast.arguments):
 
 def methods_for_contract(contract_source: str):
     """The functions a transaction can call, with their arguments."""
-    tree = ast.parse(contract_source)
+    tree = inspection_tree(contract_source)
 
     funcs = []
     for definition in tree.body:
@@ -102,7 +118,7 @@ def _storage_constructor(value):
 
 
 def variables_for_contract(contract_source: str):
-    tree = ast.parse(contract_source)
+    tree = inspection_tree(contract_source)
 
     variables = []
     hashes = []

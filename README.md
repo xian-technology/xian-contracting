@@ -128,7 +128,8 @@ submits source.
 For source-only inspection, `contracting.compilation.parser.methods_for_contract`
 lists module exports with their declared arguments, including keyword-only
 and variadic parameters. `variables_for_contract` finds module-level
-`Variable` and `Hash` declarations before or after functions.
+`Variable` and `Hash` declarations before or after functions. Both can read
+compiler-accepted source with a leading byte order mark or literal nulls.
 
 ### Compiler limits
 

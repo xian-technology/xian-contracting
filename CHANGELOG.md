@@ -9,7 +9,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 ### Fixed
 
 - Source metadata includes keyword-only and variadic export parameters
-  and storage declarations after functions. It excludes nested functions.
+  and storage declarations after functions. It excludes nested functions
+  and handles a leading byte order mark or literal nulls in valid source.
 - Local contract calls can run inside `driver.discarding_changes()`,
   including metered calls and calls into another contract. Events from
   previewed calls stay out of the block's system receipt.

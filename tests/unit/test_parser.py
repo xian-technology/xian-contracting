@@ -4,6 +4,27 @@ from contracting.compilation import parser
 
 
 class TestParser(TestCase):
+    def test_metadata_accepts_source_with_a_bom_or_embedded_null(self):
+        source = """notes = Hash()
+@export
+def note(key: str):
+    return notes[key]
+"""
+        for authored in ("\ufeff" + source, source.replace("notes[key]", 'notes[key] + "a\0b"')):
+            with self.subTest(authored=authored):
+                self.assertEqual(
+                    parser.methods_for_contract(authored),
+                    [{"name": "note", "arguments": [{"name": "key", "type": "str"}]}],
+                )
+                self.assertEqual(
+                    parser.variables_for_contract(authored),
+                    {"variables": [], "hashes": ["notes"]},
+                )
+
+    def test_metadata_still_reports_invalid_source_as_a_syntax_error(self):
+        with self.assertRaises(SyntaxError):
+            parser.methods_for_contract("@export\ndef broken(:\n")
+
     def test_source_metadata_keeps_keyword_only_and_variadic_parameters_in_order(self):
         source = """
 @export
