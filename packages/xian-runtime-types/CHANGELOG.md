@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 0.2.0 - 2027-01-01
+
 ### Changed
 
 - New `ContractingSet` and `ContractingFrozenSet` instances keep booleans

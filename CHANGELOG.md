@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+## 1.6.0 - 2027-01-01
+
 ### Changed
 
 - Python `ContractingSet` and `ContractingFrozenSet` use V2 equality by
