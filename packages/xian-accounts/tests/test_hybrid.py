@@ -150,11 +150,17 @@ def test_consensus_backend_receives_both_components_after_framing(material):
     ]
 
 
-def test_native_payment_round_trip_with_binary_record():
+@pytest.mark.parametrize(
+    "operation,tag,size", [("deposit", 1, 20281), ("pay", 2, 97241), ("withdraw", 3, 97742)]
+)
+def test_native_payment_round_trip_with_binary_record(operation, tag, size):
     import base64
 
-    record = b"XMP1\x02" + bytes(97236)
-    header = b'{"contract":"con_native_shielded_pool","function":"pay","kwargs":{"record":""}}'
+    record = b"XMP1" + bytes([tag]) + bytes(size - 5)
+    header = (
+        b'{"contract":"con_native_shielded_pool","function":"%s","kwargs":{"record":""}}'
+        % operation.encode()
+    )
     message = header.replace(b'""', b'"' + base64.b64encode(record) + b'"')
     signature = hybrid.FRAME_TAG.ljust(hybrid.AUTH_BYTES, b"\0")
     wire = hybrid.compact_transaction(message, signature)
@@ -173,7 +179,7 @@ def test_pay_codec_rejects_noncanonical_records_and_preserves_other_calls():
         call = {"contract": contract, "function": operation, "kwargs": {"record": record}}
         return json.dumps(call, separators=(",", ":"), sort_keys=True).encode()
 
-    for other in (payload("x", operation="withdraw"), payload("con_native_shielded_pool", "other")):
+    for other in (payload("x", operation="other"), payload("con_native_shielded_pool", "other")):
         assert hybrid.compact_body(other) == hybrid.signed_payload(other) == other
 
     record = b"XMP1\x02" + bytes(97236)

@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Breaking
+
+- Strict native pool calls require the matching binary record at transaction admission revision 8. Use a matching VM and genesis schedule.
+
 ## 1.6.0 - 2027-01-01
 
 ### Changed

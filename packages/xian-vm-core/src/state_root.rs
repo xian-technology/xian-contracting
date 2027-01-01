@@ -168,6 +168,31 @@ impl StateRootTree {
         }
     }
 
+    /// Root-first sibling hashes for an existing leaf at a materialized root.
+    /// Never finish hashing pending writes on behalf of a query.
+    pub fn inclusion_proof(&self, key: &str, expected: &[u8]) -> Option<Vec<u8>> {
+        if matches!(
+            self.nodes.get(self.root as usize),
+            Some(Node::Branch { hash: None, .. })
+        ) || self.hash_of(self.root) != expected
+        {
+            return None;
+        }
+        let path = path_of(key);
+        let (branches, at) = self.descend(&path);
+        if self.leaf_path(at) != Some(&path) {
+            return None;
+        }
+        let mut proof = Vec::with_capacity(32 * branches.len());
+        for (index, direction) in branches {
+            let Node::Branch { children, .. } = &self.nodes[index as usize] else {
+                return None;
+            };
+            proof.extend_from_slice(&self.hash_of(children[1 - direction]));
+        }
+        Some(proof)
+    }
+
     /// Remove `key`; false when it was absent.
     pub fn remove(&mut self, key: &str) -> bool {
         let path = path_of(key);
@@ -333,6 +358,28 @@ mod tests {
     //! Roots pinned from the Python reference (xian-abci
     //! `tests/unit/state_root_reference.py`), which follows the definition.
     use super::*;
+
+    #[test]
+    fn inclusion_paths_bind_key_value_and_materialized_root() {
+        let mut tree =
+            StateRootTree::from_leaves(int_leaves([("a", 1), ("b", 2), ("c", 3)])).unwrap();
+        let root = tree.root_hash();
+        assert!(tree.inclusion_proof("d", &root).is_none());
+        assert!(tree.inclusion_proof("a", &empty_root()).is_none());
+        let proof = tree.inclusion_proof("b", &root).unwrap();
+        let mut hash = leaf_hash("b", b"2");
+        for (depth, bytes) in proof.chunks_exact(32).enumerate().rev() {
+            let other = bytes.try_into().unwrap();
+            hash = if side(&path_of("b"), depth) == 0 {
+                node_hash(hash, other)
+            } else {
+                node_hash(other, hash)
+            };
+        }
+        assert_eq!(hash, root);
+        tree.remove("a");
+        assert!(tree.inclusion_proof("b", &root).is_none());
+    }
 
     #[test]
     fn every_domain_tag_names_the_format() {

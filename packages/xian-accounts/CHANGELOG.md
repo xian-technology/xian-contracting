@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Breaking
+
+- Encode strict deposits and withdrawals as binary records and reject JSON-only aliases. The signed payload stays the same.
+
 ## 0.3.0 - 2026-12-28
 
 ### Breaking

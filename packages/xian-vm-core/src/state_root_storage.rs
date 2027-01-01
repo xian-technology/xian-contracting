@@ -44,6 +44,13 @@ pub struct StagedRoot {
 }
 
 impl StagedRoot {
+    pub fn inclusion_proof(&self, key: &str, committed: &[u8]) -> Option<Vec<u8>> {
+        if !self.undo.is_empty() {
+            return None;
+        }
+        self.tree.inclusion_proof(key, committed)
+    }
+
     pub fn new(tree: StateRootTree) -> Self {
         Self {
             tree,

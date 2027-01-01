@@ -1,4 +1,4 @@
-//! Strict spends carry a tag, authorization frame, optional native pay record
+//! Strict spends carry a tag, authorization frame, optional native pool record
 //! and canonical JSON header. The first spend of an account also carries its
 //! public keys. ABCI verifies the reconstructed payload.
 use crate::{canonical_json, AdmissionError, Result};
@@ -74,23 +74,42 @@ impl CompactAccount<'_> {
 
 pub const PAY_MAGIC: &[u8] = b"XMP1\x02";
 pub const PAY_BYTES: usize = 97_241;
+const RECORDS: [(&str, &[u8], usize); 3] = [
+    ("deposit", b"XMP1\x01", 20_281),
+    ("pay", PAY_MAGIC, PAY_BYTES),
+    ("withdraw", b"XMP1\x03", 97_742),
+];
+
+/// Strict pool calls have a single binary representation, also used to price simulation.
+pub fn pool_record(contract: &str, function: &str) -> Option<(&'static [u8], usize)> {
+    if contract != "con_native_shielded_pool" {
+        return None;
+    }
+    RECORDS.iter().find(|r| r.0 == function).map(|r| (r.1, r.2))
+}
 
 // The fixed-size record precedes a small canonical JSON header. A payment
 // has exactly one wire representation. Restore its signed argument for
 // account verification and execution without changing the contract ABI.
 fn decode_payload(body: &[u8]) -> Result<(Value, &[u8])> {
-    let (record, header) = if body.starts_with(PAY_MAGIC) {
-        body.split_at_checked(PAY_BYTES)
-            .ok_or_else(|| AdmissionError::new("Truncated private payment"))?
-    } else {
-        (&[][..], body)
-    };
+    let (record, header) =
+        if let Some((_, _, size)) = RECORDS.iter().find(|r| body.starts_with(r.1)) {
+            body.split_at_checked(*size)
+                .ok_or_else(|| AdmissionError::new("Truncated private payment"))?
+        } else {
+            (&[][..], body)
+        };
     let mut payload: Value = serde_json::from_slice(header).map_err(crate::json_parse_error)?;
     if canonical_json(&payload)?.as_bytes() != header {
         return Err(AdmissionError::new("Transaction bytes are not canonical"));
     }
-    let pay = payload["contract"] == "con_native_shielded_pool" && payload["function"] == "pay";
-    if pay {
+    if let Some((magic, _)) = pool_record(
+        payload["contract"].as_str().unwrap_or_default(),
+        payload["function"].as_str().unwrap_or_default(),
+    ) {
+        if !record.starts_with(magic) {
+            return Err(AdmissionError::new("Invalid binary payment length"));
+        }
         restore_payment(&mut payload, header.len(), record)?;
     } else if !record.is_empty() {
         return Err(AdmissionError::new("Unexpected private payment record"));
@@ -99,7 +118,7 @@ fn decode_payload(body: &[u8]) -> Result<(Value, &[u8])> {
 }
 
 fn restore_payment(payload: &mut Value, header_len: usize, record: &[u8]) -> Result<()> {
-    if record.is_empty() || header_len + PAY_BYTES.div_ceil(3) * 4 > MAX_PAYLOAD_BYTES {
+    if header_len + record.len().div_ceil(3) * 4 > MAX_PAYLOAD_BYTES {
         return Err(AdmissionError::new("Invalid binary payment length"));
     }
     let args = payload["kwargs"]
@@ -188,6 +207,29 @@ mod tests {
             [&wire[..], b" "].concat(),
         ] {
             assert!(decode(&malformed).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_other_operations_and_json_aliases_for_every_binary_pool_record() {
+        let mut frame = [TAG, FRAME_TAG].concat();
+        frame.resize(TAG.len() + FRAME_BYTES, 0);
+        for (function, magic, size) in RECORDS {
+            let mut raw = magic.to_vec();
+            raw.resize(size, 1);
+            for (method, _, _) in RECORDS {
+                let call = json!({"contract":"con_native_shielded_pool","function":method,"kwargs":{"record":""}});
+                let header = canonical_json(&call).unwrap();
+                let wire = [&frame[..], &raw, header.as_bytes()].concat();
+                if method != function {
+                    assert!(decode(&wire).is_err());
+                    continue;
+                }
+                let restored = decode(&wire).unwrap().payload;
+                assert_eq!(restored["kwargs"]["record"], STANDARD.encode(&raw));
+                let alias = canonical_json(&restored).unwrap();
+                assert!(decode(&[&frame[..], alias.as_bytes()].concat()).is_err());
+            }
         }
     }
 

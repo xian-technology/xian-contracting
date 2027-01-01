@@ -109,6 +109,12 @@ impl PyStateRootTree {
         self.root.tree.len()
     }
 
+    fn inclusion_proof(&self, py: Python<'_>, key: &str, committed: &[u8]) -> Option<Py<PyBytes>> {
+        self.root
+            .inclusion_proof(key, committed)
+            .map(|proof| bytes(py, &proof))
+    }
+
     fn leaf_hash(&self, py: Python<'_>, key: &str) -> Option<Py<PyBytes>> {
         self.root.tree.leaf_hash(key).map(|leaf| bytes(py, &leaf))
     }

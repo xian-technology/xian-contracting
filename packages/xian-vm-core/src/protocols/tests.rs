@@ -32,7 +32,7 @@ const LAUNCH_TEXT: &str = concat!(
     r#""execution_revision":"xvm-execution-23","gas_schedule":"xvm-gas-8","#,
     r#""bytecode_version":"xvm-2","set_codec":"xian-set-1","#,
     r#""compiler_admission_revision":"xian-admission-11","#,
-    r#""tx_admission_revision":"xian-fastpath-admission-7","#,
+    r#""tx_admission_revision":"xian-fastpath-admission-8","#,
     r#""account_authorization_revision":"xian-account-authorization-4","#,
     r#""state_root":"xian-state-root-v4"}}]}"#
 );

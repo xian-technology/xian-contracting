@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Breaking
+
+- Require admission revision 8 for strict native pool records. Expose read-only V4 inclusion paths at a matching committed root.
+
 ## 0.5.0 - 2027-01-01
 
 ### Breaking

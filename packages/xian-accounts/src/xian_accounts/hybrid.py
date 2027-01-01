@@ -179,12 +179,17 @@ PAY_MAGIC = b"XMP1\x02"
 PAY_BYTES = 97_241
 
 
-def _is_payment(call: dict) -> bool:
-    return (
-        isinstance(call, dict)
-        and call.get("contract") == "con_native_shielded_pool"
-        and call.get("function") == "pay"
-    )
+POOL_RECORDS = {
+    "deposit": (b"XMP1\x01", 20_281),
+    "pay": (PAY_MAGIC, PAY_BYTES),
+    "withdraw": (b"XMP1\x03", 97_742),
+}
+
+
+def _pool_record(call: dict):
+    if isinstance(call, dict) and call.get("contract") == "con_native_shielded_pool":
+        return POOL_RECORDS.get(call.get("function"))
+    return None
 
 
 def _payment_header(call: dict) -> bytes:
@@ -193,18 +198,19 @@ def _payment_header(call: dict) -> bytes:
 
 
 def compact_body(payload: bytes) -> bytes:
-    """Encode the signed JSON. Only native pay has a binary record prefix."""
+    """Encode the signed JSON. Each native pool operation has a binary record prefix."""
     _check_payload(payload)
     if b"con_native_shielded_pool" not in payload:
         return payload
     call = json.loads(payload)
-    if not _is_payment(call):
+    layout = _pool_record(call)
+    if not layout:
         return payload
     text = exact_dict(call["kwargs"], {"record"})["record"]
     if not isinstance(text, str):
         raise ValueError("invalid private payment record")
     record = base64.b64decode(text, validate=True)
-    if len(record) != PAY_BYTES or not record.startswith(PAY_MAGIC):
+    if (record[:5], len(record)) != layout:
         raise ValueError("invalid private payment record")
     body = record + _payment_header(call)
     if signed_payload(body) != payload:
@@ -215,15 +221,18 @@ def compact_body(payload: bytes) -> bytes:
 def signed_payload(body: bytes) -> bytes:
     """Recover the exact JSON signed by the fee payer, never a second wire form."""
     _check_payload(body)
-    if not body.startswith(PAY_MAGIC):
-        if b"con_native_shielded_pool" in body and _is_payment(json.loads(body)):
-            raise ValueError("native pay requires binary encoding")
+    if not body.startswith(b"XMP1"):
+        if b"con_native_shielded_pool" in body and _pool_record(json.loads(body)):
+            raise ValueError("native pool call requires binary encoding")
         return body
-    header = body[PAY_BYTES:]
+    size = next((size for magic, size in POOL_RECORDS.values() if body.startswith(magic)), None)
+    if size is None or len(body) <= size:
+        raise ValueError("invalid private payment record")
+    header = body[size:]
     call = json.loads(header)
-    if not _is_payment(call) or _payment_header(call) != header:
+    if _pool_record(call) != (body[:5], size) or _payment_header(call) != header:
         raise ValueError("invalid private payment header")
-    text = base64.b64encode(body[:PAY_BYTES])
+    text = base64.b64encode(body[:size])
     message = header.replace(b'"record":""', b'"record":"' + text + b'"', 1)
     _check_payload(message)
     return message

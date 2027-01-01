@@ -10,13 +10,18 @@ The [independent review handoff](INDEPENDENT_REVIEW.md) identifies the exact
 source, shipped artifacts, security assumptions and tests for that decision.
 
 Every contract call has a single `record` argument in canonical padded standard
-base64. On the strict account wire, `pay` carries the 97,241-byte binary record
-immediately after the five-byte account tag and 3,401-byte authorization
-frame, followed by canonical UTF-8 payload JSON with `kwargs` equal to
-`{"record":""}`. The decoder reinstates the padded Base64 string to verify
-the original account signature and pass the full argument to the contract.
-Only this binary representation is accepted for strict pay. Deposit and
-withdrawal keep the full JSON payload. All concatenations below are bytes without delimiters. Integers use
+base64. From transaction admission revision 8 the strict wire carries one
+binary XMP1 record for each operation. Deposit uses tag 1 and 20,281 bytes,
+pay uses tag 2 and 97,241 bytes, withdrawal uses tag 3 and 97,742 bytes.
+These sizes include XMP1 and the tag. The record follows the five-byte account
+tag, 3,401-byte authorization and any opening keys. The remaining bytes are
+canonical UTF-8 payload JSON with `kwargs` equal to `{"record":""}`.
+Decoders require the matching function and tag, restore padded Base64 and
+check the 131,072-byte signed payload limit before account verification.
+The contract argument and proof transcripts stay unchanged. A JSON-only
+body is invalid for these strict calls.
+
+All concatenations below are bytes without delimiters. Integers use
 little endian. No extensions or trailing data are accepted. An output is the
 3,584-byte packed lattice public key, 4,480-byte coin and 1,605-byte delivery.
 A public note in the ledger is the first 8,064 bytes of an output. References
@@ -67,4 +72,4 @@ verify recovered coins against finalized ledger entries before crediting them.
 
 Deposit and pay append a pair with output ordinals zero and one. A withdrawal only appends ordinal one. A co-created pair is therefore recognizable from public ledger data. Wallets sample fifty disjoint rows matching the real pair’s co-creation relationship and randomize each row’s orientation. They refuse to produce a payment when the matching set is insufficient. This wallet policy does not guarantee fifty independent or equally probable senders. Deposit disclosures, minimum-cover coin selection, ages, traffic, invoice disclosure and the identity of the outer payer can further reduce privacy.
 
-The fee payer, public deposit amounts, public withdrawal destination and value, referenced notes, delivery tags, serials and timing are visible. Backups are pool-specific. History and wallet scans grow despite the fixed payment width. A remote RPC used to restore history must be trusted to serve complete data. Verifying a block hash alone does not authenticate an individual ABCI response. Public production use remains subject to independent assessment of optimized rejection sampling, the known openings, and implementation side channels.
+The fee payer, public deposit amounts, public withdrawal destination and value, referenced notes, delivery tags, serials and timing are visible. Backups are pool-specific. History and wallet scans grow despite the fixed payment width. Wallets verify V4 inclusion paths for pool identity, counts and each indexed field against the committed root. The selected validating RPC remains trusted for canonical headers and freshness. Public production use remains subject to independent assessment of optimized rejection sampling, the known openings, and implementation side channels.

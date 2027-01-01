@@ -31,7 +31,8 @@ pub use rules::{
 /// transaction hashes).
 /// Revision 4 adds a separate, explicitly unauthenticated account candidate decoder.
 /// Revision 6 requires the fixed binary record for strict native payments.
-pub const ADMISSION_REVISION: &str = "xian-fastpath-admission-7";
+/// Revision 8 extends binary framing to native deposits and withdrawals.
+pub const ADMISSION_REVISION: &str = "xian-fastpath-admission-8";
 
 /// Why a transaction is not admitted; the text reaches receipts and logs.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -28,7 +28,7 @@ Install `xian-tech-accounts[hybrid]` for the `xian_account_v1` protocol.
 ML-DSA-65 and requires both signatures. The caller supplies canonical payload
 bytes and obtains the keys and epoch from trusted account state. Use
 `compact_transaction(payload, signature)` for ordinary strict-policy spends. It carries the native
-private payment record as binary. `signed_payload(body)` recovers the original
+deposit, payment or withdrawal record as binary. `signed_payload(body)` recovers the original
 canonical message from the bytes after the signature frame. New account
 addresses commit to the initial active and recovery key pairs through
 `account_address(record)`. The first spend of such an account carries both key
