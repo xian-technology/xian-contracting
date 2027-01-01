@@ -452,6 +452,14 @@ impl PyBlockExecutor {
     }
 }
 
+/// Public display data only. This never approves a spend.
+#[pyfunction]
+fn private_fee_description(raw: &[u8]) -> PyResult<(u64, &'static str)> {
+    let frame = xian_matrict::PrivateFee::decode(raw)
+        .map_err(|_| PyValueError::new_err("invalid private fee frame"))?;
+    Ok((frame.chi(), frame.operation()))
+}
+
 #[pyfunction]
 fn private_fee_admission(
     raw: &[u8],
@@ -479,6 +487,7 @@ pub(super) fn register(module: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()
         module
     )?)?;
     module.add_function(wrap_pyfunction!(private_fee_admission, module)?)?;
+    module.add_function(wrap_pyfunction!(private_fee_description, module)?)?;
     module.add_class::<PyBlockExecutor>()?;
     Ok(())
 }

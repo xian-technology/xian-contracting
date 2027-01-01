@@ -68,6 +68,33 @@ The encrypted plaintext is a 461-byte opening and u64 amount. Wallets
 verify recovered coins against finalized ledger entries before crediting them.
 
 
+## Experimental fees from private notes
+
+The standalone frame is `XPF1 || u64_le(fee_atoms) || [payment] || redemption`.
+A withdrawal redeems the net public payout plus the fee. With a payment,
+the redemption is for exactly the fee, with a reserved all-zero destination.
+Only its change enters the pool. The zero address receives nothing.
+Each record has the ordinary proof and two owner attestations. All referenced
+indices and all input serials must be distinct across the frame.
+
+Let scope be the chain length, chain, pool and contract identifiers in the
+ordinary digest above. The header consists of the magic and the fee. Use
+the following binding in place of scope in each spend digest, retaining the
+spend prefix, input slot and the record's own body.
+
+    0x00 || SHA3-384(scope || header || [payment_body] || redemption_body)
+
+Bodies exclude attestations. The initial zero cannot be an ordinary chain
+length. This binds every owner to both records, their order, network and
+exact fee. An ordinary payment record cannot authorize this fee. A verifier
+must enforce the live fee schedule and check all inputs and outputs against
+the ordered ledger before applying the frame atomically.
+
+The fee, form of spend, candidate sets and change from the fee redemption
+are recognizable. A public redemption exposes its destination and value.
+This mode removes the need to identify an account payer on chain. It gives
+no protection against traffic analysis or an unusually small pool.
+
 ## Wallet ring selection and visibility
 
 Deposit and pay append a pair with output ordinals zero and one. A withdrawal only appends ordinal one. A co-created pair is therefore recognizable from public ledger data. Wallets sample fifty disjoint rows matching the real pair’s co-creation relationship and randomize each row’s orientation. They refuse to produce a payment when the matching set is insufficient. This wallet policy does not guarantee fifty independent or equally probable senders. Deposit disclosures, minimum-cover coin selection, ages, traffic, invoice disclosure and the identity of the outer payer can further reduce privacy.

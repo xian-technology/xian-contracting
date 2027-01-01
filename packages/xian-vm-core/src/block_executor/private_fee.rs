@@ -3,7 +3,7 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sha3::{Digest, Sha3_256};
-use xian_matrict::{PrivateFee, VerifiedFee, NOTE_BYTES};
+use xian_matrict::{PrivateFee, VerifiedFee};
 
 const POOL: &str = "con_native_shielded_pool";
 const BALANCE: &str = "currency.balances:con_native_shielded_pool";
@@ -48,16 +48,7 @@ fn scope(view: &StateView) -> Check<[u8; 32]> {
     Ok(pool)
 }
 
-fn ledger(view: &StateView, indices: &[u32]) -> Check<Vec<u8>> {
-    let mut bytes = vec![0; indices.len() * NOTE_BYTES];
-    for (index, out) in indices.iter().zip(bytes.as_chunks_mut::<NOTE_BYTES>().0) {
-        let Some(VmValue::String(note)) = read(view, &format!("{POOL}.notes:{index}"))? else {
-            return Err(Refusal::Invalid);
-        };
-        ensure(STANDARD.decode_slice(note, out) == Ok(NOTE_BYTES))?;
-    }
-    Ok(bytes)
-}
+mod proofs;
 
 fn units(atoms: u64) -> Check<VmDecimal> {
     Ok(settlement::checked(VmDecimal::from_scaled(
@@ -89,8 +80,7 @@ impl Plan {
         for serial in auth.serials() {
             claim(view, &mut claims, "serials", serial)?;
         }
-        let notes = ledger(view, auth.indices())?;
-        let movement = auth.verify(&notes)?;
+        let movement = proofs::verified(view, raw, auth)?;
         let mut execution = Execution {
             reservation: Some(reservation),
             status: 0,
@@ -112,7 +102,7 @@ impl Plan {
         if let Some((destination, net)) = movement.payout {
             payout(view, &mut execution, destination, net)?;
         }
-        append(view, &mut execution.writes, &mut claims, movement)?;
+        append(view, &mut execution.writes, &mut claims, &movement)?;
         Ok(Self {
             rate,
             chi,
@@ -136,20 +126,20 @@ fn append(
     view: &StateView,
     writes: &mut BTreeMap<String, VmValue>,
     claims: &mut Vec<String>,
-    movement: VerifiedFee,
+    movement: &VerifiedFee,
 ) -> Check<()> {
     let mut count = counter(view, "note_count")?;
     let mut spent = counter(view, "serial_count")?;
     ensure(count <= 1u64 << 32 && count + movement.outputs.len() as u64 <= 1u64 << 32)?;
     ensure(spent <= count && spent + movement.serials.len() as u64 <= count)?;
-    for serial in movement.serials {
+    for serial in &movement.serials {
         writes.insert(
             format!("{POOL}.serial_index:{spent}"),
             VmValue::String(hex::encode(serial)),
         );
         spent += 1;
     }
-    for (slot, output) in movement.outputs {
+    for (slot, output) in &movement.outputs {
         claim(
             view,
             claims,
@@ -158,15 +148,15 @@ fn append(
         )?;
         writes.insert(
             format!("{POOL}.notes:{count}"),
-            VmValue::String(STANDARD.encode(output.note)),
+            VmValue::String(STANDARD.encode(&output.note)),
         );
         writes.insert(
             format!("{POOL}.deliveries:{count}"),
             VmValue::Dict(vec![
-                (text("output_index"), VmValue::Int(slot.into())),
+                (text("output_index"), VmValue::Int((*slot).into())),
                 (
                     text("packet"),
-                    VmValue::String(STANDARD.encode(output.delivery)),
+                    VmValue::String(STANDARD.encode(&output.delivery)),
                 ),
             ]),
         );

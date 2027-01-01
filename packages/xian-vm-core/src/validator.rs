@@ -59,6 +59,37 @@ impl BlockExecutor {
 mod query;
 pub use query::Estimate;
 
+/// Admission checks for a standalone fee frame. The queue key only
+/// identifies a public serial. It conveys no authority over an account.
+pub struct PrivateAdmission {
+    pub chi: u64,
+    pub operation: &'static str,
+    pub claims: Vec<String>,
+}
+
+pub fn private_fee_admission(
+    view: &StateView,
+    chain: &str,
+    raw: &[u8],
+) -> Result<Option<PrivateAdmission>, Stop> {
+    use crate::block_executor::private_fee::{Plan, Refusal};
+    match Plan::check(view, chain, raw) {
+        Ok(plan) => Ok(Some(PrivateAdmission {
+            chi: plan.chi,
+            operation: plan.action,
+            claims: plan.claims,
+        })),
+        Err(Refusal::Invalid) => Ok(None),
+        Err(Refusal::Storage(stop)) => Err(stop),
+    }
+}
+
+/// Parse the frame for ordered execution. Execution checks the full proof
+/// and current ledger again regardless of what admission returned.
+pub fn prepared_private_fee(raw: &[u8], meta: &BlockMeta) -> Option<PreparedTx> {
+    crate::block_executor::private_fee::prepare(raw, meta)
+}
+
 /// Evaluate a stored flag with the same truth rules as VM execution.
 pub fn is_truthy(value: &crate::VmValue) -> bool {
     value.truthy()
