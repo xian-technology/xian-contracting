@@ -14,6 +14,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Python V2 storage encoding checks nested strings and keys for surrogate
+  code points so stored JSON stays readable and keeps distinct keys.
 - Compiler fixtures preserve the original file's line endings so their
   input hashes match UTF-8 sources with CRLF or CR line endings.
 - Source metadata includes keyword-only and variadic export parameters

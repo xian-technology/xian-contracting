@@ -278,16 +278,20 @@ def test_wire_json_refuses_lone_surrogates_like_the_validator(data):
     "value",
     [
         "\ud800",
+        "🌱" * 2048 + "\ud800",
         {"memo": ("a\udfff",)},
         {"kwargs": {"\ud800": 1}},
         # These distinct Python keys would both be serialized as \ud801\udc01.
         {"kwargs": {"\U00010401": "first", "\ud801\udc01": "second"}},
     ],
 )
-def test_v2_wire_trees_refuse_surrogate_code_points_before_json_round_trip(value):
+def test_v2_wire_and_storage_refuse_surrogate_code_points_before_json_round_trip(value):
     from xian_runtime_types import encoding
 
     for convert in (
+        encoding.encode,
+        encoding.validate_persistent_value,
+        lambda value: json.dumps(value, cls=encoding.Encoder),
         encoding.encode_wire,
         encoding.normalize_wire_numbers,
         encoding.decode_wire_numbers,
@@ -297,8 +301,14 @@ def test_v2_wire_trees_refuse_surrogate_code_points_before_json_round_trip(value
 
 
 def test_v2_wire_trees_preserve_scalar_text_and_literal_escapes():
+    from xian_runtime_types.encoding import Encoder
+
     kwargs = {"\U00010401": "first", "\\ud801\\udc01": "second", "🌱": "字"}
     assert decode(encode_wire(kwargs)) == kwargs
+    assert decode(encode(kwargs)) == kwargs
+    assert json.dumps(kwargs, cls=Encoder, ensure_ascii=False) == json.dumps(kwargs, ensure_ascii=False)
+    assert encode("\ud800", vm_profile="xian_vm_v1") == '"\\ud800"'
+    assert json.dumps("\ud800", cls=Encoder, vm_profile="xian_vm_v1") == '"\\ud800"'
     assert encode_wire("\ud800", vm_profile="xian_vm_v1") == '"\\ud800"'
 
 

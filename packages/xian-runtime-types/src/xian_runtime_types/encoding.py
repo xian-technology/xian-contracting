@@ -39,6 +39,12 @@ class Encoder(json.JSONEncoder):
         super().__init__(*args, **kwargs)
         self._exact_numbers = _exact_profile(vm_profile)
 
+    def encode(self, value):
+        # JSONEncoder bypasses iterencode for a top-level string.
+        if self._exact_numbers and isinstance(value, str):
+            _wire_text(value)
+        return super().encode(value)
+
     def iterencode(self, value, _one_shot=False):
         if self._exact_numbers:
             value = _persistent_numbers(value)

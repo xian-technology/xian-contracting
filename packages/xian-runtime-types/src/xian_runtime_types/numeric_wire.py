@@ -99,19 +99,20 @@ def _wire_text(value):
     # become a different key after JSON round-trip, a lone one is invalid.
     if not str.isascii(value):
         try:
-            str.encode(value)
+            # CPython validates long text faster using fixed-width encoding.
+            # Use this only for the scalar check. The JSON stays unchanged.
+            str.encode(value, "utf-32-le" if str.__len__(value) >= 1024 else "utf-8")
         except UnicodeEncodeError:
-            raise ValueError("wire JSON contains a surrogate code point") from None
+            raise ValueError("V2 JSON contains a surrogate code point") from None
     return value
 
 
 class _Conversion:
     """One document shares a set normalization budget and one text policy."""
 
-    def __init__(self, *, decoding, wire):
+    def __init__(self, *, decoding):
         self.decoding = decoding
         self.budget = _NormalizationBudget()
-        self.wire = wire
 
     def _object(self, value):
         tags = value.keys() & RESERVED_TAGS
@@ -121,10 +122,7 @@ class _Conversion:
             tag = next(iter(tags))
             decoded = _decode_tag(tag, value[tag], self.budget)
             return decoded if self.decoding else value
-        return {self._text(key): self.convert(item) for key, item in value.items()}
-
-    def _text(self, value):
-        return _wire_text(value) if self.wire else value
+        return {_wire_text(key): self.convert(item) for key, item in value.items()}
 
     def convert(self, value):
         if isinstance(value, dict):
@@ -132,7 +130,7 @@ class _Conversion:
         if isinstance(value, (list, tuple)):
             return [self.convert(item) for item in value]
         if isinstance(value, str):
-            return self._text(value)
+            return _wire_text(value)
         if is_wrapper_set(value):
             return self._object(encode_set_value(value))
         if isinstance(value, (bytes, bytearray, Datetime, Timedelta)):
@@ -155,7 +153,7 @@ class _Conversion:
 
 def _process(value, *, decoding, allow_codec_tags=True):
     _validate_serializable_value(value, allow_codec_tags=allow_codec_tags)
-    result = _Conversion(decoding=decoding, wire=allow_codec_tags).convert(value)
+    result = _Conversion(decoding=decoding).convert(value)
     if not decoding:
         # The reader counts the expanded JSON tree, including generated tags.
         _validate_serializable_value(result, allow_codec_tags=True)

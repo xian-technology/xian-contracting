@@ -7,6 +7,7 @@ staged). ``apply_writes`` stays all or nothing.
 
 from __future__ import annotations
 
+import json
 import math
 from decimal import Decimal
 from enum import IntEnum
@@ -22,7 +23,7 @@ from xian_vm_core import BlockState
 
 from contracting.storage.driver import Driver
 from tests.integration.test_stored_value_encoder import REFUSED, python_writes
-from tests.integration.test_stored_value_reader import SAMPLE_VALUES, values
+from tests.integration.test_stored_value_reader import REJECTED, SAMPLE_VALUES, assert_same_reading, values
 
 
 def rust_writes(value) -> bytes | str:
@@ -86,21 +87,24 @@ EDGES = [
 ]
 
 
-# Python's encoder also wrote these, but no V2 value is one: the VM's own
-# reader refuses text with a lone surrogate (a key holding it could not be
-# read again), and the VM boundary takes exact ints and ContractingDecimal,
-# never int subclasses or the standard library's Decimal. Rust refuses them
-# where they are written.
+# Python's encoder accepts these numeric inputs for conversion. The VM's
+# write boundary takes exact ints and ContractingDecimal only.
 NOT_V2_VALUES = [
-    "\ud800",
-    {"a": "x\udfff"},
-    {"\ud800": 1},
     IntEnum("Choice", "A").A,
     Decimal("1.5"),
     [Decimal("2"), {"k": Decimal("-0.000000000000000000000000000001")}],
     Decimal("1e-29"),
     Decimal("-0"),
 ]
+
+
+@pytest.mark.parametrize("value", ["\ud800", {"a": "x\udfff"}, {"\ud800": 1}])
+def test_malformed_unicode_is_refused_by_writers_and_readers(value):
+    # Construct invalid stored data independently of either V2 writer.
+    malformed = json.dumps(value, ensure_ascii=True).encode()
+    assert assert_same_reading(malformed) == REJECTED
+    assert rust_writes(value) == REFUSED
+    assert python_writes(value) == REFUSED
 
 
 @settings(max_examples=600, deadline=None, suppress_health_check=[HealthCheck.too_slow])

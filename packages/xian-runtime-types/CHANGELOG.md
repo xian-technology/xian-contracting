@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- V2 storage encoding rejects surrogate code points in Python strings and
+  dictionary keys before serialization. Historical V1 encoding is unchanged.
 - `ContractingDecimal` arithmetic rejects text and digit sequences in
   either operand position, matching the V2 VM. Explicit conversion from
   a decimal string remains supported.
