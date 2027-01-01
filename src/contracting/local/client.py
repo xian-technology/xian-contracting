@@ -236,17 +236,20 @@ class ContractingClient:
             raise
 
     def _initialize_submission(self):
-        if self.submission_filename is not None:
-            source_code, vm_ir_json = self._load_submission_artifacts(self.submission_filename)
-            # A second client borrows the driver's pending block. Only the
-            # first installation of submission needs a commit.
-            if not self.raw_driver.has_contract("submission"):
-                self.raw_driver.set_contract(
-                    name="submission",
-                    source=source_code,
-                    vm_ir_json=vm_ir_json,
+        if self.submission_filename is not None and not self.raw_driver.has_contract("submission"):
+            if self.raw_driver.has_pending_writes():
+                raise ValueError(
+                    "Installing submission would commit pending driver writes. "
+                    "Call driver.commit() or driver.rollback() first, "
+                    "or pass submission_filename=None to skip installation."
                 )
-                self.raw_driver.commit()
+            source_code, vm_ir_json = self._load_submission_artifacts(self.submission_filename)
+            self.raw_driver.set_contract(
+                name="submission",
+                source=source_code,
+                vm_ir_json=vm_ir_json,
+            )
+            self.raw_driver.commit()
         self.submission_contract = self.get_contract_proxy("submission")
 
     def close(self) -> None:

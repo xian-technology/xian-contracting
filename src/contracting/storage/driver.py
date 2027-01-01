@@ -188,6 +188,10 @@ class Driver:
             return None
         return self._store.environment, self._pending
 
+    def has_pending_writes(self) -> bool:
+        """Check the block overlay, including deletions, without copying stored values."""
+        return bool(self._pending)
+
     def pending_items(self) -> list[tuple[str, object]]:
         """The block's pending writes in key order; a deletion reads as None."""
         return [(key, self._decode(key, raw)) for key, raw in self.pending_stored_items()]
@@ -583,7 +587,7 @@ class Driver:
         The pending state is cleared only after the write succeeded; a failed
         commit leaves it in place, so the same block can be committed again.
         """
-        if len(self._pending):
+        if self.has_pending_writes():
             self._store.commit_overlay(self._pending)
         self.flush_cache()
 

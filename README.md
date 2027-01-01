@@ -79,10 +79,11 @@ function that contains the contract definition. Pass fractional inputs as
   the client refuses to open a default store marked with a node's execution
   policy. Keep test paths away from node data: `flush()` clears the entire
   selected store.
-- When passing a `driver`, create the first client before staging other
-  writes. Installing a missing `submission` contract commits all pending
-  writes on that driver. Once `submission` exists, opening another client
-  leaves pending changes for the caller to commit or roll back.
+- If `submission` is missing and a supplied `driver` has pending writes,
+  the client raises `ValueError` without changing the driver. Call
+  `driver.commit()` or `driver.rollback()` first, or pass
+  `submission_filename=None` to skip automatic installation. Once
+  `submission` exists, opening another client leaves pending changes alone.
 - `driver.iter_items(prefix, key_filter=...)` merges pending changes before
   calling the filter once per key in sorted order. A pending deletion hides
   the key. `driver.delete_contract(name)` immediately removes the contract

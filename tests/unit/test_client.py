@@ -382,6 +382,30 @@ def ping():
         self.assertIs(result["result"], error)
 
 
+@pytest.mark.parametrize("staged", [None, 42])
+def test_missing_submission_never_commits_a_borrowed_drivers_pending_writes(tmp_path, staged):
+    with Driver(storage_home=tmp_path) as driver:
+        driver.set("con_ledger.value", 7)
+        driver.commit()
+        driver.set("con_ledger.value", staged, is_txn_write=True)
+        before = driver.snapshot_state()
+        with pytest.raises(ValueError, match=r"commit.*rollback.*submission_filename=None"):
+            ContractingClient(driver=driver)
+
+        assert driver.snapshot_state() == before
+        assert driver.value_from_disk("con_ledger.value") == 7
+        assert not driver.has_contract("submission")
+        with ContractingClient(driver=driver, submission_filename=None) as client:
+            assert client.submission_contract is None
+            assert client.get_var("con_ledger", "value") == staged
+
+        driver.rollback()
+        assert driver.get("con_ledger.value") == 7
+        with ContractingClient(driver=driver) as client:
+            assert client.submission_contract is not None
+            assert not driver.pending_items()
+
+
 def test_second_client_does_not_commit_a_borrowed_drivers_pending_deployment(tmp_path):
     with Driver(storage_home=tmp_path) as driver, ContractingClient(driver=driver) as writer:
         writer.submit("@export\ndef value():\n    return 17", name="con_pending")

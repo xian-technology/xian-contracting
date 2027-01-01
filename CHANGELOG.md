@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Changed
+
+- `ContractingClient` refuses to install a missing `submission` contract
+  on a supplied driver with pending writes. Commit or roll back the
+  writes first, or pass `submission_filename=None` to skip installation.
+
 ### Fixed
 
 - Compiler fixtures preserve the original file's line endings so their
