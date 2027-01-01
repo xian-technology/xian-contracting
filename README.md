@@ -125,6 +125,9 @@ compiler core, so a tool that only compiles can depend on
 `compiler=` override. Artifacts are for diagnostics and CI; a deployment always
 submits source.
 
+`build_compiler_fixture_from_path` reads UTF-8 files with their original
+line endings so you can verify the artifact against the file as written.
+
 For source-only inspection, `contracting.compilation.parser.methods_for_contract`
 lists module exports with their declared arguments, including keyword-only
 and variadic parameters. `variables_for_contract` finds module-level

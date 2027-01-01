@@ -94,7 +94,7 @@ def build_compiler_fixture_from_path(
     module_name = infer_module_name(path)
     return build_compiler_fixture(
         module_name=module_name,
-        source=path.read_text(encoding="utf-8"),
+        source=path.read_text(encoding="utf-8", newline=""),
         name=fixture_name_for_module(module_name),
         source_path=display_path,
         vm_profile=vm_profile,

@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ### Fixed
 
+- Compiler fixtures preserve the original file's line endings so their
+  input hashes match UTF-8 sources with CRLF or CR line endings.
 - Source metadata includes keyword-only and variadic export parameters
   and storage declarations after functions. It excludes nested functions
   and handles a leading byte order mark or literal nulls in valid source.

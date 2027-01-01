@@ -2,11 +2,25 @@ from __future__ import annotations
 
 import json
 
+from contracting.artifacts import validate_contract_artifacts
 from contracting.compiler.fixtures import (
     COMPILER_FIXTURE_SCHEMA_V1,
     build_compiler_fixture,
+    build_compiler_fixture_from_path,
     fixture_name_for_module,
 )
+
+
+def test_fixture_validates_against_the_original_source_file(tmp_path):
+    source = "@export\r\ndef quote():\r\n    return '€'\r\n"
+    path = tmp_path / "con_quote.s.py"
+    path.write_bytes(source.encode("utf-8"))
+    fixture = build_compiler_fixture_from_path(path)
+
+    validate_contract_artifacts(
+        module_name="con_quote", artifacts=fixture["artifact"], input_source=source
+    )
+    assert fixture["input_source"] == source
 
 
 def test_build_compiler_fixture_records_artifact_contract() -> None:
