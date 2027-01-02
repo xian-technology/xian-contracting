@@ -28,7 +28,7 @@ static struct {
   uint64_t amount[S], bits[R];
 } private;
 #ifdef XMT_WALLET_WASM
-static uint8_t input[XMT_VERIFY_IN], output[XMT_SPEND_OUT];
+static uint8_t input[XMT_VERIFY_IN + 8], output[XMT_SPEND_OUT];
 uint8_t *xmt_input(void) { return input; }
 uint8_t *xmt_output(void) { return output; }
 void xmt_clear(void) {
@@ -120,7 +120,23 @@ static int read_owned(const uint8_t *p, ASK *w, const ACT *a) {
 static int equal_sums(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
   return (a + b == c + d) && ((a + b < a) == (c + d < c));
 }
-static int prove_payment(const uint8_t *p, uint8_t *out) {
+// Domain-separate the Fiat-Shamir input while retaining the pool's public
+// matrices. Only the two fee operations may supply a nonzero public term.
+static void transcript(uint8_t pp[32], uint64_t fee) {
+  if (!fee) {
+    memcpy(pp, parameters, 32);
+    return;
+  }
+  static const uint8_t domain[] = "XIAN-MATRICT-N50-XPF2";
+  uint8_t input[sizeof(domain) + 32 + 8];
+  memcpy(input, domain, sizeof(domain));
+  memcpy(input + sizeof(domain), parameters, 32);
+  for (unsigned i = 0; i < 8; i++)
+    input[sizeof(domain) + 32 + i] = fee >> (8 * i);
+  SHAKE256(pp, 32, input, sizeof(input));
+}
+
+static int prove_payment(const uint8_t *p, uint8_t *out, uint64_t fee) {
   if (!read_ledger(p))
     return XMT_INVALID;
   p += XMT_LEDGER;
@@ -144,12 +160,18 @@ static int prove_payment(const uint8_t *p, uint8_t *out) {
     private.amount[i] = le64(p);
     p += 8;
   }
+  if (fee && (private.ask[0].amt_in > INT64_MAX ||
+              private.ask[1].amt_in > INT64_MAX - private.ask[0].amt_in ||
+              private.amount[0] > INT64_MAX - fee))
+    return XMT_INVALID;
   if (!equal_sums(private.ask[0].amt_in, private.ask[1].amt_in,
-                  private.amount[0], private.amount[1]))
+                  private.amount[0] + fee, private.amount[1]))
     return XMT_INVALID;
   fastrandombytes_setseed_prv(p);
+  uint8_t pp[32];
+  transcript(pp, fee);
   spend(&proof, cn, private.ck, sn, ledger, row, private.ask, pk,
-        private.amount, mat1, mat2, mat3, parameters);
+        private.amount, mat1, mat2, mat3, pp, fee);
   if (xmt_sample_failed)
     return XMT_RETRY;
   for (unsigned i = 0; i < S; i++) {
@@ -166,7 +188,7 @@ static int prove_payment(const uint8_t *p, uint8_t *out) {
   out += sizeof(sn);
   return xmt_encode_proof(out, &proof) ? XMT_OK : XMT_RETRY;
 }
-static int check_payment(const uint8_t *p) {
+static int check_payment(const uint8_t *p, uint64_t fee) {
   if (!read_ledger(p))
     return XMT_INVALID;
   p += XMT_LEDGER;
@@ -184,7 +206,9 @@ static int check_payment(const uint8_t *p) {
   p += sizeof(sn);
   if (!memcmp(sn[0].sn, sn[1].sn, 32) || !xmt_decode_proof(&proof, p))
     return XMT_INVALID;
-  int valid = verify(ledger, pk, cn, sn, &proof, mat1, mat2, mat3, parameters);
+  uint8_t pp[32];
+  transcript(pp, fee);
+  int valid = verify(ledger, pk, cn, sn, &proof, mat1, mat2, mat3, pp, fee);
   return valid && !xmt_sample_failed ? XMT_OK : XMT_INVALID;
 }
 int xmt_call(uint32_t op, const uint8_t *in, uint32_t ilen, uint8_t *out,
@@ -195,8 +219,10 @@ int xmt_call(uint32_t op, const uint8_t *in, uint32_t ilen, uint8_t *out,
                                       {8 + XMT_OPENING, XMT_COIN},
                                       {XMT_SPEND_IN, XMT_SPEND_OUT},
                                       {XMT_VERIFY_IN, 0},
-                                      {XMT_KEY, 0}};
-  if (op < 1 || op > XMT_VALIDATE_PK || ilen != sizes[op][0] ||
+                                      {XMT_KEY, 0},
+                                      {8 + XMT_SPEND_IN, XMT_SPEND_OUT},
+                                      {8 + XMT_VERIFY_IN, 0}};
+  if (op < 1 || op > XMT_VERIFY_FEE || ilen != sizes[op][0] ||
       olen != sizes[op][1] || !in || (olen && !out))
     return XMT_LENGTH;
 #ifdef XMT_WALLET_WASM
@@ -205,6 +231,12 @@ int xmt_call(uint32_t op, const uint8_t *in, uint32_t ilen, uint8_t *out,
   if (in != input || (olen && out != output))
     return XMT_LENGTH;
 #endif
+  uint64_t fee = 0;
+  if (op == XMT_SPEND_FEE || op == XMT_VERIFY_FEE) {
+    fee = le64(in);
+    if (!fee || fee > INT64_MAX)
+      return XMT_INVALID;
+  }
   uintptr_t a = (uintptr_t)in, b = (uintptr_t)out;
   if (olen && ((a <= b && b - a < ilen) || (a > b && a - b < olen)))
     return XMT_LENGTH;
@@ -222,19 +254,21 @@ int xmt_call(uint32_t op, const uint8_t *in, uint32_t ilen, uint8_t *out,
       status = make_coin(in, out, op == XMT_MINT);
       break;
     case XMT_SPEND:
-      status = prove_payment(in, out);
+    case XMT_SPEND_FEE:
+      status = prove_payment(in + (fee ? 8 : 0), out, fee);
       break;
     case XMT_VERIFY:
-      status = check_payment(in);
+    case XMT_VERIFY_FEE:
+      status = check_payment(in + (fee ? 8 : 0), fee);
       break;
     case XMT_VALIDATE_PK:
       status = xmt_decode_pk(pk[0].pk, in) ? XMT_OK : XMT_INVALID;
       break;
     }
   }
-  if (op == XMT_SPEND)
+  if (op == XMT_SPEND || op == XMT_SPEND_FEE)
     xmt_clear_spend();
-  if (op <= XMT_SPEND) {
+  if (op <= XMT_SPEND || op == XMT_SPEND_FEE) {
     xmt_wipe(&private, sizeof(private));
     xmt_clear_private_rng();
   }

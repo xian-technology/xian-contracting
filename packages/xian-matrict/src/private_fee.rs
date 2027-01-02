@@ -1,4 +1,4 @@
-//! An XPF1 frame authorizes exactly one movement, including its private fee.
+//! A private fee frame authorizes exactly one movement, including its private fee.
 //! No component of this frame carries an ordinary spend authorization.
 use super::{
     authority, check_keys, scope, spend_record, wire, Action, Error, Output, Record,
@@ -30,12 +30,21 @@ pub struct VerifiedFee {
 impl PrivateFee {
     pub fn decode(raw: &[u8]) -> Result<Self, Error> {
         let (header, bytes) = raw.split_first_chunk::<12>().ok_or(Error::Format)?;
-        if &header[..4] != b"XPF1" {
-            return Err(Error::Format);
-        }
         let fee = u64::from_le_bytes(header[4..].try_into().unwrap());
         if !(1..=MAX_PUBLIC_ATOMS).contains(&fee) {
             return Err(Error::Amount);
+        }
+        match &header[..4] {
+            b"XPF2" => {
+                return Ok(Self {
+                    header: *header,
+                    payment: None,
+                    debit: Record::binary(Action::Pay, wire::PAY_SIZE, bytes.to_vec())?,
+                    fee,
+                })
+            }
+            b"XPF1" => (),
+            _ => return Err(Error::Format),
         }
         let (payment, tail) = match bytes.len() {
             wire::WITHDRAW_SIZE => (None, bytes),
@@ -74,8 +83,13 @@ impl PrivateFee {
             45_000
         }
     }
+    /// The fee is part of the only payment proof in XPF2.
+    pub fn single_payment(&self) -> bool {
+        self.debit.action == Action::Pay
+    }
+
     pub fn operation(&self) -> &'static str {
-        if self.payment.is_some() {
+        if self.single_payment() || self.payment.is_some() {
             "pay"
         } else {
             "withdraw"
@@ -132,14 +146,15 @@ impl AuthorizedFee {
         }
         let mut outputs = Vec::new();
         let mut payout = None;
-        let mut debit = 0;
+        let term = self.frame.single_payment().then_some(self.frame.fee);
+        let mut debit = term.unwrap_or(0);
         for ((record, serials), notes) in self
             .frame
             .records()
             .zip(self.serials.as_chunks::<2>().0)
             .zip(ring.as_chunks::<{ wire::NOTE * wire::REFS }>().0)
         {
-            let verified = spend_record(record, serials.to_vec(), notes)?;
+            let verified = spend_record(record, serials.to_vec(), notes, term)?;
             let first = u8::from(verified.withdraw_to.is_some());
             outputs.extend((first..).zip(verified.outputs));
             if let Some(destination) = verified.withdraw_to {

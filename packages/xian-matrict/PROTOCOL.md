@@ -70,6 +70,9 @@ verify recovered coins against finalized ledger entries before crediting them.
 
 ## Experimental fees from private notes
 
+The separately gated [single-proof transfer](SINGLE_PROOF.md) uses XPF2.
+The following XPF1 rules stay in force for two-proof payments and withdrawals.
+
 The standalone frame is `XPF1 || u64_le(fee_atoms) || [payment] || redemption`.
 A withdrawal redeems the net public payout plus the fee. With a payment,
 the redemption is for exactly the fee, with a reserved all-zero destination.

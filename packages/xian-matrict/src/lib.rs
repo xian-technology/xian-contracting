@@ -106,7 +106,12 @@ fn deposit(record: &Record, ring: &[u8]) -> Result<Verified, Error> {
     })
 }
 
-fn spend_record(record: &Record, serials: Vec<[u8; 32]>, ring: &[u8]) -> Result<Verified, Error> {
+fn spend_record(
+    record: &Record,
+    serials: Vec<[u8; 32]>,
+    ring: &[u8],
+    fee: Option<u64>,
+) -> Result<Verified, Error> {
     let spend = record.spend();
     if ring.len() != REFS * NOTE || &Sha3_384::digest(ring)[..] != spend.digest {
         return Err(Error::Ring);
@@ -129,7 +134,9 @@ fn spend_record(record: &Record, serials: Vec<[u8; 32]>, ring: &[u8]) -> Result<
             )
         }
     };
+    let public_term = fee.map(u64::to_le_bytes);
     let input = [
+        public_term.as_ref().map_or(&[][..], |bytes| &bytes[..]),
         ring,
         &first[..KEY],
         &second[..KEY],
@@ -139,7 +146,12 @@ fn spend_record(record: &Record, serials: Vec<[u8; 32]>, ring: &[u8]) -> Result<
         spend.proof,
     ]
     .concat();
-    lattice::run(5, &input, &mut [], Error::Proof)?;
+    lattice::run(
+        if fee.is_some() { 8 } else { 5 },
+        &input,
+        &mut [],
+        Error::Proof,
+    )?;
     Ok(Verified {
         outputs,
         serials,
@@ -219,7 +231,7 @@ impl PreparedRecord {
             Action::Pay | Action::Withdraw => {
                 let serials =
                     authority::verify_inputs(&authority::scope(chain, pool), &self.record.spend())?;
-                spend_record(&self.record, serials, ring)
+                spend_record(&self.record, serials, ring, None)
             }
         }
     }

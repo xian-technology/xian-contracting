@@ -369,7 +369,7 @@ impl PyBlockExecutor {
         cost: &mut Option<u64>,
         cache: Option<&Bound<'_, TransactionAdmissionCache>>,
     ) -> PyResult<PreparedTx> {
-        if raw.starts_with(b"XPF1") {
+        if raw.starts_with(b"XPF1") || raw.starts_with(b"XPF2") {
             return crate::block_executor::private_fee::prepare(raw, &self.block_meta)
                 .ok_or_else(|| PyValueError::new_err("invalid private fee frame"));
         }

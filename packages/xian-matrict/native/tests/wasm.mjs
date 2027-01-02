@@ -35,10 +35,17 @@ call(5,wire,0);
 if(process.argv[3]){
   const native=readFileSync(process.argv[3]);
   call(5,native,0);
+  const input = readFileSync(process.argv[3]+'.fee-input');
+  const expected = readFileSync(process.argv[3]+'.fee-wire');
+  const paid = call(7,input,76810);
+  const actual = Buffer.concat([input.subarray(0,8+806400),input.subarray(-7216,-48),
+    paid.subarray(0,8960),paid.subarray(9882)]);
+  assert.deepEqual(actual, expected);
+  call(8,actual,0);
   assert.deepEqual(native.subarray(0,806400+7168),wire.subarray(0,806400+7168));
 }
 if(process.argv[4])writeFileSync(process.argv[4],wire);
 e.xmt_clear();
-assert(bytes.subarray(e.xmt_input(),e.xmt_input()+889456).every(b=>b===0));
+assert(bytes.subarray(e.xmt_input(),e.xmt_input()+889464).every(b=>b===0));
 assert(bytes.subarray(e.xmt_output(),e.xmt_output()+76810).every(b=>b===0));
 console.log('WASM accepted real 100-note spend and native vector; independent wallet outputs; ms',Math.round(performance.now()-start));

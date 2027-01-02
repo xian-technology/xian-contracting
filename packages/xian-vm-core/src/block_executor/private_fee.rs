@@ -68,6 +68,12 @@ impl Plan {
     pub(crate) fn check(view: &StateView, chain: &str, raw: &[u8]) -> Check<Self> {
         let frame = PrivateFee::decode(raw)?;
         let pool = scope(view)?;
+        if frame.single_payment() {
+            ensure(
+                read(view, "con_native_shielded_pool.single_proof_fees_v2")?
+                    == Some(VmValue::Bool(true)),
+            )?;
+        }
         let chi = frame.chi();
         let action = frame.operation();
         let rate = chain_chi_rate(read(view, CHI_RATE_KEY)?).map_err(Refusal::Storage)?;

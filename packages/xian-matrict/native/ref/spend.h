@@ -54,6 +54,6 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
            const ACT a_in[][M], const uint64_t l, const ASK *ask,
            const PK_OUT *pk_out, const uint64_t *amt_out,
            const POLY_Q mat1[][N], const POLY_Q mat2[][3],
-           const POLY_QHAT mat3[][N_HAT], unsigned char *pp);
+           const POLY_QHAT mat3[][N_HAT], unsigned char *pp, uint64_t fee);
 
 #endif

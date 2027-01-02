@@ -33,6 +33,10 @@ All operation inputs have a single fixed length and a disjoint fixed-size output
 | 4 | Ledger, selected row, two witnesses, two output keys, two amounts, fresh entropy | Two coins, two openings, two serials, proof (66,864 B) |
 | 5 | Ledger, two output keys, two coins, two serials, proof | Success/failure |
 | 6 | Public key | Canonical encoding check |
+| 7 | Public fee as u64 followed by op 4 input | Same layout as op 4, with a fee-bound proof |
+| 8 | Public fee as u64 followed by op 5 input | Fee-bound verification result |
+
+Operations 7 and 8 are restricted to the experimental [XPF2 profile](../SINGLE_PROOF.md).
 
 A witness is descriptor seed, assigned serial, opening, amount in that order. The ledger is 50 rows in committed reference order with two public-key/coin pairs per row. Its encoding is 806,400 bytes. The signed transaction carries references and public output records. The ledger array itself is an in-memory verifier input. The lattice layer rejects equal input serials, malformed field/radix encodings, inconsistent input ownership/openings and unbalanced honest spending. The node must enforce distinct funded row indices, scope, public inflows/outflows, note authority attestations, fee charging, pool solvency and atomic nullifier consumption and appends.
 

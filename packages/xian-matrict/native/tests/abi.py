@@ -36,6 +36,42 @@ def amount(n):
     return n.to_bytes(8, "little")
 
 
+def fee_cases(notes, ledger, keys):
+    # Multiples of 2**32 exercise the correction between the two 32-bit halves.
+    unit = 1 << 32
+    for case, (a, b, pay, fee) in enumerate([
+        (16000000000, 16000000000, 20000000000, 9000000000),
+        (2 * unit, 2 * unit, unit - 1, unit - 1),
+        (unit, unit, unit - 2, 1),
+        (unit - 1, unit - 1, 1, 1),
+        ((1 << 62) - 1, 1 << 62, (1 << 62), (1 << 62) - 1),
+    ]):
+        change = a + b - pay - fee
+        pair, witness = b"", b""
+        for i, n in enumerate((a, b)):
+            value = amount(n)
+            coin = call(2, value + seed(2000 + 2 * case + i), 4941)
+            pair += notes[i][0][:3584] + coin[:4480]
+            witness += notes[i][1][:64] + coin[4480:] + value
+        ring = pair + ledger[len(pair):]
+        args = ring + bytes(4) + witness + keys + amount(pay) + amount(change) + seed(3000 + case)
+        assert try_call(7, amount(fee + 1) + args, 76810)[0]
+        result = call(7, amount(fee) + args, 76810)
+        assert call(3, amount(pay) + result[8960:9421], 4480) == result[:4480]
+        assert call(3, amount(change) + result[9421:9882], 4480) == result[4480:8960]
+        wire = ring + keys + result[:8960] + result[9882:]
+        call(8, amount(fee) + wire, 0)
+        if len(sys.argv) >= 3 and case == 1:
+            from pathlib import Path
+
+            Path(sys.argv[2] + ".fee-input").write_bytes(amount(fee) + args)
+            Path(sys.argv[2] + ".fee-wire").write_bytes(amount(fee) + wire)
+        assert try_call(8, amount(fee + 1) + wire, 0)[0]
+        assert try_call(8, amount(0) + wire, 0)[0]
+        assert try_call(5, wire, 0)[0]
+        assert try_call(8, amount(fee) + wire[:-1] + bytes([wire[-1] ^ 1]), 0)[0]
+
+
 def exercise():
     assert try_call(1, b"", 3584)[0]
     for n in (0, (1 << 64) - 1):
@@ -74,6 +110,8 @@ def exercise():
         hashlib.sha256(wire).hexdigest()
         == "140fc456b645c2e7670b841c2a821de1ffb4770a843df64c2d279c5415e37781"
     )
+    fee_cases(notes, ledger, keys)
+    assert try_call(8, amount(1) + wire, 0)[0]
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=4) as executor:

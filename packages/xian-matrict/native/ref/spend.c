@@ -14,6 +14,7 @@
 #include "poly_red.h"
 #include "sampleb.h"
 #include "spend.h"
+#include "fee_balance.h"
 
 /* for M = 2, S = 2 */
 static struct {
@@ -38,6 +39,8 @@ static struct {
   POLY_Q w;
   POLY_Q tmp_q;
   POLY_Q a3y1, a3y1_2;
+  POLY_Q carry_alpha[2], carry_mask, weighted;
+  uint64_t carry_bit[2][R];
   POLY_Q b1yout[S];
   POLY_Q alpha[S];
   POLY_R alpha_prime_0;
@@ -71,11 +74,18 @@ static struct {
 
 void xmt_clear_spend(void) { xmt_wipe(&scratch, sizeof(scratch)); }
 
+static void add_linear(POLY_Q *v, const POLY_Q *weighted, const uint64_t *bits) {
+  for (unsigned j = 0; j < D; ++j) {
+    uint64_t signed_term = (1 - 2 * bits[j / SUBRING_SIZE]) * weighted->poly[j];
+    v->poly[j] = con_sub(con_add(v->poly[j] + signed_term, Q), Q);
+  }
+}
+
 void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
            const ACT a_in[][M], const uint64_t l, const ASK *ask,
            const PK_OUT *pk_out, const uint64_t *amt_out,
            const POLY_Q mat1[][N], const POLY_Q mat2[][3],
-           const POLY_QHAT mat3[][N_HAT], unsigned char *pp) {
+           const POLY_QHAT mat3[][N_HAT], unsigned char *pp, uint64_t fee) {
   uint64_t i, j, k, rej, rej1;
 
 
@@ -94,7 +104,7 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
   for (i = 0; i < R - 1; i++) {
     scratch.c[i + 1] =
         ((int64_t)(scratch.c[i] + ((amt_out[0] >> i) & 0x1) +
-                   ((amt_out[1] >> i) & 0x1) - ((ask[0].amt_in >> i) & 0x1) -
+                   ((amt_out[1] >> i) & 0x1) + ((fee >> i) & 1) - ((ask[0].amt_in >> i) & 0x1) -
                    ((ask[1].amt_in >> i) & 0x1))) >>
         1;
   }
@@ -140,7 +150,17 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
   scratch.delta[N_SPENT + 1] = scratch.c[32] >> 63;
 
   /* scratch.c = [c_0,...,c_{r' - 1}, 0, c_{r' + 1},...,c_{R - 1}] */
+  if (fee) {
+    scratch.delta[N_SPENT] = (scratch.c[32] + 1) >> 1;
+    scratch.delta[N_SPENT + 1] = scratch.c[32] & 1;
+  }
   scratch.c[32] = 0;
+  if (fee) {
+    for (i = 0; i < R; ++i) {
+      scratch.carry_bit[0][i] = (scratch.c[i] + 1) >> 1;
+      scratch.carry_bit[1][i] = scratch.c[i] & 1;
+    }
+  }
 
   uint32_t attempts = 0;
   do {
@@ -251,33 +271,22 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
       }
     }
 
-    /* C = <a_3', \scratch.rho> + scratch.c */
-    memcpy(&(out->c), scratch.rho_ntt + N + 2, sizeof(POLY_Q));
-    for (i = 0; i < SUBRING_SIZE; i++) {
-      (out->c).poly[i] = 0;
-      (out->c).poly[i + (D >> 1)] = 0;
-    }
-    for (i = 0; i < K; i++) {
-      mult_plus_rq(&(out->c), mat2[i] + 2, scratch.rho_ntt + N + 3 + i);
-    }
+    carry_row(&out->c, scratch.rho_ntt, mat2, 2);
+    if (fee)
+      carry_row(&out->v2, scratch.rho_ntt, mat2, 1);
     for (i = 0; i < R; i++) {
-      (out->c).poly[i * SUBRING_SIZE] = red_short_q(
-          (out->c).poly[i * SUBRING_SIZE] + (scratch.c[i] * MONTGOMERY_32_Q) + Q);
+      j = i * SUBRING_SIZE;
+      uint64_t v = fee ? scratch.carry_bit[0][i] : scratch.c[i];
+      out->c.poly[j] = red_short_q(out->c.poly[j] + v * MONTGOMERY_32_Q + Q);
+      if (fee)
+        out->v2.poly[j] = con_sub(out->v2.poly[j] + scratch.carry_bit[1][i] * MONTGOMERY_32_Q, Q);
     }
 
     /* scratch.w = <a_3', y_1> - 2\sigma(<a_3', y_2>) + <b_1, \sum_{i = 0}^{S - 1}
      * y_{out_i} - y_0> + \sum_{j = 0}^{N_SPENT - 1} (a_j * \sum_{i = 0}^{M - 1}
      * v_{in, j}^(i) - (a_{N_SPENT} - a_{N_SPENT + 1}) * [0^{r' - 1}, -2, 1,
      * 0^{r' - 1}] */
-    /* <a_3', y_1> */
-    memcpy(&scratch.a3y1, scratch.y1_ntt + N + 2, sizeof(POLY_Q));
-    for (i = 0; i < SUBRING_SIZE; i++) {
-      scratch.a3y1.poly[i] = 0;
-      scratch.a3y1.poly[i + (D >> 1)] = 0;
-    }
-    for (i = 0; i < K; i++) {
-      mult_plus_rq(&scratch.a3y1, mat2[i] + 2, scratch.y1_ntt + N + 3 + i);
-    }
+    balance_mask(&scratch.a3y1, scratch.y1_ntt, mat2, fee);
 
     /* <b_1, y_{out, i}> */
     memcpy(scratch.b1yout, scratch.y_out_ntt[0] + N, sizeof(POLY_Q));
@@ -287,15 +296,7 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
       mult_plus_rq(scratch.b1yout + 1, mat2[i], scratch.y_out_ntt[1] + N + 3 + i);
     }
 
-    /* <a_3', y_2> */
-    memcpy(&scratch.tmp_q, scratch.y2_ntt + N + 2, sizeof(POLY_Q));
-    for (i = 0; i < SUBRING_SIZE; i++) {
-      scratch.tmp_q.poly[i] = 0;
-      scratch.tmp_q.poly[i + (D >> 1)] = 0;
-    }
-    for (i = 0; i < K; i++) {
-      mult_plus_rq(&scratch.tmp_q, mat2[i] + 2, scratch.y2_ntt + N + 3 + i);
-    }
+    balance_mask(&scratch.tmp_q, scratch.y2_ntt, mat2, fee);
 
     /* \sigma(<a_3', y_2>) */
     aut(&scratch.tmp_aut, &scratch.tmp_q);
@@ -323,32 +324,24 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
      * - y_0> + \sum_{j = 0}^{N_SPENT - 1} (a_j * \sum_{i = 0}^{M - 1} v_{in,
      * j}^(i) - (a_{N_SPENT} - a_{N_SPENT + 1}) * [0^{r' - 1}, -2, 1, 0^{r' -
      * 1}] */
-    for (i = 0; i < SUBRING_SIZE; i++) {
-      scratch.w.poly[31 * SUBRING_SIZE + i] = red_short_q(
-          con_add(scratch.w.poly[31 * SUBRING_SIZE + i] +
-                      2 * (scratch.a_ntt[N_SPENT].poly[31 * SUBRING_SIZE + i] -
-                           scratch.a_ntt[N_SPENT + 1].poly[31 * SUBRING_SIZE + i]),
-                  Q << 1));
-      scratch.w.poly[32 * SUBRING_SIZE + i] =
-          red_short_q(scratch.w.poly[32 * SUBRING_SIZE + i] + Q -
-                      scratch.a_ntt[N_SPENT].poly[32 * SUBRING_SIZE + i] +
-                      scratch.a_ntt[N_SPENT + 1].poly[32 * SUBRING_SIZE + i]);
-    }
+    patch_midpoint(&scratch.w, scratch.a_ntt, fee);
 
-    /* v_2 = <a_2, \scratch.rho> + g_2,
-     * g_2 = (3c^2 - 1) * <a_3', y_1> */
-    /* <a_2, \scratch.rho> */
-    memcpy(&(out->v2), scratch.rho_ntt + N + 1, sizeof(POLY_Q));
-    for (i = 0; i < K; i++) {
-      mult_plus_rq(&(out->v2), mat2[i] + 1, scratch.rho_ntt + N + 3 + i);
-    }
+    if (!fee) {
+      /* v_2 = <a_2, \scratch.rho> + g_2,
+       * g_2 = (3c^2 - 1) * <a_3', y_1> */
+      /* <a_2, \scratch.rho> */
+      memcpy(&(out->v2), scratch.rho_ntt + N + 1, sizeof(POLY_Q));
+      for (i = 0; i < K; i++) {
+        mult_plus_rq(&(out->v2), mat2[i] + 1, scratch.rho_ntt + N + 3 + i);
+      }
 
-    /* <a_2, \scratch.rho> + (3c^2 - 1) * <a_3', y_1> */
-    for (i = 0; i < R; i++) {
-      for (j = 0; j < SUBRING_SIZE; j++) {
-        (out->v2).poly[i * SUBRING_SIZE + j] = red_short_q(
-            (out->v2).poly[i * SUBRING_SIZE + j] + Q +
-            (3 * scratch.c[i] * scratch.c[i] - 1) * scratch.a3y1.poly[i * SUBRING_SIZE + j]);
+      /* <a_2, \scratch.rho> + (3c^2 - 1) * <a_3', y_1> */
+      for (i = 0; i < R; i++) {
+        for (j = 0; j < SUBRING_SIZE; j++) {
+          (out->v2).poly[i * SUBRING_SIZE + j] = red_short_q(
+              (out->v2).poly[i * SUBRING_SIZE + j] + Q +
+              (3 * scratch.c[i] * scratch.c[i] - 1) * scratch.a3y1.poly[i * SUBRING_SIZE + j]);
+        }
       }
     }
 
@@ -361,6 +354,10 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
     fastrandombytes_setseed_ch(out->alpha);
     sample_alpha(scratch.alpha);
     if (xmt_sample_failed) return;
+    if (fee) {
+      sample_alpha(scratch.carry_alpha);
+      if (xmt_sample_failed) return;
+    }
     sample_alpha_prime(&scratch.alpha_prime_0);
     if (xmt_sample_failed) return;
     for (i = 0; i < D; i++) {
@@ -395,8 +392,10 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
     }
 
     /* <a_1, y_1> + <a_3', y_1>^3 */
-    mult_rq(&scratch.a3y1_2, &scratch.a3y1, &scratch.a3y1);
-    mult_plus_rq(&scratch.v0, &scratch.a3y1_2, &scratch.a3y1);
+    if (!fee) {
+      mult_rq(&scratch.a3y1_2, &scratch.a3y1, &scratch.a3y1);
+      mult_plus_rq(&scratch.v0, &scratch.a3y1_2, &scratch.a3y1);
+    }
 
     /* <a_1, y_1> + \sum_{i = 0}^{S - 1} (\alpha_i * <b_1, y_{out, i}>^2) +
      * <a_3', y_1>^3 */
@@ -408,28 +407,43 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
      * g_1^(i) = (-2 \hat{scratch.a}_i + 1) * <b_1, y_{out, i}>
      * g_1^(S) = (-3c) * <a_3', y_1>^2 */
     /* <a_1, \scratch.rho> + <a_2, y_1> */
-    for (i = 0; i < D; i++) {
-      (out->v1).poly[i] =
-          con_sub(scratch.rho_ntt[N].poly[i] + scratch.y1_ntt[N + 1].poly[i], Q);
-    }
-    for (i = 0; i < K; i++) {
-      mult_plus_rq(&(out->v1), mat2[i], scratch.rho_ntt + N + 3 + i);
-      mult_plus_rq(&(out->v1), mat2[i] + 1, scratch.y1_ntt + N + 3 + i);
-    }
+    if (fee) {
+      // For each binary digit d with mask y, the coefficients of
+      // (y-x*d)(y-x*d+x) are y*y and (1-2*d)*y.
+      out->v1 = scratch.rho_ntt[N];
+      for (i = 0; i < K; ++i)
+        mult_plus_rq(&out->v1, mat2[i], scratch.rho_ntt + N + 3 + i);
+      for (i = 0; i < 2; ++i) {
+        carry_row(&scratch.carry_mask, scratch.y1_ntt, mat2, 2 - i);
+        mult_rq(&scratch.weighted, &scratch.carry_alpha[i], &scratch.carry_mask);
+        mult_plus_rq(&scratch.v0, &scratch.weighted, &scratch.carry_mask);
+        add_linear(&out->v1, &scratch.weighted, scratch.carry_bit[i]);
+        add_linear(&out->v1, &scratch.alpha_b1yout[i], scratch.a_hat[i]);
+      }
+    } else {
+      for (i = 0; i < D; i++) {
+        (out->v1).poly[i] =
+            con_sub(scratch.rho_ntt[N].poly[i] + scratch.y1_ntt[N + 1].poly[i], Q);
+      }
+      for (i = 0; i < K; i++) {
+        mult_plus_rq(&(out->v1), mat2[i], scratch.rho_ntt + N + 3 + i);
+        mult_plus_rq(&(out->v1), mat2[i] + 1, scratch.y1_ntt + N + 3 + i);
+      }
 
-    /* <a_1, \scratch.rho> + <a_2, y_1> + \sum_{i = 0}^{S - 1} (\alpha_i * (-2 \hat{scratch.a}_i
-     * + 1) * <b_1, y_{out, i}>) + (-3c) * <a_3', y_1>^2 */
-    for (i = 0; i < R; i++) {
-      for (j = 0; j < SUBRING_SIZE; j++) {
-        (out->v1).poly[i * SUBRING_SIZE + j] =
-            red_short_q(red_short_q(con_add(
-                            (out->v1).poly[i * SUBRING_SIZE + j] +
-                                (1 - 2 * scratch.a_hat[0][i]) *
-                                    scratch.alpha_b1yout[0].poly[i * SUBRING_SIZE + j] +
-                                (1 - 2 * scratch.a_hat[1][i]) *
-                                    scratch.alpha_b1yout[1].poly[i * SUBRING_SIZE + j],
-                            Q << 1)) +
-                        3 * (Q - scratch.c[i] * scratch.a3y1_2.poly[i * SUBRING_SIZE + j]));
+      /* <a_1, \scratch.rho> + <a_2, y_1> + \sum_{i = 0}^{S - 1} (\alpha_i * (-2 \hat{scratch.a}_i
+       * + 1) * <b_1, y_{out, i}>) + (-3c) * <a_3', y_1>^2 */
+      for (i = 0; i < R; i++) {
+        for (j = 0; j < SUBRING_SIZE; j++) {
+          (out->v1).poly[i * SUBRING_SIZE + j] =
+              red_short_q(red_short_q(con_add(
+                              (out->v1).poly[i * SUBRING_SIZE + j] +
+                                  (1 - 2 * scratch.a_hat[0][i]) *
+                                      scratch.alpha_b1yout[0].poly[i * SUBRING_SIZE + j] +
+                                  (1 - 2 * scratch.a_hat[1][i]) *
+                                      scratch.alpha_b1yout[1].poly[i * SUBRING_SIZE + j],
+                              Q << 1)) +
+                          3 * (Q - scratch.c[i] * scratch.a3y1_2.poly[i * SUBRING_SIZE + j]));
+        }
       }
     }
 
@@ -548,7 +562,7 @@ void spend(SPEND_OUT *out, CN_OUT *cn_out, CK_OUT *ck_out, SN_OUT *sn_out,
       }
     }
     /* Rej(f_1, x * scratch.delta, \phi_a, B_a) */
-    rej = rej_f(out->f1, scratch.x_delta);
+    rej = rej_f(out->f1, scratch.x_delta, fee);
     if (rej) {
       continue;
     }

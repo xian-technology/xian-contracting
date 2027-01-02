@@ -11,7 +11,7 @@ void sample_b_nhatkhat(POLY_R *out);
 void sample_brs_13_nbark(POLY_R *out);
 void sample_ba_n1(POLY_R *out);
 
-uint64_t rej_f(const POLY_R *z, const POLY_R *c);
+uint64_t rej_f(const POLY_R *z, const POLY_R *c, uint64_t fee);
 uint64_t rej_z(const POLY_R *z, const POLY_R *c);
 
 uint64_t rej_op(const POLY_R z_out[][N + K + 1], const POLY_R *z1,

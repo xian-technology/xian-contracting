@@ -12,7 +12,9 @@ enum xmt_operation {
   XMT_OPEN,
   XMT_SPEND,
   XMT_VERIFY,
-  XMT_VALIDATE_PK
+  XMT_VALIDATE_PK,
+  XMT_SPEND_FEE,  /* u64le fee followed by the ordinary spend input */
+  XMT_VERIFY_FEE  /* u64le fee followed by the ordinary verifier input */
 };
 enum xmt_status {
   XMT_OK = 0,

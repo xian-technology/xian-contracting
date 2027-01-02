@@ -12,16 +12,26 @@
 #include "sampleb.h"
 #include "spend.h"
 #include "verify.h"
+#include "fee_balance.h"
 
 #define Z_NORM 3161803581581766LL
 #define Z_OUT_NORM 135519727172LL
 #define Z_0_NORM 135519727172LL
 #define Z_I_NORM 165635222099LL
 
+static void binary_check(POLY_Q *v, const POLY_Q *h, const POLY_Q *x,
+                         const POLY_Q *alpha) {
+  POLY_Q sum, product;
+  for (unsigned j = 0; j < D; ++j)
+    sum.poly[j] = con_sub(h->poly[j] + x->poly[j], Q);
+  mult_rq(&product, h, &sum);
+  mult_plus_rq(v, alpha, &product);
+}
+
 uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
                 const SN_OUT *sn_out, const SPEND_OUT *in,
                 const POLY_Q mat1[][N], const POLY_Q mat2[][3],
-                const POLY_QHAT mat3[][N_HAT], unsigned char *pp) {
+                const POLY_QHAT mat3[][N_HAT], unsigned char *pp, uint64_t fee) {
   uint64_t i, j, k;
   uint64_t tmp;
 
@@ -46,7 +56,7 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
   static POLY_Q tmp_q;
   static POLY_Q w;
   static unsigned char alpha_verify[CRYPTO_BYTES];
-  static POLY_Q alpha[S];
+  static POLY_Q alpha[S], carry_alpha[2];
   static POLY_R alpha_prime_0;
   static POLY_Q h[S + 1];
   static POLY_Q v0;
@@ -205,10 +215,11 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
   }
 
   /* C' = C * [0, 1^{r' - 1}, 0, 1^{r' - 1}] */
-  memcpy(&c, &(in->c), sizeof(POLY_Q));
-  for (i = 0; i < SUBRING_SIZE; i++) {
-    c.poly[i] = 0;
-    c.poly[(D >> 1) + i] = 0;
+  c = in->c;
+  project_halves(&c);
+  if (fee) {
+    combine_carries(&c, &in->v2);
+    project_halves(&c);
   }
 
   /* \sigma^{-1}(x) */
@@ -324,25 +335,8 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
    * z_{out_i} - z_0> - x * \sum_{i = 0}^{S - 1} t_1^(i) + \sum_{j = 0}^{N_SPENT
    * - 1} (f_j * \sum_{i = 0}^{M - 1} v_{in, j}^(i) - xC' - (f_{N_SPENT} -
    * f_{N_SPENT + 1}) * [0^{r' - 1}, -2, 1, 0^{r' - 1}] + x * 2\sigma(C') */
-  /* <a_3', z_1> */
-  memcpy(&a3z1, z1_ntt + N + 2, sizeof(POLY_Q));
-  for (i = 0; i < SUBRING_SIZE; i++) {
-    a3z1.poly[i] = 0;
-    a3z1.poly[i + (D >> 1)] = 0;
-  }
-  for (i = 0; i < K; i++) {
-    mult_plus_rq(&a3z1, mat2[i] + 2, z1_ntt + N + 3 + i);
-  }
-
-  /* <a_3', z_2> */
-  memcpy(&tmp_q, z2_ntt + N + 2, sizeof(POLY_Q));
-  for (i = 0; i < SUBRING_SIZE; i++) {
-    tmp_q.poly[i] = 0;
-    tmp_q.poly[i + (D >> 1)] = 0;
-  }
-  for (i = 0; i < K; i++) {
-    mult_plus_rq(&tmp_q, mat2[i] + 2, z2_ntt + N + 3 + i);
-  }
+  balance_mask(&a3z1, z1_ntt, mat2, fee);
+  balance_mask(&tmp_q, z2_ntt, mat2, fee);
 
   /* \sigma(<a_3', z_2>) */
   aut(&tmp_aut, &tmp_q);
@@ -376,6 +370,13 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
 
   /* <a_3', z_1> - 2\sigma(<a_3', z_2>) + <b_1, \sum_{i = 0}^{S - 1} z_{out_i} -
    * z_0> - x * \sum_{i = 0}^{S - 1} t_1^(i) - xC' + x * 2\sigma(C') */
+  if (fee) {
+    // The independently supplied public bits contribute -x*fee.
+    for (i = 0; i < R; ++i) {
+      j = i * SUBRING_SIZE;
+      tmp_q.poly[j] = con_add(tmp_q.poly[j] - ((fee >> i) & 1) * MONTGOMERY_32_Q, Q);
+    }
+  }
   mult_plus_rq(&w, &x_ntt, &tmp_q);
 
   /* <a_3', z_1> - 2\sigma(<a_3', z_2>) + <b_1, \sum_{i = 0}^{S - 1} z_{out_i} -
@@ -389,17 +390,7 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
    * z_0> - x * \sum_{i = 0}^{S - 1} t_1^(i) - xC' + x * 2\sigma(C') + \sum_{j =
    * 0}^{N_SPENT - 1} (f_j * \sum_{i = 0}^{M - 1} v_{in, j}^(i) - (f_{N_SPENT} -
    * f_{N_SPENT + 1}) * [0^{r' - 1}, -2, 1, 0^{r' - 1}] */
-  for (i = 0; i < SUBRING_SIZE; i++) {
-    w.poly[31 * SUBRING_SIZE + i] = red_short_q(
-        con_add(w.poly[31 * SUBRING_SIZE + i] +
-                    2 * (f_ntt[N_SPENT].poly[31 * SUBRING_SIZE + i] -
-                         f_ntt[N_SPENT + 1].poly[31 * SUBRING_SIZE + i]),
-                Q << 1));
-    w.poly[32 * SUBRING_SIZE + i] =
-        red_short_q(w.poly[32 * SUBRING_SIZE + i] + Q -
-                    f_ntt[N_SPENT].poly[32 * SUBRING_SIZE + i] +
-                    f_ntt[N_SPENT + 1].poly[32 * SUBRING_SIZE + i]);
-  }
+  patch_midpoint(&w, f_ntt, fee);
 
   /* \alpha <-- H'(IN, COM) */
   hash_alpha(alpha_verify, pp, a_in, sn_out, pk_out, cn_out, w_out, w0, in->v,
@@ -415,6 +406,10 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
   fastrandombytes_setseed_ch(alpha_verify);
   sample_alpha(alpha);
   if (xmt_sample_failed) return 0;
+  if (fee) {
+    sample_alpha(carry_alpha);
+    if (xmt_sample_failed) return 0;
+  }
   sample_alpha_prime(&alpha_prime_0);
   if (xmt_sample_failed) return 0;
 
@@ -428,49 +423,66 @@ uint64_t verify(const ACT a_in[][M], const PK_OUT *pk_out, const CN_OUT *cn_out,
   mult_minus_rq(h, &x_ntt, (cn_out->cn) + N);
   mult_minus_rq(h + 1, &x_ntt, ((cn_out + 1)->cn) + N);
 
-  /* h_S = <a_3', z_1> - x * C' */
-  mult_rq(&tmp_q, &x_ntt, &c);
-  for (i = 0; i < D; i++) {
-    h[S].poly[i] = con_add(a3z1.poly[i] - tmp_q.poly[i], Q);
-  }
-
-  /* v_0 = h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i *
-   * (h_i + x)) - x * v_1 - x^2 * v_2 + <a_1, z_1> + x * <a_2, z_2> */
-  /* h * (h + x) */
-  for (i = 0; i < S + 1; i++) {
-    for (j = 0; j < D; j++) {
-      tmp_q.poly[j] = con_sub(h[i].poly[j] + x_ntt.poly[j], Q);
+  if (fee) {
+    // Four independently weighted bit tests, two output amounts and two
+    // carry digits. Both carry commitments must vanish at the cut points.
+    memset(&v0, 0, sizeof(v0));
+    for (i = 0; i < 2; ++i) {
+      const POLY_Q *commit = i ? &in->v2 : &in->c;
+      for (j = 0; j < SUBRING_SIZE; ++j)
+        if (commit->poly[j] || commit->poly[D / 2 + j])
+          return 0;
+      carry_row(&h[S], z1_ntt, mat2, 2 - i);
+      mult_minus_rq(&h[S], &x_ntt, commit);
+      binary_check(&v0, &h[S], &x_ntt, &carry_alpha[i]);
+      binary_check(&v0, &h[i], &x_ntt, &alpha[i]);
+    }
+    mult_minus_rq(&v0, &x_ntt, &in->v1);
+  } else {
+    /* h_S = <a_3', z_1> - x * C' */
+    mult_rq(&tmp_q, &x_ntt, &c);
+    for (i = 0; i < D; i++) {
+      h[S].poly[i] = con_add(a3z1.poly[i] - tmp_q.poly[i], Q);
     }
 
-    mult_rq(hx + i, h + i, &tmp_q);
+    /* v_0 = h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i *
+     * (h_i + x)) - x * v_1 - x^2 * v_2 + <a_1, z_1> + x * <a_2, z_2> */
+    /* h * (h + x) */
+    for (i = 0; i < S + 1; i++) {
+      for (j = 0; j < D; j++) {
+        tmp_q.poly[j] = con_sub(h[i].poly[j] + x_ntt.poly[j], Q);
+      }
+
+      mult_rq(hx + i, h + i, &tmp_q);
+    }
+
+    /* h_S - x */
+    for (i = 0; i < D; i++) {
+      tmp_q.poly[i] = con_add(h[S].poly[i] - x_ntt.poly[i], Q);
+    }
+
+    /* h_S * (h_S + x) * (h_S - x) */
+    mult_rq(&v0, hx + S, &tmp_q);
+
+    /* h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i * (h_i +
+     * x)) */
+    mult_plus_rq(&v0, alpha, hx);
+    mult_plus_rq(&v0, alpha + 1, hx + 1);
+
+    /* -v_1 - x * v_2 + <a_2, z_1> */
+    memcpy(&tmp_q, z1_ntt + N + 1, sizeof(POLY_Q));
+    for (i = 0; i < K; i++) {
+      mult_plus_rq(&tmp_q, mat2[i] + 1, z1_ntt + N + 3 + i);
+    }
+    mult_minus_rq(&tmp_q, &x_ntt, &(in->v2));
+    for (i = 0; i < D; i++) {
+      tmp_q.poly[i] = con_add(tmp_q.poly[i] - (in->v1).poly[i], Q);
+    }
+
+    /* h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i * (h_i +
+     * x)) - x * v_1 - x^2 * v_2 + x * <a_2, z_1> */
+    mult_plus_rq(&v0, &x_ntt, &tmp_q);
   }
-
-  /* h_S - x */
-  for (i = 0; i < D; i++) {
-    tmp_q.poly[i] = con_add(h[S].poly[i] - x_ntt.poly[i], Q);
-  }
-
-  /* h_S * (h_S + x) * (h_S - x) */
-  mult_rq(&v0, hx + S, &tmp_q);
-
-  /* h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i * (h_i +
-   * x)) */
-  mult_plus_rq(&v0, alpha, hx);
-  mult_plus_rq(&v0, alpha + 1, hx + 1);
-
-  /* -v_1 - x * v_2 + <a_2, z_1> */
-  memcpy(&tmp_q, z1_ntt + N + 1, sizeof(POLY_Q));
-  for (i = 0; i < K; i++) {
-    mult_plus_rq(&tmp_q, mat2[i] + 1, z1_ntt + N + 3 + i);
-  }
-  mult_minus_rq(&tmp_q, &x_ntt, &(in->v2));
-  for (i = 0; i < D; i++) {
-    tmp_q.poly[i] = con_add(tmp_q.poly[i] - (in->v1).poly[i], Q);
-  }
-
-  /* h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i * (h_i +
-   * x)) - x * v_1 - x^2 * v_2 + x * <a_2, z_1> */
-  mult_plus_rq(&v0, &x_ntt, &tmp_q);
 
   /* h_S * (h_S + x) * (h_S - x) + \sum_{i = 0}^{S - 1} (\alpha_i * h_i * (h_i +
    * x)) - x * v_1 - x^2 * v_2 + x * <a_2, z_1> + <a_1, z_1> */

@@ -4,11 +4,12 @@
 #include "xmt_internal.h"
 #include <errno.h>
 #include <signal.h>
+#include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-static uint8_t input[XMT_SPEND_IN], output[XMT_SPEND_OUT];
+static uint8_t input[XMT_SPEND_IN + 8], output[XMT_SPEND_OUT];
 
 static int is_pipe(int fd) {
   struct stat st;
@@ -29,16 +30,17 @@ static int transfer(int fd, uint8_t *p, size_t left) {
 }
 
 int main(int argc, char **argv) {
-  (void)argv;
+  int fee = argc == 2 && !strcmp(argv[1], "--fee");
+  size_t size = XMT_SPEND_IN + (fee ? 8 : 0);
   const struct rlimit no_core = {0, 0};
-  if (argc != 1 || setrlimit(RLIMIT_CORE, &no_core) ||
+  if ((argc != 1 && !fee) || setrlimit(RLIMIT_CORE, &no_core) ||
       signal(SIGPIPE, SIG_IGN) == SIG_ERR || !is_pipe(STDIN_FILENO) ||
       !is_pipe(STDOUT_FILENO))
     return 1;
   uint8_t extra;
-  int ok = transfer(STDIN_FILENO, input, sizeof(input)) &&
+  int ok = transfer(STDIN_FILENO, input, size) &&
            read(STDIN_FILENO, &extra, 1) == 0 &&
-           xmt_call(XMT_SPEND, input, sizeof(input), output, sizeof(output)) == XMT_OK;
+           xmt_call(fee ? XMT_SPEND_FEE : XMT_SPEND, input, size, output, sizeof(output)) == XMT_OK;
   xmt_wipe(input, sizeof(input));
   if (ok)
     ok = transfer(STDOUT_FILENO, output, sizeof(output));

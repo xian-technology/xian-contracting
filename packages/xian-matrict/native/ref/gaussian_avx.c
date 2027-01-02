@@ -151,11 +151,15 @@ static const __m128d REJ_V_BRS_13_K_2_INV = {-BINARY_SAMPLER_BRS_13_K_2_INV, 0};
 #define PHI_A 10
 #define PHI_RS 13
 #define PHI_B 1
-#define MU_A ((12.0 / PHI_A + 1.0 / (2.0 * PHI_A * PHI_A)) / 0x1.62e42fefa39efp-1)
+#define MU_FOR(phi) ((12.0 / (phi) + 1.0 / (2.0 * (phi) * (phi))) / 0x1.62e42fefa39efp-1)
 #define MU_RS ((12.0 / PHI_RS + 1.0 / (2.0 * PHI_RS * PHI_RS)) / 0x1.62e42fefa39efp-1)
 #define MU_B (1.0 / (2.0 * PHI_B * PHI_B) / 0x1.62e42fefa39efp-1)
 
-static const __m128d V_MU_A = {MU_A, 0};
+static const __m128d V_MU_A = {MU_FOR(PHI_A), 0};
+// XPF2 can select both midpoint bits as well as a row. At the same sigma,
+// 8 <= 10 * sqrt(2/3). Use the more conservative rejection factor for all
+// XPF2 witnesses, regardless of the actual number of nonzero selectors.
+static const __m128d V_MU_FEE = {MU_FOR(8), 0};
 static const __m128d V_MU_RS = {MU_RS, 0};
 static const __m128d V_MU_B = {MU_B, 0};
 
@@ -637,8 +641,8 @@ uint64_t rej_op(const POLY_R z_out[][N + K + 1], const POLY_R *z1,
   return ret;
 }
 
-uint64_t rej_f(const POLY_R *z, const POLY_R *c) {
-  return rej(z, c, N_SPENT + 1, REJ_V_BA_10_K_2_INV, V_MU_A, BA_10_6);
+uint64_t rej_f(const POLY_R *z, const POLY_R *c, uint64_t fee) {
+  return rej(z, c, N_SPENT + 1, REJ_V_BA_10_K_2_INV, fee ? V_MU_FEE : V_MU_A, BA_10_6);
 }
 
 uint64_t rej_z(const POLY_R *z, const POLY_R *c) {
