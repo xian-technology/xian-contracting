@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-contrac
 
 ## Unreleased
 
+### Added
+
+- On explicitly enabled test pools, settle private payments and withdrawals together with the fee from private notes. Single-proof payments require a separate genesis opt-in.
+
 ### Breaking
 
 - Require admission revision 8 for strict native pool records. Expose read-only V4 inclusion paths at a matching committed root.
