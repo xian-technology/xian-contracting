@@ -280,3 +280,6 @@ mod tests {
         assert_eq!(check(&record(&no_delivery, &zero)), Err(Error::Output));
     }
 }
+
+#[cfg(test)]
+mod wire_experiment;
