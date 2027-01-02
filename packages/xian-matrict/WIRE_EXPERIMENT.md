@@ -1,49 +1,100 @@
-# XPR2 private payment transport experiment
+# P3 private payment transport research (retired)
 
-XPR2 tests how much smaller a fixed representation of the existing post-quantum payment suite can be. Only the Rust test binary knows how to expand these records. The Node encoder lives under `scripts/private-wire/` in the matching xian-js research checkout. Both components use disposable data. Keep [XMP1](PROTOCOL.md) as the sole admitted format.
+XPR2 was an offline experiment with a JavaScript encoder and a test-only
+Rust decoder. Neither component shipped in the transaction path. The current
+formats are documented in [the protocol](PROTOCOL.md) and
+[single-proof transfers](SINGLE_PROOF.md).
 
-## Scope
+**Decision.** Keep one canonical signed frame. The prototype saved 2,372 bytes
+on each payment, added work at both ends and left the fee and block chi limit
+unchanged. Revisit transport compression if network measurements show that
+bandwidth limits actual throughput. Deposits had the largest byte savings but
+approximately doubled verification time in this experiment.
 
-A frame in this experiment stands for the original signed XMP1 bytes. Its tag is ASCII `XPR2` followed by the same one-byte operation. Fields have fixed widths, independent of amounts, real input position, compressibility and wallet. The candidate pairs, 100 distinct u32 references in their original order, ring digest, serials, attestations, output keys, commitments and encrypted deliveries all survive reconstruction. The experiment makes no new query and adds no sender or recipient identifier.
+## Single-proof transfers, 2 January 2027
 
-| Operation | Original bytes | Packed bytes | Difference |
+The SDK generated 120 deposits and ten distinct invoice payments against 240
+initial notes, covering exact funding and payments with change. A local harness
+kept the 12-byte XPF2 fee header intact and packed only the 97,241-byte XMP1
+payment. The encoder did not accept a whole XPF2 frame. All ten reconstructed
+frames matched the original signed bytes exactly.
+
+| Quantity | Original XPF2 | Hypothetical packed transport |
+| --- | ---: | ---: |
+| Bytes per payment | 97,253 | 94,881 |
+| Payments in 8 MiB by bytes alone | 86 | 88 |
+| Chi per payment | 45,000 | 45,000 |
+| Payments within 3,000,000 chi | 66 | 66 |
+
+The 2.44% saving excludes negotiation and block overhead. A transport layer
+would still restore the original transaction for block accounting. The limits
+above are arithmetic ceilings. No packed frame was submitted to a network.
+
+After one warm-up per frame, 30 repetitions per frame and stage gave median
+times of 2.659 ms to pack and copy the header in Node.js and 0.137 ms to expand
+and reassemble the frame in release Rust. These are isolated serialization
+times. They exclude proof generation, validation and network latency.
+
+## Earlier account-paid transactions, 1 January 2027
+
+The original experiment used an enrolled hybrid fee payer. The record sizes
+below exclude its account header and authorization. Packed widths were fixed
+per operation, independent of wallet, amount and input position.
+
+| Record | Original bytes | Packed bytes | Saved bytes |
 | --- | ---: | ---: | ---: |
 | Deposit | 20,281 | 11,193 | 9,088 |
 | Payment | 97,241 | 94,869 | 2,372 |
 | Withdrawal | 97,742 | 89,365 | 8,377 |
 
-The hybrid account tag, fee authorization, nonce and header are outside these numbers. The fixture uses an already enrolled fee payer. The original signed frame remains the only transaction identifier input. A receiver must restore that exact frame before signature, fee, replay or admission checks. Never hash a compact transport copy as a second transaction. The experiment checks byte equality. It provides no live transport negotiation, pool, consensus or wallet upgrade.
+The following medians include the full signed frame for size. Times are in
+milliseconds. Both verification paths used the same release verifier after
+canonical Base64 conversion. Expansion repeated some work on disclosed
+outputs, particularly for deposits.
 
-## Encoding
+| Initial notes | Action | Frames | Original bytes | Packed bytes | JS pack | Verify | Expand + verify |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | Deposit | 50 | 23,899 | 14,811 | 0.779 | 0.174 | 0.348 |
+| 100 | Payment | 8 | 100,856 | 98,484 | 2.643 | 7.710 | 7.797 |
+| 100 | Withdrawal | 8 | 101,362 | 92,985 | 2.665 | 7.791 | 7.945 |
+| 1,000 | Deposit | 500 | 23,900 | 14,812 | 0.771 | 0.180 | 0.357 |
+| 1,000 | Payment | 8 | 100,857 | 98,485 | 2.660 | 8.288 | 8.374 |
+| 1,000 | Withdrawal | 8 | 101,363 | 92,986 | 2.666 | 8.417 | 8.556 |
 
-Use `native/codec.c` as the XMP1 digit layout. The packing step operates on the serialized public record after proof creation and signing. For each row below, take v1 unsigned digits least significant bits first, subtract the specified offset, and require every result in [0, radix). Encode each group of k digits as the sum of digit i times radix to the power i for zero-based i. Write that unsigned value in exactly the indicated bits, least significant bit first. Groups align to bytes at each field boundary. Reject an unused codeword if its quotient remains nonzero after k divisions.
+Two disposable histories supplied 582 frames. After warm-up, each frame had
+five timed encodes and nine verification pairs in alternating order. The
+harness compared reconstructed bytes and verification results. Timings
+exclude signing, proving, outer account checks, ledger reads, disk and
+network I/O. Measurements on one Apple M1 with Node.js 26.15.1 and Rust
+1.101.0 do not establish mobile performance or end-to-end throughput.
 
-| Field | Source bits | Offset | Radix | k | Group bits |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Public keys, coins, c, v, v2 | 28 | 0 | 167770241 | 2 | 55 |
-| v1 | 32 | 2147483648 | 167770241 | 2 | 55 |
-| x | 2 | 0 | 3 | 16 | 26 |
-| f1 | 11 | 0 | 1131 | 6 | 61 |
+## Candidate set sizing
 
-- Public keys take 3,520 bytes and transmitted coins take 4,400. Deposits carry both existing disclosures in their original positions at the end. Withdrawal carries the public destination and disclosure in their existing order. Omit only coins with a public disclosure. The encoder must first reproduce and compare them using the pinned WASM operation 3. The decoder uses the same operation through the existing serialized native ABI. Restore the withdrawal's first delivery to 1,605 zero bytes, having checked every byte was zero. Keep all other deliveries verbatim.
-- Keep the proof's original field order. The three initial runs of 5, 1 and 1 polynomials use the first two packing rules. Copy b and alpha verbatim. Encode x in 52 bytes. Each existing 33-byte response group represents 16 base-76693 digits in big-endian order, strictly below 76693^16. In each pair of groups place the two leading low nibbles in one byte, first in the high half, followed by each group's remaining 32 bytes. Reject out-of-range groups. Use this rule for the 49 response polynomials before f1 and the 10 after it. Pack the 51 f1 polynomials in 16,592 bytes. Copy the final 6,144 bytes unchanged. The packed proof occupies 64,780 bytes.
-- Keep all remaining fields unchanged. Reject any other operation, length, trailing data, invalid disclosure or noncanonical packed field. Expansion confers no authority. The ordinary verifier still checks the entire record with the committed scope and the ledger-resolved ring.
+A separate [sizing model and its sources](https://github.com/xian-technology/xian-js/blob/3b3647e9bb45a2a3bbb95e55f970ebfe6c3423bb/scripts/private-wire/README.md#why-model-the-set-description-too)
+kept 33,592 bytes of a 100,856-byte account-paid payment and assumed a
+30 KiB proof at 32,768 candidates. One explicit list of four-byte indices
+gave 195,384 bytes and two lists gave 326,456 bytes. A hypothetical shared
+48-byte catalog identifier gave 64,360 bytes while excluding distribution,
+storage, updates, selection and lookup costs. Those projections assume an
+already available catalog. No alternative proof system was implemented or
+benchmarked.
 
-## Reproduce
+## Reproduction and retained checks
 
-From the sibling workspace root with a built matching xian-js checkout and cached Rust dependencies, run the following in a disposable shell.
+The [archived SDK fixture and encoder](https://github.com/xian-technology/xian-js/tree/3b3647e9bb45a2a3bbb95e55f970ebfe6c3423bb/scripts/private-wire)
+and [archived Rust layout and instructions](https://github.com/xian-technology/xian-contracting/blob/6ee226353a1f7f9c6f55b9df427c03c7a095cd6b/packages/xian-matrict/WIRE_EXPERIMENT.md)
+describe the account-paid experiment. The XPF2 follow-up used a separate
+temporary harness with the SDK's private-fee vectors. Use disposable keys
+and local fixtures only. Signed frames are bearer authorizations.
 
-```sh
-set -eu
-umask 077
-lab=$(mktemp -d)
-trap 'rm -rf "$lab"' EXIT
-node xian-js/scripts/private-wire/vectors.mjs "$lab/corpus" 50
-cd xian-contracting/packages/xian-matrict
-cargo test --release --locked --offline
-XIAN_WIRE_CORPUS="$lab/corpus" cargo test --release --locked --offline --lib wire_experiment::corpus -- --ignored --nocapture
-```
+The SDK's `npm run test:matrict` checks the real wallet output and exact
+broadcast bytes against a local mock. The SDK's private-fee tests and
+[Rust frame tests](tests/private_fee.rs) cover the canonical length, tags
+and budget. Timing observations remain outside pass/fail criteria.
 
-Choose 500 for the larger pool. Each comma-separated timing line contains a label, nonce, operation, round, P2 verification nanoseconds, expansion plus P2 verification nanoseconds and standalone expansion nanoseconds. The first pair is discarded. Order alternates. Ring lookups, disk I/O, signing, proving and network transfer are outside these timings. Both verification paths include canonical Base64 conversion and the same original Rust verifier.
-
-The decoder reconstructs disclosed coins before ordinary verification recomputes them. Measure this duplicate work and its cost on untrusted traffic before considering deployment. Keep size and work limits on expanded data. Any future integration requires canonical transaction identity across relays and storage, independent review, resource accounting, mobile benchmarks, full validator replay and a coordinated upgrade decision. The [existing review requirements](INDEPENDENT_REVIEW.md) still apply.
+Future transport work must preserve a single transaction identity for
+relays, storage and replay, and enforce limits on expanded data. Evaluate
+resource accounting, mobile performance and full validator replay before
+considering deployment. These experiments establish no security or privacy
+improvement. The [independent review requirements](INDEPENDENT_REVIEW.md)
+still apply.
